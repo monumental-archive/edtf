@@ -42,13 +42,15 @@ allow-wildcard-paths = true
 # cargo-deny as an exact requirement, so every Renovate lockfile refresh
 # that moved a patch turned this gate red with `skipped crate was not
 # encountered`. A range survives patch churn and still dies
-# (-D unmatched-skip) the moment the laggard catches up. Audited 2026-07-26;
+# (-D unmatched-skip) the moment the laggard catches up. A range is
+# spelt `name:req`: from cargo-deny 0.22.2, `name@^req` is refused as an
+# exact version with a comparator. Audited 2026-07-26;
 # extended 2026-07-31 when edtf-postgres became a workspace member and its
 # tree became visible to this gate for the first time.
 skip = [
-  { crate = "syn@^2.0", reason = "several proc-macro crates lag the syn 3 move" },
-  { crate = "half@^1.8", reason = "serde_cbor (via pgrx) lags half 2; see the RUSTSEC-2021-0127 ignore" },
-  { crate = "getrandom@^0.2", reason = "ring 0.17 (via pgrx-c-macros) lags getrandom 0.4" },
+  { crate = "syn:^2.0", reason = "several proc-macro crates lag the syn 3 move" },
+  { crate = "half:^1.8", reason = "serde_cbor (via pgrx) lags half 2; see the RUSTSEC-2021-0127 ignore" },
+  { crate = "getrandom:^0.2", reason = "ring 0.17 (via pgrx-c-macros) lags getrandom 0.4" },
 ]
 
 [bans.workspace-dependencies]
