@@ -1,6 +1,8 @@
 # Repo-specific tools and tasks only; the org belt arrives globally.
 # ci is assembled by the toolbelt: define test/build/lint:* tasks here
-# and they are collected automatically.
+# and they are collected automatically. Tasks are files (#2189): each
+# task's shell is an executable in mise-tasks/, named for the task, and
+# its stanza below holds only its metadata and `file =`.
 #
 # No [settings] block beyond the lockfile: every knob this file used to
 # carry — locked, minimum_release_age, disable_backends, pin,
@@ -9,14 +11,6 @@
 
 [settings]
 lockfile = true
-
-[task_config]
-# Tasks below are bash: the default task shell is sh, which is dash on
-# Ubuntu runners. -euo pipefail is the point rather than a bare `bash -c`
-# — without it a task whose failure signal is a tool's exit status passes
-# if anything follows it, and the check goes green having not checked.
-# Same setting the belt sets for its own tasks (#700).
-shell = "bash -euo pipefail -c"
 
 [env]
 # Which nightly audit:fuzz runs the sanitized targets under. Declared,
@@ -91,12 +85,12 @@ description = "The workspace test suite, every feature, minus the extension"
 # excluded here exactly as it is from the coverage legs. The extension's
 # own suite is `test:pgrx`, the belt's, in the gate, and the release
 # proves it per major in the extension class's containers.
-run = '"${ORG_BELT_DIR}/measured" cargo test --workspace --locked --all-features --exclude edtf-postgres'
+file = "mise-tasks/test"
 
 [tasks.bench]
 description = "The criterion benchmarks whose numbers the README publishes"
-run = "cargo bench -p edtf-core --bench core"
+file = "mise-tasks/bench"
 
 [tasks."wasm:pack"]
 description = "Build the npm-ready package (JS glue + .d.ts) via wasm-pack"
-run = "wasm-pack build crates/edtf-wasm --target web --out-dir pkg"
+file = "mise-tasks/wasm/pack"
