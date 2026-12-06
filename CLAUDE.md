@@ -38,6 +38,15 @@ Consequences worth knowing before you reach for a knob:
 - `mise.toml` holds only what is repo-shaped: the toolchain pins, the build
   inputs each release class needs, and this repo's own tasks.
 
+## Code standard
+
+The org's code standard is `CONTRIBUTING.md` in
+`monumental-archive/.github`, sections "Code standard" and
+"Testing standard":
+<https://github.com/monumental-archive/.github/blob/main/CONTRIBUTING.md>.
+Read both before writing or reviewing code here. They are not
+copied into this repository.
+
 ## Commands
 
 - `mise run ci` — the full gate (every `lint:*`, then `test`)
