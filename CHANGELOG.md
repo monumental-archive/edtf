@@ -6,6 +6,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 over the public APIs of the crates this repository publishes.
 
+## [2.0.1](https://github.com/monumental-archive/edtf/compare/v2.0.0...v2.0.1) - 2026-12-07
+
+### Fixed
+
+- compare an unspaced range form only when it is one text ([#414](https://github.com/monumental-archive/edtf/pull/414))
+- lock file maintenance ([#433](https://github.com/monumental-archive/edtf/pull/433))
+- state the mise ceiling and update canon to v1.81.1 ([#443](https://github.com/monumental-archive/edtf/pull/443))
+- lock file maintenance ([#447](https://github.com/monumental-archive/edtf/pull/447))
+- update serde_json to 1.0.157 [security] ([#452](https://github.com/monumental-archive/edtf/pull/452))
+
+### Documentation
+
+- point CLAUDE.md at the org's code standard ([#442](https://github.com/monumental-archive/edtf/pull/442))
+
+### Dependencies
+
+- update ossf/scorecard-action to v2.6.0 ([#417](https://github.com/monumental-archive/edtf/pull/417))
+- update github/codeql-action to v4.39.4 ([#427](https://github.com/monumental-archive/edtf/pull/427))
+- update github/codeql-action to v4.39.5 ([#435](https://github.com/monumental-archive/edtf/pull/435))
+- update cargo-auditable to v0.7.8 ([#436](https://github.com/monumental-archive/edtf/pull/436))
+- update rust to 1.100.1 ([#438](https://github.com/monumental-archive/edtf/pull/438))
+- update node to 26.14.0 ([#446](https://github.com/monumental-archive/edtf/pull/446))
+
 ## [2.0.0](https://github.com/monumental-archive/edtf/compare/v1.3.5...v2.0.0) - 2026-11-23
 
 ### Breaking
