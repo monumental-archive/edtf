@@ -50,10 +50,13 @@ copied into this repository.
 ## Commands
 
 - `mise run ci` — the full gate (every `lint:*`, then `test`)
-- `mise run test` — `cargo test --workspace --locked --all-features
-  --exclude edtf-postgres`
+- `mise run test` — `cargo nextest run --workspace --locked
+  --all-features --exclude edtf-postgres`, after `test:doc`
+- `mise run test:doc` — the doctests (`cargo test --doc`, same
+  arguments), which nextest does not run
 - `mise run fix` — every write-mode fixer (`fix:rust`, `fix:markdown`, …)
-- `cargo test -p edtf-core parser::` — a single crate or test filter
+- `cargo nextest run -p edtf-core parser::` — a single crate or test
+  filter
 - `mise run coverage:check` — the committed ratchet in `.coverage-floor`
 - `mise run bench` — the criterion benchmarks the README quotes
 - `mise run wasm:pack` — the wasm artifact, as the npm-ready package
