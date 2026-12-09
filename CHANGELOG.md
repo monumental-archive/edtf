@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 over the public APIs of the crates this repository publishes.
 
+## [2.0.2](https://github.com/monumental-archive/edtf/compare/v2.0.1...v2.0.2) - 2026-12-09
+
+### Build
+
+- fix the v2.0.1 burn forward on canon v1.82.1 ([#455](https://github.com/monumental-archive/edtf/pull/455))
+
+### CI
+
+- run the tests under cargo-nextest, doctests as test:doc ([#453](https://github.com/monumental-archive/edtf/pull/453))
+
 ## [2.0.1](https://github.com/monumental-archive/edtf/compare/v2.0.0...v2.0.1) - 2026-12-07
 
 ### Fixed
