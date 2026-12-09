@@ -6,17 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 over the public APIs of the crates this repository publishes.
 
-## [2.0.2](https://github.com/monumental-archive/edtf/compare/v2.0.1...v2.0.2) - 2026-12-09
+## [2.0.2](https://github.com/monumental-archive/edtf/compare/v2.0.0...v2.0.2) - 2026-12-09
 
-### Build
-
-- fix the v2.0.1 burn forward on canon v1.82.1 ([#455](https://github.com/monumental-archive/edtf/pull/455))
-
-### CI
-
-- run the tests under cargo-nextest, doctests as test:doc ([#453](https://github.com/monumental-archive/edtf/pull/453))
-
-## [2.0.1](https://github.com/monumental-archive/edtf/compare/v2.0.0...v2.0.1) - 2026-12-07
+v2.0.1 was tagged on 2026-12-07 and burned in its publish run: nothing
+under that version reached any registry. Every change it carried ships
+here for the first time, so this is the release after 2.0.0.
 
 ### Fixed
 
@@ -30,6 +24,14 @@ over the public APIs of the crates this repository publishes.
 
 - point CLAUDE.md at the org's code standard ([#442](https://github.com/monumental-archive/edtf/pull/442))
 
+### Build
+
+- fix the v2.0.1 burn forward on canon v1.82.1 ([#455](https://github.com/monumental-archive/edtf/pull/455))
+
+### CI
+
+- run the tests under cargo-nextest, doctests as test:doc ([#453](https://github.com/monumental-archive/edtf/pull/453))
+
 ### Dependencies
 
 - update ossf/scorecard-action to v2.6.0 ([#417](https://github.com/monumental-archive/edtf/pull/417))
@@ -38,6 +40,10 @@ over the public APIs of the crates this repository publishes.
 - update cargo-auditable to v0.7.8 ([#436](https://github.com/monumental-archive/edtf/pull/436))
 - update rust to 1.100.1 ([#438](https://github.com/monumental-archive/edtf/pull/438))
 - update node to 26.14.0 ([#446](https://github.com/monumental-archive/edtf/pull/446))
+
+## [2.0.1] - 2026-12-07 [BURNED]
+
+Tagged, never published; its changes ship in 2.0.2.
 
 ## [2.0.0](https://github.com/monumental-archive/edtf/compare/v1.3.5...v2.0.0) - 2026-11-23
 
