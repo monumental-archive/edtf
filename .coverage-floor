@@ -12,10 +12,10 @@
 # leg leaves it only through a line `dropped: <leg> <why>`.
 #
 # band: 2
-# derived: v2.0.1
+# derived: v2.0.2
 # legs: rust pgrx-pg15 pgrx-pg16 pgrx-pg17 pgrx-pg18 pgrx-pg19
 #
-# rust measured: 99.2
+# rust measured: 99.3
 rust 90
 #
 # pgrx-pg15 measured: 100.0
