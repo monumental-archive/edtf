@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 over the public APIs of the crates this repository publishes.
 
+## [2.0.3](https://github.com/monumental-archive/edtf/compare/v2.0.2...v2.0.3) - 2026-12-09
+
+### Fixed
+
+- update serde to 1.0.230, off the yanked 1.0.229 ([#457](https://github.com/monumental-archive/edtf/pull/457))
+
 ## [2.0.2](https://github.com/monumental-archive/edtf/compare/v2.0.0...v2.0.2) - 2026-12-09
 
 v2.0.1 was tagged on 2026-12-07 and burned in its publish run: nothing
