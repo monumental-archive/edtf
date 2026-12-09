@@ -6,11 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 over the public APIs of the crates this repository publishes.
 
-## [2.0.2](https://github.com/monumental-archive/edtf/compare/v2.0.0...v2.0.2) - 2026-12-09
+## [2.0.3](https://github.com/monumental-archive/edtf/compare/v2.0.0...v2.0.3) - 2026-12-09
 
-v2.0.1 was tagged on 2026-12-07 and burned in its publish run: nothing
-under that version reached any registry. Every change it carried ships
-here for the first time, so this is the release after 2.0.0.
+v2.0.1 and v2.0.2 were tagged and burned in their publish runs: nothing
+under either version reached any registry. Every change they carried
+ships here for the first time, so this is the release after 2.0.0.
 
 ### Fixed
 
@@ -19,6 +19,7 @@ here for the first time, so this is the release after 2.0.0.
 - state the mise ceiling and update canon to v1.81.1 ([#443](https://github.com/monumental-archive/edtf/pull/443))
 - lock file maintenance ([#447](https://github.com/monumental-archive/edtf/pull/447))
 - update serde_json to 1.0.157 [security] ([#452](https://github.com/monumental-archive/edtf/pull/452))
+- update serde to 1.0.230, off the yanked 1.0.229 ([#457](https://github.com/monumental-archive/edtf/pull/457))
 
 ### Documentation
 
@@ -41,9 +42,13 @@ here for the first time, so this is the release after 2.0.0.
 - update rust to 1.100.1 ([#438](https://github.com/monumental-archive/edtf/pull/438))
 - update node to 26.14.0 ([#446](https://github.com/monumental-archive/edtf/pull/446))
 
+## [2.0.2] - 2026-12-09 [BURNED]
+
+Tagged, never published; its changes ship in 2.0.3.
+
 ## [2.0.1] - 2026-12-07 [BURNED]
 
-Tagged, never published; its changes ship in 2.0.2.
+Tagged, never published; its changes ship in 2.0.3.
 
 ## [2.0.0](https://github.com/monumental-archive/edtf/compare/v1.3.5...v2.0.0) - 2026-11-23
 
