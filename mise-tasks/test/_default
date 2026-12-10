@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
-"${ORG_PYTHON:?${ORG_PYTHON_UNSET}}" -I "${ORG_CANON_DIR:?}/belt" measured \
+"${ORG_PYTHON:?${ORG_PYTHON_UNSET}}" -I "${ORG_CANON_DIR:?}" measured \
   cargo nextest run --workspace --locked --all-features --exclude edtf-postgres
