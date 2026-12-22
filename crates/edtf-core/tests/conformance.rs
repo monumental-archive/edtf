@@ -6,70 +6,67 @@
 //! oracle; docs/spec-notes.md is the authority on any disagreement.
 
 #![expect(
-    clippy::expect_used,
-    reason = "test/bench code: a panic here is the failure signal, not a crash path"
-)]
-#![expect(
-    clippy::min_ident_chars,
-    reason = "the test bodies use the same y/m/d date-component names as the code they exercise"
-)]
-#![expect(
-    clippy::indexing_slicing,
-    reason = "indexing a fixture the test itself constructed; an out-of-range index is a failing test, not a crash path"
-)]
-#![expect(
-    clippy::absolute_paths,
-    reason = "a one-use std path written in full at the call site"
-)]
-#![expect(clippy::panic, reason = "a panic in a test IS the failure signal")]
-#![expect(
     clippy::missing_panics_doc,
-    reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
+    reason = "a test's panic is its failure signal"
 )]
+
+use std::{fs, io};
 
 use edtf_core::Edtf;
 use serde_json::Value;
 
-fn corpus() -> Value {
+/// The legacy corpus.
+///
+/// # Errors
+///
+/// The file cannot be read or is not JSON.
+fn corpus() -> io::Result<Value> {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../tests/fixtures/legacy/edtf-conformance-corpus.json"
     );
-    let text = std::fs::read_to_string(path).expect("read conformance corpus");
-    serde_json::from_str(&text).expect("parse conformance corpus")
+    Ok(serde_json::from_str(&fs::read_to_string(path)?)?)
 }
 
 #[test]
 fn corpus_valid_cases_parse_at_expected_level() {
-    let c = corpus();
+    let corpus = corpus().expect("the conformance corpus reads");
     for (section, want_level) in [("level0", 0_u8), ("level1", 1), ("level2", 2)] {
-        for case in c[section].as_array().expect("section is an array") {
-            let s = case["edtf"].as_str().expect("edtf field");
-            match Edtf::parse(s) {
-                Ok(parsed) => assert_eq!(
-                    parsed.level(),
-                    want_level,
-                    "wrong level for {s:?} ({})",
-                    case["note"].as_str().unwrap_or("")
-                ),
-                Err(e) => panic!(
-                    "{s:?} should be valid ({section}: {}): {e}",
-                    case["note"].as_str().unwrap_or("")
-                ),
-            }
+        for case in corpus
+            .get(section)
+            .and_then(Value::as_array)
+            .expect("section is an array")
+        {
+            let edtf = case
+                .get("edtf")
+                .and_then(Value::as_str)
+                .expect("edtf field");
+            assert_eq!(
+                Edtf::parse(edtf).map(|parsed| parsed.level()),
+                Ok(want_level),
+                "{edtf:?} should be valid at {section} ({})",
+                case.get("note").and_then(Value::as_str).unwrap_or("")
+            );
         }
     }
 }
 
 #[test]
 fn corpus_invalid_cases_reject() {
-    let c = corpus();
-    for case in c["invalid"].as_array().expect("invalid is an array") {
-        let s = case["edtf"].as_str().expect("edtf field");
+    let corpus = corpus().expect("the conformance corpus reads");
+    for case in corpus
+        .get("invalid")
+        .and_then(Value::as_array)
+        .expect("invalid is an array")
+    {
+        let edtf = case
+            .get("edtf")
+            .and_then(Value::as_str)
+            .expect("edtf field");
         assert!(
-            Edtf::parse(s).is_err(),
-            "{s:?} should be rejected ({})",
-            case["note"].as_str().unwrap_or("")
+            Edtf::parse(edtf).is_err(),
+            "{edtf:?} should be rejected ({})",
+            case.get("note").and_then(Value::as_str).unwrap_or("")
         );
     }
 }

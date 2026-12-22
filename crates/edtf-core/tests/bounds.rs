@@ -9,52 +9,40 @@
 //! skipped here and covered by the explicit cases below.)
 
 #![expect(
-    clippy::unwrap_used,
-    reason = "test/bench code: a panic here is the failure signal, not a crash path"
-)]
-#![expect(
-    clippy::min_ident_chars,
-    reason = "the test bodies use the same y/m/d date-component names as the code they exercise"
-)]
-#![expect(clippy::panic, reason = "a panic in a test IS the failure signal")]
-#![expect(
-    clippy::absolute_paths,
-    reason = "a one-use std path written in full at the call site"
-)]
-#![expect(
-    clippy::indexing_slicing,
-    reason = "indexing a fixture the test itself constructed; an out-of-range index is a failing test, not a crash path"
-)]
-#![expect(
     clippy::missing_panics_doc,
-    reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
+    reason = "a test's panic is its failure signal"
 )]
 
-use edtf_core::{Bound, BoundDate, Edtf, Year, YearKind};
+use std::fs;
+
+use edtf_core::{Bound, BoundDate, Edtf, Year, YearKind, is_valid};
 use serde_json::Value;
 
-fn bound_str(b: Bound) -> String {
-    match b {
-        Bound::Date(d) => {
-            // Corpus format: big years unpadded, 4-digit years padded.
-            if d.year() > 9999 {
-                format!("{}-{:02}-{:02}", d.year(), d.month(), d.day())
-            } else {
-                d.to_string()
-            }
+/// A bound as the corpus writes it.
+fn bound_str(bound: Bound) -> String {
+    match bound {
+        // Corpus format: big years unpadded, 4-digit years padded.
+        Bound::Date(date) if date.year() > 9999 => {
+            format!("{}-{:02}-{:02}", date.year(), date.month(), date.day())
         }
+        Bound::Date(date) => date.to_string(),
         Bound::NegativeInfinity => "-infinity".into(),
         Bound::PositiveInfinity => "infinity".into(),
         Bound::Unknown => "unknown".into(),
     }
 }
 
+/// Assert that `input` parses and spans exactly `earliest` to `latest`.
 fn assert_bounds(input: &str, earliest: &str, latest: &str) {
-    let b = Edtf::parse(input)
-        .unwrap_or_else(|e| panic!("{input:?} should parse: {e}"))
-        .bounds();
-    assert_eq!(bound_str(b.earliest), earliest, "earliest of {input:?}");
-    assert_eq!(bound_str(b.latest), latest, "latest of {input:?}");
+    let spanned = Edtf::parse(input).map(|value| {
+        let bounds = value.bounds();
+        (bound_str(bounds.earliest), bound_str(bounds.latest))
+    });
+    assert_eq!(
+        spanned,
+        Ok((earliest.to_owned(), latest.to_owned())),
+        "earliest and latest of {input:?}"
+    );
 }
 
 #[test]
@@ -63,16 +51,25 @@ fn corpus_concrete_bounds_match() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../tests/fixtures/legacy/edtf-conformance-corpus.json"
     );
-    let c: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let json = fs::read_to_string(path).expect("the conformance corpus reads");
+    let corpus: Value = serde_json::from_str(&json).expect("the conformance corpus is JSON");
     for section in ["level0", "level1", "level2"] {
-        for case in c[section].as_array().unwrap() {
-            let s = case["edtf"].as_str().unwrap();
-            let (Some(earliest), Some(latest)) =
-                (case["earliest"].as_str(), case["latest"].as_str())
-            else {
+        for case in corpus
+            .get(section)
+            .and_then(Value::as_array)
+            .expect("section is an array")
+        {
+            let edtf = case
+                .get("edtf")
+                .and_then(Value::as_str)
+                .expect("edtf field");
+            let (Some(earliest), Some(latest)) = (
+                case.get("earliest").and_then(Value::as_str),
+                case.get("latest").and_then(Value::as_str),
+            ) else {
                 continue; // null bounds = archive DB convention, not core
             };
-            assert_bounds(s, earliest, latest);
+            assert_bounds(edtf, earliest, latest);
         }
     }
 }
@@ -133,8 +130,8 @@ fn negative_year_bounds() {
     assert_bounds("-1985-04-12", "-1985-04-12", "-1985-04-12");
     // Year 0 and -4 are leap years in the astronomical/proleptic reckoning.
     assert_bounds("0000-02-29", "0000-02-29", "0000-02-29");
-    assert!(edtf_core::is_valid("-0004-02-29"));
-    assert!(!edtf_core::is_valid("-0003-02-29"));
+    assert!(is_valid("-0004-02-29"));
+    assert!(!is_valid("-0003-02-29"));
 }
 
 #[test]
@@ -159,25 +156,26 @@ fn qualification_does_not_move_bounds() {
 #[test]
 fn interval_ordering_enforced() {
     // Decision D18: an interval whose end cannot reach its start is invalid.
-    assert!(!edtf_core::is_valid("2004/2003"));
-    assert!(!edtf_core::is_valid("2004-06-11/2004-06-10"));
-    assert!(!edtf_core::is_valid("{1672..1670}"));
+    assert!(!is_valid("2004/2003"));
+    assert!(!is_valid("2004-06-11/2004-06-10"));
+    assert!(!is_valid("{1672..1670}"));
     // Overlap suffices — these remain valid:
-    assert!(edtf_core::is_valid("2004-06/2004"));
-    assert!(edtf_core::is_valid("198X/1985")); // 1980 ≤ 1985 possible
-    assert!(edtf_core::is_valid("2004-02-01/2005-02-08"));
+    assert!(is_valid("2004-06/2004"));
+    assert!(is_valid("198X/1985")); // 1980 ≤ 1985 possible
+    assert!(is_valid("2004-02-01/2005-02-08"));
 }
 
 #[test]
 fn masked_leap_day_bounds_search_year_completions() {
     // XXXX-02-29 exists only in leap years: the extremum walk must find the
     // first and last leap completions (0000 and 9996).
-    let b = Edtf::parse("XXXX-02-29").unwrap().bounds();
-    let (Bound::Date(e), Bound::Date(l)) = (b.earliest, b.latest) else {
-        panic!("expected date bounds");
-    };
-    assert_eq!((e.year(), e.month(), e.day()), (0, 2, 29));
-    assert_eq!((l.year(), l.month(), l.day()), (9996, 2, 29));
+    let bounds = Edtf::parse("XXXX-02-29")
+        .expect("a masked leap day parses")
+        .bounds();
+    let leap_day =
+        |year| Bound::Date(BoundDate::new(year, 2, 29).expect("a leap year has the day"));
+    assert_eq!(bounds.earliest, leap_day(0));
+    assert_eq!(bounds.latest, leap_day(9996));
 }
 
 #[test]
@@ -186,14 +184,19 @@ fn a_year_past_the_supported_range_does_not_exist() {
     // parser refuses the string and the constructor the kind, so no value
     // can reach bounds with a sweep that does not fit.
     assert_eq!(
-        Edtf::parse("Y9E18S1").unwrap_err().message,
+        Edtf::parse("Y9E18S1")
+            .expect_err("the year is out of range")
+            .message,
         "year out of supported range"
     );
     let past = Year::new(YearKind::Exponential {
         significand: 9,
         exponent: 18,
     });
-    assert_eq!(past.unwrap_err().message(), "year out of supported range");
+    assert_eq!(
+        past.expect_err("the year is out of range").message(),
+        "year out of supported range"
+    );
 }
 
 /// The bound-day constructor builds only real proleptic-Gregorian days, so
@@ -208,7 +211,9 @@ fn bound_days_are_real_days_and_order_like_their_day_numbers() {
         (1900, 2, 29),
     ] {
         assert_eq!(
-            BoundDate::new(year, month, day).unwrap_err().message(),
+            BoundDate::new(year, month, day)
+                .expect_err("not a real day")
+                .message(),
             "not a proleptic-Gregorian calendar day",
             "{year}-{month}-{day}"
         );
@@ -223,14 +228,14 @@ fn bound_days_are_real_days_and_order_like_their_day_numbers() {
         (2001, 1, 1),
     ]
     .into_iter()
-    .map(|(y, m, d)| BoundDate::new(y, m, d).unwrap())
+    .map(|(year, month, day)| BoundDate::new(year, month, day).expect("a real day"))
     .collect();
-    for a in &days {
-        for b in &days {
+    for left in &days {
+        for right in &days {
             assert_eq!(
-                a.cmp(b),
-                a.julian_day_number().cmp(&b.julian_day_number()),
-                "{a} vs {b}"
+                left.cmp(right),
+                left.julian_day_number().cmp(&right.julian_day_number()),
+                "{left} vs {right}"
             );
         }
     }
@@ -254,7 +259,7 @@ fn julian_day_numbers_match_known_days() {
         (-4713, 11, 23, -1),
         (5_874_897, 12, 31, 2_147_483_493),
     ] {
-        let date = BoundDate::new(year, month, day).unwrap();
+        let date = BoundDate::new(year, month, day).expect("a real day");
         assert_eq!(date.julian_day_number(), jdn, "JDN of {date}");
     }
 }
@@ -263,7 +268,7 @@ fn julian_day_numbers_match_known_days() {
 fn bound_dates_print_every_year() {
     // i64::MIN has no negation: the negative branch prints the magnitude
     // as unsigned, so the most negative year prints with one minus sign.
-    let date = |year| BoundDate::new(year, 1, 1).unwrap();
+    let date = |year| BoundDate::new(year, 1, 1).expect("1 January exists in every year");
     assert_eq!(date(i64::MIN).to_string(), "-9223372036854775808-01-01");
     assert_eq!(date(-5).to_string(), "-0005-01-01");
     assert_eq!(date(5).to_string(), "0005-01-01");

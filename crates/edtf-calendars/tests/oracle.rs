@@ -13,7 +13,7 @@
 
 #![expect(
     clippy::missing_panics_doc,
-    reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
+    reason = "a test's panic is its failure signal"
 )]
 
 use edtf_calendars::{JulianDate, gregorian_to_julian, julian_to_gregorian};

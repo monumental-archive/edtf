@@ -6,47 +6,50 @@
 //! D27 parse-time range-endpoint rules (docs/spec-notes.md).
 
 #![expect(
-    clippy::unwrap_used,
-    reason = "test/bench code: a panic here is the failure signal, not a crash path"
-)]
-#![expect(
-    clippy::min_ident_chars,
-    reason = "the test bodies use the same y/m/d date-component names as the code they exercise"
-)]
-#![expect(
-    clippy::default_numeric_fallback,
-    reason = "literal fixtures whose type the assertion already fixes"
-)]
-#![expect(
-    clippy::indexing_slicing,
-    reason = "indexing a fixture the test itself constructed; an out-of-range index is a failing test, not a crash path"
-)]
-#![expect(
     clippy::missing_panics_doc,
-    reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
+    reason = "a test's panic is its failure signal"
 )]
 
-use edtf_core::{Edtf, Unenumerable};
+use core::error::Error;
+
+use edtf_core::{Edtf, ParseError, Unenumerable};
 
 /// Enumerate `input` and render each value canonically.
-fn values_of(input: &str) -> Vec<String> {
-    Edtf::parse(input)
-        .unwrap()
-        .values()
-        .unwrap()
-        .map(|v| v.to_string())
-        .collect()
+///
+/// # Errors
+///
+/// `input` is not EDTF, or denotes nothing that can be enumerated.
+fn values_of(input: &str) -> Result<Vec<String>, Box<dyn Error>> {
+    let values = Edtf::parse(input)?.values()?;
+    Ok(values.map(|value| value.to_string()).collect())
 }
 
-fn unenumerable(input: &str) -> Unenumerable {
-    Edtf::parse(input).unwrap().values().unwrap_err()
+/// Assert that `input` enumerates to exactly `expected`, in order.
+fn assert_values(input: &str, expected: &[&str]) {
+    let rendered = values_of(input).map_err(|err| err.to_string());
+    assert_eq!(
+        rendered
+            .as_ref()
+            .map(|values| values.iter().map(String::as_str).collect()),
+        Ok(expected.to_vec()),
+        "values of {input:?}"
+    );
+}
+
+/// Why `input` cannot be enumerated; `None` when it can.
+///
+/// # Errors
+///
+/// `input` is not EDTF.
+fn unenumerable(input: &str) -> Result<Option<Unenumerable>, ParseError> {
+    Ok(Edtf::parse(input)?.values().err())
 }
 
 // ------------------------------------------------------------- singletons
 
 #[test]
 fn concrete_expressions_yield_themselves_verbatim() {
-    for s in [
+    for input in [
         "1985",
         "1985-04",
         "1985-04-12",
@@ -59,7 +62,7 @@ fn concrete_expressions_yield_themselves_verbatim() {
         "Y17E7",
         "1985-04-12T23:20:30Z",
     ] {
-        assert_eq!(values_of(s), [s], "{s} must be a singleton of itself");
+        assert_values(input, &[input]);
     }
 }
 
@@ -67,155 +70,149 @@ fn concrete_expressions_yield_themselves_verbatim() {
 
 #[test]
 fn clause_6_4_example_1_expands_exactly_as_the_spec_does() {
-    assert_eq!(
-        values_of("{1667,1668,1670..1672}"),
-        ["1667", "1668", "1670", "1671", "1672"]
+    assert_values(
+        "{1667,1668,1670..1672}",
+        &["1667", "1668", "1670", "1671", "1672"],
     );
 }
 
 #[test]
 fn day_precision_range_expands_inclusively() {
     // §6.3 Example 8: 1984-10-10 through 1984-11-01, 23 days.
-    let days = values_of("{1984-10-10..1984-11-01}");
+    let days = values_of("{1984-10-10..1984-11-01}").expect("a day range enumerates");
     assert_eq!(days.len(), 23);
-    assert_eq!(days.first().unwrap(), "1984-10-10");
-    assert_eq!(days[21], "1984-10-31");
-    assert_eq!(days.last().unwrap(), "1984-11-01");
+    assert_eq!(days.first().map(String::as_str), Some("1984-10-10"));
+    assert_eq!(days.get(21).map(String::as_str), Some("1984-10-31"));
+    assert_eq!(days.last().map(String::as_str), Some("1984-11-01"));
 }
 
 #[test]
 fn month_precision_range_crosses_year_boundary() {
-    assert_eq!(
-        values_of("{1760-11..1761-02}"),
-        ["1760-11", "1760-12", "1761-01", "1761-02"]
+    assert_values(
+        "{1760-11..1761-02}",
+        &["1760-11", "1760-12", "1761-01", "1761-02"],
     );
 }
 
 #[test]
 fn day_precision_range_honours_leap_february() {
-    assert_eq!(
-        values_of("{2000-02-28..2000-03-01}"),
-        ["2000-02-28", "2000-02-29", "2000-03-01"]
+    assert_values(
+        "{2000-02-28..2000-03-01}",
+        &["2000-02-28", "2000-02-29", "2000-03-01"],
     );
-    assert_eq!(
-        values_of("{2001-02-28..2001-03-01}"),
-        ["2001-02-28", "2001-03-01"]
-    );
+    assert_values("{2001-02-28..2001-03-01}", &["2001-02-28", "2001-03-01"]);
 }
 
 #[test]
 fn degenerate_range_yields_one_value() {
-    assert_eq!(values_of("{1670..1670}"), ["1670"]);
+    assert_values("{1670..1670}", &["1670"]);
 }
 
 #[test]
 fn one_member_sets_enumerate_their_candidates() {
     // §6.2: [] means one member applies; the members are the candidates.
-    assert_eq!(values_of("[1667,1760-12]"), ["1667", "1760-12"]);
-    assert_eq!(values_of("[1670..1672]"), ["1670", "1671", "1672"]);
+    assert_values("[1667,1760-12]", &["1667", "1760-12"]);
+    assert_values("[1670..1672]", &["1670", "1671", "1672"]);
 }
 
 #[test]
 fn elements_enumerate_in_written_order_without_cross_element_dedup() {
     // 6.1: sets carry "no specified order" — written order is preserved,
     // and a value written twice is yielded twice (D29).
-    assert_eq!(values_of("{1985,1960}"), ["1985", "1960"]);
-    assert_eq!(
-        values_of("{1960,1959..1961}"),
-        ["1960", "1959", "1960", "1961"]
-    );
+    assert_values("{1985,1960}", &["1985", "1960"]);
+    assert_values("{1960,1959..1961}", &["1960", "1959", "1960", "1961"]);
 }
 
 #[test]
 fn negative_year_range_crosses_year_zero() {
     // Astronomical numbering: -0001, 0000, 0001 are consecutive (D2).
-    assert_eq!(
-        values_of("{-0002..0001}"),
-        ["-0002", "-0001", "0000", "0001"]
-    );
+    assert_values("{-0002..0001}", &["-0002", "-0001", "0000", "0001"]);
 }
 
 #[test]
 fn y_prefixed_year_range_expands() {
-    assert_eq!(
-        values_of("{Y10000..Y10002}"),
-        ["Y10000", "Y10001", "Y10002"]
-    );
+    assert_values("{Y10000..Y10002}", &["Y10000", "Y10001", "Y10002"]);
 }
 
 #[test]
 fn range_walk_crosses_the_9999_boundary_between_year_forms() {
-    assert_eq!(values_of("{9999..Y10001}"), ["9999", "Y10000", "Y10001"]);
+    assert_values("{9999..Y10001}", &["9999", "Y10000", "Y10001"]);
 }
 
 // ------------------------------------------------------- mask completions
 
 #[test]
 fn masked_year_enumerates_its_decade() {
-    let decade: Vec<String> = (1560..=1569).map(|y| y.to_string()).collect();
-    assert_eq!(values_of("156X"), decade);
+    let decade: Vec<String> = (1560_u16..=1569).map(|year| year.to_string()).collect();
+    assert_eq!(values_of("156X").expect("a masked year enumerates"), decade);
 }
 
 #[test]
 fn spec_9_2_2_example_6_february_or_december() {
-    assert_eq!(values_of("1560-X2"), ["1560-02", "1560-12"]);
+    assert_values("1560-X2", &["1560-02", "1560-12"]);
 }
 
 #[test]
 fn masked_month_with_day_31_keeps_only_valid_completions() {
     // D11/D26: only the 31-day months among 01–09 admit day 31.
-    assert_eq!(
-        values_of("1985-0X-31"),
-        [
+    assert_values(
+        "1985-0X-31",
+        &[
             "1985-01-31",
             "1985-03-31",
             "1985-05-31",
             "1985-07-31",
-            "1985-08-31"
-        ]
+            "1985-08-31",
+        ],
     );
 }
 
 #[test]
 fn masked_year_with_leap_day_keeps_only_leap_completions() {
-    assert_eq!(
-        values_of("196X-02-29"),
-        ["1960-02-29", "1964-02-29", "1968-02-29"]
-    );
+    assert_values("196X-02-29", &["1960-02-29", "1964-02-29", "1968-02-29"]);
 }
 
 #[test]
 fn masked_year_composes_with_season_codes() {
     // D22: seasons are ordinary year-month expressions; 200X-21 denotes
     // ten springs.
-    let springs = values_of("200X-21");
+    let springs = values_of("200X-21").expect("a masked season enumerates");
     assert_eq!(springs.len(), 10);
-    assert_eq!(springs.first().unwrap(), "2000-21");
-    assert_eq!(springs.last().unwrap(), "2009-21");
+    assert_eq!(springs.first().map(String::as_str), Some("2000-21"));
+    assert_eq!(springs.last().map(String::as_str), Some("2009-21"));
 }
 
 #[test]
 fn fully_masked_date_streams_every_proleptic_gregorian_day() {
     // ~3.65M values: must stream lazily, never allocate the list.
-    let n = Edtf::parse("XXXX-XX-XX").unwrap().values().unwrap().count();
+    let days = Edtf::parse("XXXX-XX-XX")
+        .expect("a fully masked date parses")
+        .values()
+        .expect("a fully masked date enumerates")
+        .count();
     // 10000 years × 365 days + 2425 leap days (2500 − 100 + 25).
-    assert_eq!(n, 3_652_425);
+    assert_eq!(days, 3_652_425);
 }
 
 #[test]
 fn qualifiers_copy_through_to_every_completion() {
     // D28: qualification never moves the value set (§8.4.2 NOTE); it is
     // copied onto each yielded value, component by component.
-    assert_eq!(values_of("156X~").first().unwrap(), "1560~");
-    assert_eq!(values_of("156X~").last().unwrap(), "1569~");
-    assert_eq!(values_of("1985-XX?").len(), 12);
-    assert_eq!(values_of("1985-XX?").first().unwrap(), "1985-01?");
+    let decade = values_of("156X~").expect("a qualified decade enumerates");
+    assert_eq!(decade.first().map(String::as_str), Some("1560~"));
+    assert_eq!(decade.last().map(String::as_str), Some("1569~"));
+    let months = values_of("1985-XX?").expect("a qualified masked month enumerates");
+    assert_eq!(months.len(), 12);
+    assert_eq!(months.first().map(String::as_str), Some("1985-01?"));
     // Canonical form renders year-only qualification as a group marker
     // (§8.2.4): ?1985-XX completions spell as 1985?-MM.
-    assert_eq!(values_of("?1985-XX"), {
-        let expected: Vec<String> = (1..=12).map(|m| format!("1985?-{m:02}")).collect();
-        expected
-    });
+    let year_qualified: Vec<String> = (1_u8..=12)
+        .map(|month| format!("1985?-{month:02}"))
+        .collect();
+    assert_eq!(
+        values_of("?1985-XX").expect("a masked month enumerates"),
+        year_qualified
+    );
 }
 
 // ------------------------------------------------------ significant digits
@@ -223,24 +220,28 @@ fn qualifiers_copy_through_to_every_completion() {
 #[test]
 fn significant_digit_year_sweeps_its_denoted_range() {
     // §4.4.3: 1950S2 denotes some year 1900–1999.
-    let years = values_of("1950S2");
+    let years = values_of("1950S2").expect("a significant-digit year enumerates");
     assert_eq!(years.len(), 100);
-    assert_eq!(years.first().unwrap(), "1900");
-    assert_eq!(years.last().unwrap(), "1999");
+    assert_eq!(years.first().map(String::as_str), Some("1900"));
+    assert_eq!(years.last().map(String::as_str), Some("1999"));
 }
 
 #[test]
 fn full_precision_significant_year_is_a_single_value() {
-    assert_eq!(values_of("1950S4"), ["1950"]);
+    assert_values("1950S4", &["1950"]);
 }
 
 #[test]
 fn big_year_significant_sweep_follows_d19() {
     // D19: Y171010000S3 denotes 171000000–171999999 (§4.4.3, not the
     // Annex A.6.3 Example 2 erratum).
-    let mut vals = Edtf::parse("Y171010000S3").unwrap().values().unwrap();
-    assert_eq!(vals.next().unwrap().to_string(), "Y171000000");
-    assert_eq!(vals.last().unwrap().to_string(), "Y171999999");
+    let mut years = Edtf::parse("Y171010000S3")
+        .expect("a significant-digit Y-year parses")
+        .values()
+        .expect("a significant-digit Y-year enumerates")
+        .map(|value| value.to_string());
+    assert_eq!(years.next().as_deref(), Some("Y171000000"));
+    assert_eq!(years.last().as_deref(), Some("Y171999999"));
 }
 
 // ------------------------------------------------------------ unenumerable
@@ -249,26 +250,34 @@ fn big_year_significant_sweep_follows_d19() {
 fn intervals_are_not_enumerable() {
     // D24: Clause 10 has no enumeration language — an interval denotes one
     // continuous extent.
-    for s in [
+    for input in [
         "2004/2005",
         "1985-04-12/..",
         "/1985",
         "2004-06-01/2004-06-20",
     ] {
-        assert_eq!(unenumerable(s), Unenumerable::Interval, "{s}");
+        assert_eq!(
+            unenumerable(input),
+            Ok(Some(Unenumerable::Interval)),
+            "{input}"
+        );
     }
 }
 
 #[test]
 fn unbounded_set_elements_are_not_enumerable() {
     // D25: §6.3 a–b are "indication", never "expansion".
-    for s in [
+    for input in [
         "{..1983-12-31}",
         "[1760-12..]",
         "{1667,1668,1984-11-05..}",
         "{..1983-12-31,1984-10-10..1984-11-01,1984-11-05..}",
     ] {
-        assert_eq!(unenumerable(s), Unenumerable::UnboundedSetElement, "{s}");
+        assert_eq!(
+            unenumerable(input),
+            Ok(Some(Unenumerable::UnboundedSetElement)),
+            "{input}"
+        );
     }
 }
 
@@ -276,7 +285,7 @@ fn unbounded_set_elements_are_not_enumerable() {
 
 #[test]
 fn d27_rejects_degenerate_range_endpoints_at_parse_time() {
-    for s in [
+    for input in [
         // mixed precision (§6.3 c: sides "should be of the same precision")
         "{1984..1985-04}",
         "{2004-02-01..2005}",
@@ -292,31 +301,40 @@ fn d27_rejects_degenerate_range_endpoints_at_parse_time() {
         // significant-digit endpoints (each denotes a set, not a value)
         "{1950S2..1960}",
     ] {
-        assert!(Edtf::parse(s).is_err(), "{s} must be rejected (D27)");
+        assert!(
+            Edtf::parse(input).is_err(),
+            "{input} must be rejected (D27)"
+        );
     }
 }
 
 #[test]
 fn d27_keeps_every_spec_exemplified_range_valid() {
-    for s in [
+    for input in [
         "{1667,1668,1670..1672}",
         "[1760-01,1760-02,1760-12..]",
         "{..1983-12-31,1984-10-10..1984-11-01,1984-11-05..}",
         "{-0100..0100}",
         "{Y10000..Y10002}",
     ] {
-        assert!(Edtf::parse(s).is_ok(), "{s} must stay valid");
+        assert!(Edtf::parse(input).is_ok(), "{input} must stay valid");
     }
 }
 
 #[test]
 fn unenumerable_reasons_display() {
     assert_eq!(
-        unenumerable("2004/2005").to_string(),
+        unenumerable("2004/2005")
+            .expect("the input parses")
+            .expect("the input has no enumeration")
+            .to_string(),
         "intervals denote an extent, not enumerable values"
     );
     assert_eq!(
-        unenumerable("[1985..]").to_string(),
+        unenumerable("[1985..]")
+            .expect("the input parses")
+            .expect("the input has no enumeration")
+            .to_string(),
         "'..'-open set elements denote unbounded value sets"
     );
 }

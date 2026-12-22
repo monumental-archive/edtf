@@ -6,31 +6,13 @@
 //! here must parse in edtf-core at the asserted level — enforced inline.
 
 #![expect(
-    clippy::expect_used,
-    reason = "test/bench code: a panic here is the failure signal, not a crash path"
-)]
-#![expect(
-    clippy::min_ident_chars,
-    reason = "the test bodies use the same y/m/d date-component names as the code they exercise"
-)]
-#![expect(clippy::panic, reason = "a panic in a test IS the failure signal")]
-#![expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the wildcard covers variants the assertion has already excluded"
-)]
-#![expect(
-    clippy::absolute_paths,
-    reason = "a one-use std path written in full at the call site"
-)]
-#![expect(
-    clippy::missing_assert_message,
-    reason = "the assertion's expression is its message"
-)]
-#![expect(clippy::std_instead_of_alloc, reason = "this target links std")]
-#![expect(
     clippy::missing_panics_doc,
-    reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
+    reason = "a test's panic is its failure signal"
 )]
+
+extern crate alloc;
+
+use alloc::collections::BTreeSet;
 
 use edtf_core::Edtf;
 use edtf_normalize::{Century, Note, NumericOrder, Options, Outcome, normalize, normalize_with};
@@ -38,33 +20,32 @@ use edtf_normalize::{Century, Note, NumericOrder, Options, Outcome, normalize, n
 /// Assert a Normalized outcome with the given canonical EDTF and level.
 #[track_caller]
 fn ok(input: &str, expected: &str, level: u8) {
-    match normalize(input) {
-        Outcome::Normalized(n) => {
-            assert_eq!(n.edtf, expected, "input: {input:?}");
-            let parsed = Edtf::parse(&n.edtf).expect("output must parse in core");
-            assert_eq!(parsed, n.value, "value/edtf mismatch for {input:?}");
-            assert_eq!(parsed.level(), level, "level mismatch for {input:?}");
-        }
-        other => panic!("expected Normalized for {input:?}, got {other:?}"),
-    }
+    let outcome = normalize(input);
+    assert!(
+        matches!(&outcome, Outcome::Normalized(n)
+            if n.edtf == expected && Edtf::parse(expected).as_ref() == Ok(&n.value)),
+        "expected Normalized({expected:?}) for {input:?}, got {outcome:?}"
+    );
+    assert_eq!(
+        Edtf::parse(expected).map(|value| value.level()),
+        Ok(level),
+        "level of {expected:?}"
+    );
 }
 
 /// Assert an Ambiguous outcome offering exactly these EDTF readings, in order.
 #[track_caller]
 fn ambiguous(input: &str, expected: &[&str]) {
-    match normalize(input) {
-        Outcome::Ambiguous(a) => {
-            let got: Vec<&str> = a.interpretations.iter().map(|i| i.edtf.as_str()).collect();
-            assert_eq!(got, expected, "input: {input:?}");
-            for i in &a.interpretations {
-                assert_eq!(
-                    Edtf::parse(&i.edtf).expect("interpretation must parse"),
-                    i.value
-                );
-            }
-        }
-        other => panic!("expected Ambiguous for {input:?}, got {other:?}"),
-    }
+    let outcome = normalize(input);
+    let values: Result<Vec<Edtf>, _> = expected.iter().map(|text| Edtf::parse(text)).collect();
+    assert!(
+        matches!(&outcome, Outcome::Ambiguous(offered)
+        if offered.interpretations.iter().map(|i| i.edtf.as_str()).eq(expected.iter().copied())
+            && values.is_ok_and(|parsed| {
+                offered.interpretations.iter().map(|i| &i.value).eq(&parsed)
+            })),
+        "expected Ambiguous({expected:?}) for {input:?}, got {outcome:?}"
+    );
 }
 
 #[track_caller]
@@ -129,10 +110,11 @@ fn a_qualified_century_part_falls_back_to_the_mask() {
     // A range inside a set cannot carry a qualifier (D27): the part is
     // dropped for the century's mask, true but looser (N1).
     ok("circa early 19th century", "18XX~", 1);
-    let Outcome::Normalized(n) = normalize("circa early 19th century") else {
-        panic!()
-    };
-    assert!(n.notes.contains(&Note::ModifierDropped));
+    let outcome = normalize("circa early 19th century");
+    assert!(
+        matches!(&outcome, Outcome::Normalized(n) if n.notes.contains(&Note::ModifierDropped)),
+        "got {outcome:?}"
+    );
     // A BC century has no mask (D21), so a qualified one is refused.
     no_match("circa 2nd century BC");
     no_match("circa early 2nd century BC");
@@ -160,13 +142,13 @@ fn bare_decades_are_ambiguous() {
         default_century: Century::new(1900),
         ..Options::default()
     };
-    match normalize_with("the 80s", opts) {
-        Outcome::Normalized(n) => {
-            assert_eq!(n.edtf, "198X");
-            assert!(n.notes.contains(&Note::DefaultCenturyApplied));
-        }
-        other => panic!("expected Normalized, got {other:?}"),
-    }
+    let outcome = normalize_with("the 80s", opts);
+    assert!(
+        matches!(&outcome, Outcome::Normalized(n)
+            if n.edtf == "198X"
+                && n.notes.contains(&Note::DefaultCenturyApplied)),
+        "got {outcome:?}"
+    );
 }
 
 #[test]
@@ -321,13 +303,13 @@ fn numeric_dates_report_ambiguity() {
         numeric_order: Some(NumericOrder::DayFirst),
         ..Options::default()
     };
-    match normalize_with("12/04/1985", day_first) {
-        Outcome::Normalized(n) => {
-            assert_eq!(n.edtf, "1985-04-12");
-            assert!(n.notes.contains(&Note::NumericResolvedByOption));
-        }
-        other => panic!("expected Normalized, got {other:?}"),
-    }
+    let outcome = normalize_with("12/04/1985", day_first);
+    assert!(
+        matches!(&outcome, Outcome::Normalized(n)
+            if n.edtf == "1985-04-12"
+                && n.notes.contains(&Note::NumericResolvedByOption)),
+        "got {outcome:?}"
+    );
     // A field over 12 proves the order (N5).
     ok("13/04/1985", "1985-04-13", 0);
     ok("04/13/1985", "1985-04-13", 0);
@@ -409,10 +391,11 @@ fn valid_edtf_passes_through() {
     ok("198X", "198X", 1);
     ok("2004-06~-11", "2004-06~-11", 2);
     ok("1858/1860", "1858/1860", 0); // python-edtf rewrites this to a set; we don't
-    match normalize("1860?") {
-        Outcome::Normalized(n) => assert!(n.notes.contains(&Note::AlreadyValidEdtf)),
-        other => panic!("expected Normalized, got {other:?}"),
-    }
+    let outcome = normalize("1860?");
+    assert!(
+        matches!(&outcome, Outcome::Normalized(n) if n.notes.contains(&Note::AlreadyValidEdtf)),
+        "got {outcome:?}"
+    );
 }
 
 #[test]
@@ -426,13 +409,13 @@ fn cyrillic_lookalikes_are_refused_in_english() {
 #[test]
 fn whole_expression_qualifier_distributes() {
     // N10: "circa 1914-1918" qualifies both endpoints.
-    match normalize("circa 1914-1918") {
-        Outcome::Normalized(n) => {
-            assert_eq!(n.edtf, "1914~/1918~");
-            assert!(n.notes.contains(&Note::QualifierDistributed));
-        }
-        other => panic!("expected Normalized, got {other:?}"),
-    }
+    let outcome = normalize("circa 1914-1918");
+    assert!(
+        matches!(&outcome, Outcome::Normalized(n)
+            if n.edtf == "1914~/1918~"
+                && n.notes.contains(&Note::QualifierDistributed)),
+        "got {outcome:?}"
+    );
     ok("1868-1871?", "1868?/1871?", 1);
 }
 
@@ -511,10 +494,11 @@ fn default_century_holds_only_a_century() {
         default_century: Century::new(1900),
         ..Options::default()
     };
-    match normalize_with("the 80s", opts) {
-        Outcome::Normalized(n) => assert_eq!(n.edtf, "198X"),
-        other => panic!("expected Normalized, got {other:?}"),
-    }
+    let outcome = normalize_with("the 80s", opts);
+    assert!(
+        matches!(&outcome, Outcome::Normalized(n) if n.edtf == "198X"),
+        "got {outcome:?}"
+    );
 }
 
 #[test]
@@ -573,13 +557,13 @@ fn an_impossible_date_is_impossible_inside_any_construct() {
 
 #[test]
 fn notes_cite_decisions() {
-    let Outcome::Normalized(n) = normalize("500 BC") else {
-        panic!("expected Normalized");
-    };
+    let outcome = normalize("500 BC");
     assert!(
-        n.notes
-            .iter()
-            .any(|note| note.decision() == Some("N3") && !note.message().is_empty())
+        matches!(&outcome, Outcome::Normalized(n)
+        if n.notes.iter().any(|note| {
+            note.decision() == Some("N3") && !note.message().is_empty()
+        })),
+        "got {outcome:?}"
     );
 }
 
@@ -652,7 +636,7 @@ const fn _every_note_is_listed(note: Note) {
 fn note_metadata_is_complete_and_cites_real_decisions() {
     let register = include_str!("../../../docs/normalize-notes.md");
 
-    let mut messages = std::collections::BTreeSet::new();
+    let mut messages = BTreeSet::new();
     for &note in ALL_NOTES {
         let message = note.message();
         assert!(!message.is_empty(), "{note:?} has an empty message");

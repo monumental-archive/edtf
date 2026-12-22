@@ -12,69 +12,71 @@
 //! substring-extraction and guessing behaviors, enforced as `NoMatch` (N11).
 
 #![expect(
-    clippy::expect_used,
-    reason = "test/bench code: a panic here is the failure signal, not a crash path"
-)]
-#![expect(
-    clippy::min_ident_chars,
-    reason = "the test bodies use the same y/m/d date-component names as the code they exercise"
-)]
-#![expect(clippy::panic, reason = "a panic in a test IS the failure signal")]
-#![expect(
-    clippy::shadow_reuse,
-    reason = "rebinding a value through the transformation under test"
-)]
-#![expect(
-    clippy::single_char_lifetime_names,
-    reason = "'a is the conventional name for a single borrowed input's lifetime"
-)]
-#![expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the wildcard covers variants the assertion has already excluded"
-)]
-#![expect(
     clippy::missing_panics_doc,
-    reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
+    reason = "a test's panic is its failure signal"
 )]
 
+use edtf_core::Edtf;
 use edtf_normalize::{Outcome, normalize};
 use serde_json::Value;
 
-fn fixture() -> Value {
-    let raw = include_str!(concat!(
+/// The python-edtf corpus.
+///
+/// # Errors
+///
+/// The fixture is not JSON.
+fn fixture() -> serde_json::Result<Value> {
+    serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../tests/fixtures/natlang/python-edtf-natlang.json"
-    ));
-    serde_json::from_str(raw).expect("fixture must be valid JSON")
+    )))
 }
 
-fn entries<'a>(doc: &'a Value, bucket: &str) -> impl Iterator<Item = &'a Value> + use<'a> {
-    doc[bucket]
-        .as_array()
-        .unwrap_or_else(|| panic!("bucket {bucket} must be an array"))
-        .iter()
+/// The cases of one bucket, if the corpus has it.
+fn entries<'corpus>(corpus: &'corpus Value, bucket: &str) -> Option<&'corpus Vec<Value>> {
+    corpus.get(bucket)?.as_array()
+}
+
+/// The text of a case's `field`, if it has one.
+fn text<'case>(case: &'case Value, field: &str) -> Option<&'case str> {
+    case.get(field)?.as_str()
+}
+
+/// An outcome's kind as the corpus names it, with every reading it emits.
+fn emitted(outcome: Outcome) -> (&'static str, Vec<(String, Edtf)>) {
+    match outcome {
+        Outcome::Normalized(n) => ("normalized", vec![(n.edtf, n.value)]),
+        Outcome::Ambiguous(offered) => (
+            "ambiguous",
+            offered
+                .interpretations
+                .into_iter()
+                .map(|i| (i.edtf, i.value))
+                .collect(),
+        ),
+        Outcome::NoMatch { reason: _ } => ("no match", Vec::new()),
+    }
 }
 
 #[test]
 fn agreements_match_python_edtf() {
-    let doc = fixture();
-    for case in entries(&doc, "agreements") {
-        let input = case["input"].as_str().expect("input");
-        let expected = case["edtf"].as_str().expect("edtf");
-        match normalize(input) {
-            Outcome::Normalized(n) => {
-                assert_eq!(n.edtf, expected, "agreement broken for {input:?}");
-            }
-            other => panic!("expected Normalized({expected}) for {input:?}, got {other:?}"),
-        }
+    let corpus = fixture().expect("the fixture is JSON");
+    for case in entries(&corpus, "agreements").expect("agreements is an array") {
+        let input = text(case, "input").expect("input");
+        let expected = text(case, "edtf").expect("edtf");
+        let outcome = normalize(input);
+        assert!(
+            matches!(&outcome, Outcome::Normalized(n) if n.edtf == expected),
+            "agreement broken for {input:?}: expected Normalized({expected}), got {outcome:?}"
+        );
     }
 }
 
 #[test]
 fn shared_no_match_cases() {
-    let doc = fixture();
-    for case in entries(&doc, "agreements_no_match") {
-        let input = case["input"].as_str().expect("input");
+    let corpus = fixture().expect("the fixture is JSON");
+    for case in entries(&corpus, "agreements_no_match").expect("agreements_no_match is an array") {
+        let input = text(case, "input").expect("input");
         assert!(
             matches!(normalize(input), Outcome::NoMatch { reason: _ }),
             "expected NoMatch for {input:?}"
@@ -84,52 +86,54 @@ fn shared_no_match_cases() {
 
 #[test]
 fn divergences_produce_our_documented_output() {
-    let doc = fixture();
-    for case in entries(&doc, "divergences") {
-        let input = case["input"].as_str().expect("input");
-        let kind = case["ours_kind"].as_str().expect("ours_kind");
+    let corpus = fixture().expect("the fixture is JSON");
+    for case in entries(&corpus, "divergences").expect("divergences is an array") {
+        let input = text(case, "input").expect("input");
+        let kind = text(case, "ours_kind").expect("ours_kind");
         // Every divergence must cite its N-decision.
         assert!(
-            case["decision"]
-                .as_str()
-                .is_some_and(|d| d.starts_with('N')),
+            text(case, "decision").is_some_and(|decision| decision.starts_with('N')),
             "divergence {input:?} must cite an N-decision"
         );
-        match (kind, normalize(input)) {
-            ("normalized", Outcome::Normalized(n)) => {
-                let ours = case["ours"].as_str().expect("ours");
-                assert_eq!(n.edtf, ours, "divergence drifted for {input:?}");
-                // The whole point of diverging: our output differs from theirs.
-                assert_ne!(n.edtf, case["theirs"].as_str().expect("theirs"));
-            }
-            ("ambiguous", Outcome::Ambiguous(a)) => {
-                let want: Vec<&str> = case["ours_interpretations"]
-                    .as_array()
-                    .expect("ours_interpretations")
-                    .iter()
-                    .map(|v| v.as_str().expect("interpretation string"))
-                    .collect();
-                let got: Vec<&str> = a.interpretations.iter().map(|i| i.edtf.as_str()).collect();
-                assert_eq!(got, want, "divergence drifted for {input:?}");
-            }
-            (kind, other) => panic!("expected {kind} for {input:?}, got {other:?}"),
+        // One reading is recorded as `ours`, several as
+        // `ours_interpretations`.
+        let ours: Vec<&str> = if kind == "ambiguous" {
+            entries(case, "ours_interpretations")
+                .expect("ours_interpretations")
+                .iter()
+                .map(|reading| reading.as_str().expect("interpretation string"))
+                .collect()
+        } else {
+            vec![text(case, "ours").expect("ours")]
+        };
+        let (got_kind, readings) = emitted(normalize(input));
+        let got: Vec<&str> = readings.iter().map(|reading| reading.0.as_str()).collect();
+        assert_eq!(
+            (got_kind, &got),
+            (kind, &ours),
+            "divergence drifted for {input:?}"
+        );
+        if kind == "normalized" {
+            // The whole point of diverging: our output differs from theirs.
+            let theirs = text(case, "theirs").expect("theirs");
+            assert_ne!(got, [theirs], "{input:?} no longer diverges");
         }
     }
 }
 
 #[test]
 fn not_adopted_behaviors_stay_no_match() {
-    let doc = fixture();
-    for case in entries(&doc, "not_adopted") {
-        let input = case["input"].as_str().expect("input");
+    let corpus = fixture().expect("the fixture is JSON");
+    for case in entries(&corpus, "not_adopted").expect("not_adopted is an array") {
+        let input = text(case, "input").expect("input");
         assert!(
-            case["ism"].as_str().is_some_and(|s| !s.is_empty()),
+            text(case, "ism").is_some_and(|ism| !ism.is_empty()),
             "not_adopted {input:?} must document the ism"
         );
         assert!(
             matches!(normalize(input), Outcome::NoMatch { reason: _ }),
             "expected NoMatch for {input:?} (python-edtf: {:?})",
-            case["theirs"].as_str()
+            text(case, "theirs")
         );
     }
 }
@@ -137,26 +141,18 @@ fn not_adopted_behaviors_stay_no_match() {
 #[test]
 fn every_normalized_or_ambiguous_output_parses_in_core() {
     // Belt and braces over the whole corpus: anything we emit must parse.
-    let doc = fixture();
-    let inputs = entries(&doc, "agreements")
-        .chain(entries(&doc, "divergences"))
-        .filter_map(|c| c["input"].as_str());
-    for input in inputs {
-        match normalize(input) {
-            Outcome::Normalized(n) => {
-                let parsed = edtf_core::Edtf::parse(&n.edtf)
-                    .unwrap_or_else(|e| panic!("{input:?} emitted unparsable {:?}: {e}", n.edtf));
-                assert_eq!(parsed, n.value);
+    let corpus = fixture().expect("the fixture is JSON");
+    for bucket in ["agreements", "divergences"] {
+        for case in entries(&corpus, bucket).expect("the bucket is an array") {
+            let input = text(case, "input").expect("input");
+            let (_, readings) = emitted(normalize(input));
+            for (edtf, value) in readings {
+                assert_eq!(
+                    Edtf::parse(&edtf),
+                    Ok(value),
+                    "{input:?} emitted {edtf:?}, which core must read as its value"
+                );
             }
-            Outcome::Ambiguous(a) => {
-                for i in &a.interpretations {
-                    let parsed = edtf_core::Edtf::parse(&i.edtf).unwrap_or_else(|e| {
-                        panic!("{input:?} emitted unparsable {:?}: {e}", i.edtf)
-                    });
-                    assert_eq!(parsed, i.value);
-                }
-            }
-            Outcome::NoMatch { reason: _ } => {}
         }
     }
 }
