@@ -7,6 +7,7 @@ members = [
   "crates/edtf-wasm",
   "crates/edtf-cli",
   "crates/edtf-postgres",
+  "fuzz",
 ]
 # edtf-postgres is a member so the release path versions and tags it
 # exactly like the other five. It went untagged and unreleased
@@ -28,10 +29,11 @@ default-members = [
   "crates/edtf-wasm",
   "crates/edtf-cli",
 ]
-# fuzz/ stays excluded: it is its own workspace, so libfuzzer and its C++
-# build stay out of the everyday build. The gate builds its targets on
-# the stable pin; only running them under the fuzzer needs nightly.
-exclude = ["fuzz"]
+# fuzz/ is a member, so one lockfile, one deny.toml and one lint table hold
+# the whole graph, and is not a default member either: its targets import
+# `cfg(fuzzing)` code, so they compile only with `--cfg fuzzing`, which
+# cargo-fuzz and the gate's lints add. The gate builds them on the stable
+# pin; only running them under the fuzzer needs nightly.
 
 [workspace.dependencies]
 edtf-core = { path = "crates/edtf-core", version = "2.0.4" }

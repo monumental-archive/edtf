@@ -81,7 +81,10 @@ containers per major as well.
   still reach the current one by `ALTER EXTENSION UPDATE`. This one IS in
   the gate: it is a pure filename-graph walk, no pgrx and no database.
 
-`fuzz/` is excluded from the workspace (nightly + libFuzzer). The gate's
+`fuzz/` is a workspace member but **not a default member**: its targets
+import `cfg(fuzzing)` code, so they compile only with `--cfg fuzzing`,
+which cargo-fuzz and the belt's lints add; it shares the root lockfile,
+`deny.toml` and lint table. The gate's
 `lint:fuzz-build` proves the targets still compile on stable and replays
 their committed corpus; the nightly `deep-tests` workflow runs `audit:fuzz`
 on each under AddressSanitizer on the dated nightly declared as
