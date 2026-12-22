@@ -32,6 +32,14 @@ unused-allowed-license = "deny"
 unused-license-exception = "deny"
 private = { ignore = true }
 
+# libfuzzer-sys is (MIT OR Apache-2.0) AND NCSA: it vendors LLVM's
+# libFuzzer, which is under NCSA, and no cargo-fuzz target links without
+# it. An exception names the one crate; NCSA in `allow` above would
+# allow it for every crate in the graph.
+[[licenses.exceptions]]
+allow = ["NCSA"]
+crate = "libfuzzer-sys"
+
 [bans]
 multiple-versions = "deny"
 multiple-versions-include-dev = true
@@ -66,7 +74,9 @@ unused = "deny"
 # 2026-07-31 for the pgrx tree). New entries arrive via CI failure ->
 # review -> addition here. pgrx cannot work without build scripts:
 # pgrx-pg-sys runs bindgen against the local Postgres headers to generate
-# its FFI bindings, which is the entire mechanism.
+# its FFI bindings, which is the entire mechanism. libfuzzer-sys compiles
+# the libFuzzer runtime every fuzz target links, so no harness exists
+# without it.
 allow-build-scripts = [
   "alloca",
   "anyhow",
@@ -80,6 +90,7 @@ allow-build-scripts = [
   "icu_normalizer_data",
   "icu_properties_data",
   "libc",
+  "libfuzzer-sys",
   "num-traits",
   "objc2",
   "owo-colors",

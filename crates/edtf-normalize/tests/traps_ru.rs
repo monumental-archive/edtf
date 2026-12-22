@@ -7,70 +7,43 @@
 //! locale-implied day-first numeric order (N5).
 
 #![expect(
-    clippy::expect_used,
-    reason = "test/bench code: a panic here is the failure signal, not a crash path"
-)]
-#![expect(
-    clippy::non_ascii_literal,
-    reason = "the corpus is Russian prose dates; Cyrillic literals are the subject under test"
-)]
-#![expect(
-    clippy::min_ident_chars,
-    reason = "the test bodies use the same y/m/d date-component names as the code they exercise"
-)]
-#![expect(clippy::panic, reason = "a panic in a test IS the failure signal")]
-#![expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the wildcard covers variants the assertion has already excluded"
-)]
-#![expect(
     clippy::missing_panics_doc,
-    reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
+    reason = "a test's panic is its failure signal"
 )]
 
-use edtf_core::Edtf;
-use edtf_normalize::{Language, NoMatchReason, Note, Options, Outcome, normalize_with};
+#[path = "support/outcome.rs"]
+pub mod outcome;
+#[path = "support/russian.rs"]
+pub mod russian;
 
-fn ru() -> Options {
-    Options {
-        language: Language::Russian,
-        ..Options::default()
-    }
-}
+use edtf_core::level;
+use edtf_normalize::{
+    Language, NoMatchReason, Note, NumericOrder, Options, Outcome, normalize_with,
+};
+use outcome::{assert_ambiguous, assert_no_match, assert_normalized};
+use russian::ru;
 
 #[track_caller]
-fn ok(input: &str, expected: &str, level: u8) {
-    match normalize_with(input, ru()) {
-        Outcome::Normalized(n) => {
-            assert_eq!(n.edtf, expected, "input: {input:?}");
-            let parsed = Edtf::parse(&n.edtf).expect("output must parse in core");
-            assert_eq!(parsed, n.value, "value/edtf mismatch for {input:?}");
-            assert_eq!(parsed.level(), level, "level mismatch for {input:?}");
-        }
-        other => panic!("expected Normalized for {input:?}, got {other:?}"),
-    }
+fn ok(input: &str, expected: &str, want: u8) {
+    assert_normalized(input, ru(), expected);
+    assert_eq!(level(expected), Some(want), "level of {expected:?}");
 }
 
 #[track_caller]
 fn ambiguous(input: &str, expected: &[&str]) {
-    match normalize_with(input, ru()) {
-        Outcome::Ambiguous(a) => {
-            let got: Vec<&str> = a.interpretations.iter().map(|i| i.edtf.as_str()).collect();
-            assert_eq!(got, expected, "input: {input:?}");
-        }
-        other => panic!("expected Ambiguous for {input:?}, got {other:?}"),
-    }
+    assert_ambiguous(input, ru(), expected);
 }
 
 #[track_caller]
 fn no_match(input: &str) {
-    assert!(
-        matches!(normalize_with(input, ru()), Outcome::NoMatch { reason: _ }),
-        "expected NoMatch for {input:?}"
-    );
+    assert_no_match(input, ru());
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn years_with_markers() {
     ok("1985", "1985", 0);
     ok("1985 г.", "1985", 0);
@@ -79,6 +52,10 @@ fn years_with_markers() {
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn qualifiers() {
     ok("около 1920", "1920~", 1);
     ok("около 1920 г.", "1920~", 1);
@@ -91,6 +68,10 @@ fn qualifiers() {
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn bc_years_are_astronomical() {
     // N3: 500 до н. э. = astronomical -0499.
     ok("500 до н. э.", "-0499", 1);
@@ -101,6 +82,10 @@ fn bc_years_are_astronomical() {
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn edtf_letters_read_in_either_case() {
     // A whole input is tried as EDTF before it is read as prose: "xxxx" is
     // the masked year, not the 40th century; forty is XL (N18).
@@ -126,13 +111,12 @@ fn cyrillic_lookalikes_read_as_edtf_letters() {
     ok("\u{443}17\u{435}7", "Y17E7", 2); // у17е7
     ok("1985-04-12\u{442}23:20:30", "1985-04-12T23:20:30", 0); // т
     ok("1914 \u{438}\u{43b}\u{438} 198\u{445}", "[1914,198X]", 2); // или
-    match normalize_with("198\u{445}", ru()) {
-        Outcome::Normalized(n) => {
-            assert_eq!(n.notes, [Note::EdtfLettersNormalized]);
-            assert!(n.notes.iter().any(|note| note.decision() == Some("N18")));
-        }
-        other => panic!("expected Normalized, got {other:?}"),
-    }
+    let outcome = normalize_with("198\u{445}", ru());
+    assert!(
+        matches!(&outcome, Outcome::Normalized(n) if n.notes == [Note::EdtfLettersNormalized]),
+        "got {outcome:?}"
+    );
+    assert_eq!(Note::EdtfLettersNormalized.decision(), Some("N18"));
     // Unchanged: a two-letter numeral is a century; so is a four-letter one
     // with a century word, from the Roman-digit row (N15).
     ok("\u{445}\u{445}", "19XX", 1); // хх
@@ -145,6 +129,10 @@ fn cyrillic_lookalikes_read_as_edtf_letters() {
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn a_range_word_inside_an_era_phrase_is_not_the_split() {
     // "до" is both the range word and the start of "до н. э.": every
     // position is tried, left to right, and the first whose two sides
@@ -154,6 +142,10 @@ fn a_range_word_inside_an_era_phrase_is_not_the_split() {
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn roman_centuries() {
     ok("XIX век", "18XX", 1);
     ok("XIX в.", "18XX", 1);
@@ -171,16 +163,19 @@ fn roman_centuries() {
     ok("XL век", "39XX", 1);
     ok("IX-X вв.", "08XX/09XX", 2);
     // Roman provenance is citable (N15).
-    match normalize_with("XIX век", ru()) {
-        Outcome::Normalized(n) => {
-            assert!(n.notes.contains(&Note::RomanCentury));
-            assert!(n.notes.iter().any(|note| note.decision() == Some("N15")));
-        }
-        other => panic!("expected Normalized, got {other:?}"),
-    }
+    let outcome = normalize_with("XIX век", ru());
+    assert!(
+        matches!(&outcome, Outcome::Normalized(n) if n.notes.contains(&Note::RomanCentury)),
+        "got {outcome:?}"
+    );
+    assert_eq!(Note::RomanCentury.decision(), Some("N15"));
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn century_word_forms() {
     // Genitive plural, prepositional, and the "ст." abbreviation.
     ok("XIX-XX веков", "18XX/19XX", 2);
@@ -191,6 +186,10 @@ fn century_word_forms() {
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn prepositional_months() {
     // "в мае 1945 года" is the most common Russian month-year prose form.
     ok("в мае 1945 года", "1945-05", 0);
@@ -200,6 +199,10 @@ fn prepositional_months() {
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn year_marker_before_era() {
     // "44 г. до н. э." — the standard textbook form (N3).
     ok("44 г. до н. э.", "-0043", 1);
@@ -210,6 +213,10 @@ fn year_marker_before_era() {
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn decade_of_century() {
     // "60-е годы XIX века" — the idiom behind «шестидесятники» (N6).
     ok("60-е годы XIX века", "186X", 1);
@@ -219,6 +226,10 @@ fn decade_of_century() {
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn century_parts() {
     // N1: начало/середина/конец are decade-rounded thirds; halves are
     // halves; each is one year of its span (ISO 8601-2 6.2).
@@ -233,6 +244,10 @@ fn century_parts() {
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn decades() {
     ok("1980-е", "198X", 1);
     ok("1980-е годы", "198X", 1);
@@ -243,6 +258,10 @@ fn decades() {
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn months_and_days() {
     ok("январь 1985", "1985-01", 0);
     ok("января 1985", "1985-01", 0);
@@ -252,6 +271,10 @@ fn months_and_days() {
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn seasons() {
     ok("весна 2001", "2001-21", 1);
     ok("весной 2001", "2001-21", 1);
@@ -263,26 +286,31 @@ fn seasons() {
 #[test]
 fn numeric_dates_use_locale_day_first() {
     // N5: DD.MM.YYYY is the Russian convention — resolved, with the note.
-    match normalize_with("12.04.1985", ru()) {
-        Outcome::Normalized(n) => {
-            assert_eq!(n.edtf, "1985-04-12");
-            assert!(n.notes.contains(&Note::NumericResolvedByLocale));
-        }
-        other => panic!("expected Normalized, got {other:?}"),
-    }
+    let outcome = normalize_with("12.04.1985", ru());
+    assert!(
+        matches!(&outcome, Outcome::Normalized(n)
+            if n.edtf == "1985-04-12"
+                && n.notes.contains(&Note::NumericResolvedByLocale)),
+        "got {outcome:?}"
+    );
     // An explicit option still overrides the locale.
     let opts = Options {
         language: Language::Russian,
-        numeric_order: Some(edtf_normalize::NumericOrder::MonthFirst),
+        numeric_order: Some(NumericOrder::MonthFirst),
         ..Options::default()
     };
-    match normalize_with("12.04.1985", opts) {
-        Outcome::Normalized(n) => assert_eq!(n.edtf, "1985-12-04"),
-        other => panic!("expected Normalized, got {other:?}"),
-    }
+    let overridden = normalize_with("12.04.1985", opts);
+    assert!(
+        matches!(&overridden, Outcome::Normalized(n) if n.edtf == "1985-12-04"),
+        "got {overridden:?}"
+    );
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn ranges() {
     ok("1914-1918", "1914/1918", 0);
     ok("1914\u{2013}1918 гг.", "1914/1918", 0);
@@ -297,6 +325,10 @@ fn ranges() {
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn before_after() {
     // N8: standing alone, "до" is exclusive ("по" is the inclusive end).
     ok("до 1917", "[..1916]", 2);
@@ -318,6 +350,10 @@ fn before_after() {
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn alternatives() {
     // N14: one one-of set (ISO 8601-2 6.2) when every alternative is a date
     // or a set; each alternative a reading when one is a period.
@@ -330,6 +366,10 @@ fn alternatives() {
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn explicit_no_date() {
     // N12: the form decides what "unknown" means — and the reason lets it.
     no_match("неизвестно");
@@ -345,6 +385,10 @@ fn explicit_no_date() {
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn ranges_inherit_years_and_winters_stay_honest() {
     // N16 / N17 through the Russian tables.
     ok("с июня по июль 1940", "1940-06/1940-07", 0);
@@ -361,12 +405,20 @@ fn ranges_inherit_years_and_winters_stay_honest() {
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn no_substring_extraction() {
     no_match("это не дата");
     no_match("1863, напечатано в 1870");
 }
 
 #[test]
+#[expect(
+    clippy::non_ascii_literal,
+    reason = "Russian prose is the input under test"
+)]
 fn a_hyphen_number_suffix_is_not_the_end_of_a_date_unit() {
     // "-й" binds 11 as an ordinal, so "1000-11" is not a month here (N4).
     ok("1000-11-й век", "1000/10XX", 2);

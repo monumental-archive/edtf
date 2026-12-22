@@ -5,40 +5,29 @@
 //! property over every valid string in both fixture corpora.
 
 #![expect(
-    clippy::unwrap_used,
-    reason = "test/bench code: a panic here is the failure signal, not a crash path"
-)]
-#![expect(
-    clippy::min_ident_chars,
-    reason = "the test bodies use the same y/m/d date-component names as the code they exercise"
-)]
-#![expect(clippy::panic, reason = "a panic in a test IS the failure signal")]
-#![expect(
-    clippy::absolute_paths,
-    reason = "a one-use std path written in full at the call site"
-)]
-#![expect(
-    clippy::indexing_slicing,
-    reason = "indexing a fixture the test itself constructed; an out-of-range index is a failing test, not a crash path"
-)]
-#![expect(
     clippy::missing_panics_doc,
-    reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
+    reason = "a test's panic is its failure signal"
 )]
 
-use edtf_core::Edtf;
-use serde_json::Value;
+#[path = "support/corpus.rs"]
+pub mod corpus;
 
-fn canon(s: &str) -> String {
-    Edtf::parse(s)
-        .unwrap_or_else(|e| panic!("{s:?} should parse: {e}"))
-        .to_string()
+use corpus::{cases, fixture, text};
+use edtf_core::{Edtf, ParseError};
+
+/// The canonical form of `input`.
+///
+/// # Errors
+///
+/// `input` is not EDTF.
+fn canon(input: &str) -> Result<String, ParseError> {
+    Edtf::parse(input).map(|value| value.to_string())
 }
 
 #[test]
 fn canonical_forms_stay_canonical() {
     // Already-preferred spellings render unchanged.
-    for s in [
+    for canonical in [
         "1985-04-12",
         "1985-04",
         "1985",
@@ -68,41 +57,45 @@ fn canonical_forms_stay_canonical() {
         "[..1984]",
         "{1667,1668,1670..1672}",
     ] {
-        assert_eq!(canon(s), s, "canonical form should be stable");
+        assert_eq!(
+            canon(canonical).as_deref(),
+            Ok(canonical),
+            "canonical form should be stable"
+        );
     }
 }
 
 #[test]
 fn preferred_form_normalization() {
     // ISO 8601-2 §8.2.4: complete > group > individual, no redundancy.
-    assert_eq!(canon("?2004-?06-?11"), "2004-06-11?");
-    assert_eq!(canon("?2004-?06-11"), "2004-06?-11");
-    assert_eq!(canon("2004-06-11%"), "2004-06-11%");
+    assert_eq!(canon("?2004-?06-?11").as_deref(), Ok("2004-06-11?"));
+    assert_eq!(canon("?2004-?06-11").as_deref(), Ok("2004-06?-11"));
+    assert_eq!(canon("2004-06-11%").as_deref(), Ok("2004-06-11%"));
     // Group beats individual (8.2.4 Ex.2): year-only qual renders as `2004?-…`.
-    assert_eq!(canon("?2004-06-~11"), "2004?-06-~11");
-    assert_eq!(canon("2004?-06-?11"), "2004?-06-?11"); // gap prevents grouping
+    assert_eq!(canon("?2004-06-~11").as_deref(), Ok("2004?-06-~11"));
+    assert_eq!(canon("2004?-06-?11").as_deref(), Ok("2004?-06-?11")); // gap prevents grouping
 }
 
 #[test]
 fn roundtrip_all_fixture_strings() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../tests/fixtures/legacy/edtf-conformance-corpus.json"
-    );
-    let c: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let corpus =
+        fixture("legacy/edtf-conformance-corpus.json").expect("the conformance corpus reads");
     for section in ["level0", "level1", "level2"] {
-        for case in c[section].as_array().unwrap() {
-            let s = case["edtf"].as_str().unwrap();
-            let parsed = Edtf::parse(s).unwrap();
+        for case in cases(&corpus, section).expect("section is an array") {
+            let edtf = text(case, "edtf").expect("edtf field");
+            let parsed = Edtf::parse(edtf).expect("a valid corpus case parses");
             let rendered = parsed.to_string();
-            let reparsed = Edtf::parse(&rendered).unwrap_or_else(|e| {
-                panic!("canonical form {rendered:?} of {s:?} must reparse: {e}")
-            });
+            let reparsed = Edtf::parse(&rendered);
             assert_eq!(
-                parsed, reparsed,
-                "round-trip must preserve semantics for {s:?} (rendered {rendered:?})"
+                reparsed.as_ref().map(Edtf::level),
+                Ok(parsed.level()),
+                "level stable for {edtf:?} (rendered {rendered:?})"
             );
-            assert_eq!(parsed.level(), reparsed.level(), "level stable for {s:?}");
+            assert_eq!(
+                reparsed,
+                Ok(parsed),
+                "round-trip must preserve semantics for {edtf:?} (rendered {rendered:?})"
+            );
         }
     }
 }
@@ -110,11 +103,14 @@ fn roundtrip_all_fixture_strings() {
 #[test]
 fn qualifier_groups_and_hour_only_shifts() {
     // Year and month share '?': one group marker, the day stays quiet.
-    assert_eq!(canon("?2004-?06-11"), "2004-06?-11");
+    assert_eq!(canon("?2004-?06-11").as_deref(), Ok("2004-06?-11"));
     // Hour-only shifts stay hour-only; minuted shifts keep their minutes.
-    assert_eq!(canon("1985-04-12T23:20:30+05"), "1985-04-12T23:20:30+05");
     assert_eq!(
-        canon("1985-04-12T23:20:30+05:30"),
-        "1985-04-12T23:20:30+05:30"
+        canon("1985-04-12T23:20:30+05").as_deref(),
+        Ok("1985-04-12T23:20:30+05")
+    );
+    assert_eq!(
+        canon("1985-04-12T23:20:30+05:30").as_deref(),
+        Ok("1985-04-12T23:20:30+05:30")
     );
 }
