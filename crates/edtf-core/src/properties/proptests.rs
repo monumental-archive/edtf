@@ -14,56 +14,13 @@
 //! decision D11), ranges are compare-and-swapped into order using the same
 //! bounds comparison the parser applies (decision D18), and time shifts are
 //! only generated in shapes `Display` can spell.
-
-#![expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "generator and oracle ranges are bounded by construction"
-)]
-#![expect(
-    clippy::arithmetic_side_effects,
-    reason = "test arithmetic is over literal fixtures and generator-bounded values; an overflow here would fail the test, which is the signal"
-)]
-#![expect(
-    clippy::integer_division_remainder_used,
-    reason = "same integer calendar arithmetic as the code under test"
-)]
-#![expect(
-    clippy::as_conversions,
-    reason = "casting fixture values the test itself bounded"
-)]
-#![expect(
-    clippy::non_ascii_literal,
-    reason = "proptest! expands to code carrying the generated corpus, which includes the Cyrillic month and century forms this crate normalises"
-)]
-#![expect(
-    clippy::pattern_type_mismatch,
-    reason = "matching through a reference without restating & at every level"
-)]
-#![expect(
-    clippy::shadow_reuse,
-    reason = "rebinding a value through the transformation under test"
-)]
-#![expect(
-    clippy::absolute_paths,
-    reason = "a one-use std path written in full at the call site"
-)]
-#![expect(
-    clippy::integer_division,
-    reason = "same integer calendar arithmetic as the code under test"
-)]
-#![expect(
-    clippy::indexing_slicing,
-    reason = "indexing a fixture the test itself constructed; an out-of-range index is a failing test, not a crash path"
-)]
-#![expect(
-    clippy::unreachable,
-    reason = "an unreachable! naming the invariant the fixture guarantees"
-)]
+//!
+//! A strategy yields what the constructors answered, so a generator that
+//! asks for a value they refuse fails the test it feeds, with their reason.
 
 use alloc::{string::ToString as _, vec, vec::Vec};
 
-use proptest::prelude::*;
+use proptest::{collection, option, prelude::*};
 
 use super::{
     check_bound_day, check_letters, check_order, check_pair, check_qualification, check_value,
@@ -72,7 +29,7 @@ use super::{
 };
 use crate::{
     Bound, BoundDate, Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Qualifier, Set,
-    SetElement, SetKind, SetRange, Time, TimeShift, Year, YearKind,
+    SetElement, SetKind, SetRange, Time, TimeShift, ValueError, Year, YearKind,
 };
 
 // ------------------------------------------------------------ calendar
@@ -81,32 +38,43 @@ const fn is_leap(y: i64) -> bool {
     y.rem_euclid(4) == 0 && (y.rem_euclid(100) != 0 || y.rem_euclid(400) == 0)
 }
 
-fn last_day(month: u8, leap: bool) -> u8 {
+/// The last day of a month; 0 for a month no calendar has.
+const fn last_day(month: u8, leap: bool) -> u8 {
     match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
-        2 => {
-            if leap {
-                29
-            } else {
-                28
-            }
-        }
-        _ => unreachable!("month is 1-12"),
+        2 if leap => 29,
+        2 => 28,
+        _ => 0,
     }
 }
 
-const fn year_digits(y: u16) -> [Option<u8>; 4] {
-    [
-        Some((y / 1000 % 10) as u8),
-        Some((y / 100 % 10) as u8),
-        Some((y / 10 % 10) as u8),
-        Some((y % 10) as u8),
-    ]
+/// The four decimal digits of a year up to 9999.
+#[expect(
+    clippy::integer_division,
+    clippy::integer_division_remainder_used,
+    reason = "a decimal digit is a remainder of a whole quotient"
+)]
+fn year_digits(year: u16) -> [Option<u8>; 4] {
+    [year / 1000, year / 100, year / 10, year].map(|leading| u8::try_from(leading % 10).ok())
 }
 
-const fn field_digits(v: u8) -> [Option<u8>; 2] {
-    [Some(v / 10), Some(v % 10)]
+/// The two decimal digits of a month or day.
+#[expect(
+    clippy::integer_division,
+    clippy::integer_division_remainder_used,
+    reason = "a decimal digit is a remainder of a whole quotient"
+)]
+const fn field_digits(value: u8) -> [Option<u8>; 2] {
+    [Some(value / 10), Some(value % 10)]
+}
+
+/// Whether `digits` completes `pattern`, whose `None`s stand for any digit.
+fn completes(pattern: &[Option<u8>], digits: &[Option<u8>]) -> bool {
+    pattern
+        .iter()
+        .zip(digits)
+        .all(|(masked, digit)| masked.is_none() || masked == digit)
 }
 
 /// Turn digits into `X`s where `bits` says so.
@@ -119,50 +87,38 @@ fn mask<const N: usize>(mut digits: [Option<u8>; N], bits: [bool; N]) -> [Option
     digits
 }
 
-/// A year the generator knows is valid, with its significant digits and
-/// qualifier.
+/// What the constructors answered for a generated value.
+type Built<T> = Result<T, ValueError>;
+
+/// A year with its significant digits and qualifier.
 ///
-/// # Panics
+/// # Errors
 ///
-/// When the generator, not the code under test, is wrong: it only asks
-/// for values the constructors accept.
-fn year_of(kind: YearKind, significant_digits: Option<u32>, qualifier: Qualifier) -> Year {
-    let year = Year::new(kind).expect("the generator builds valid years");
-    significant_digits
-        .map_or(Ok(year), |count| year.with_significant_digits(count))
-        .expect("the generator builds valid significant digits")
-        .with_qualifier(qualifier)
+/// The rule the arguments break, which means the generator is wrong.
+fn year_of(kind: YearKind, significant_digits: Option<u32>, qualifier: Qualifier) -> Built<Year> {
+    let year = Year::new(kind)?;
+    let counted = significant_digits.map_or(Ok(year), |count| year.with_significant_digits(count));
+    Ok(counted?.with_qualifier(qualifier))
 }
 
-/// A month or day field the generator knows is valid, qualified.
+/// A month or day field, qualified.
 ///
-/// # Panics
+/// # Errors
 ///
-/// When the generator, not the code under test, is wrong: it only asks
-/// for values the constructors accept.
-fn field_of(digits: [Option<u8>; 2], qualifier: Qualifier) -> DateField {
-    DateField::new(digits)
-        .expect("the generator builds valid digits")
-        .with_qualifier(qualifier)
-}
-
-/// A date the generator knows is valid.
-///
-/// # Panics
-///
-/// When the generator, not the code under test, is wrong: it only asks
-/// for values the constructors accept.
-fn date_of(year: Year, month: Option<DateField>, day: Option<DateField>) -> Date {
-    Date::new(year, month, day).expect("the generator builds valid dates")
+/// The rule the digits break, which means the generator is wrong.
+fn field_of(digits: [Option<u8>; 2], qualifier: Qualifier) -> Built<DateField> {
+    Ok(DateField::new(digits)?.with_qualifier(qualifier))
 }
 
 /// The parser's interval/range ordering rule (decision D18): out of order
 /// only when `a`'s earliest possible day is later than `b`'s latest.
-fn dates_out_of_order(a: &Date, b: &Date) -> bool {
-    let lo = Edtf::Date(*a).bounds().earliest;
-    let hi = Edtf::Date(*b).bounds().latest;
-    match (lo, hi) {
-        (Bound::Date(lo), Bound::Date(hi)) => lo > hi,
+fn dates_out_of_order(a: Date, b: Date) -> bool {
+    let bounds = (
+        Edtf::Date(a).bounds().earliest,
+        Edtf::Date(b).bounds().latest,
+    );
+    match bounds {
+        (Bound::Date(earliest), Bound::Date(latest)) => earliest > latest,
         _ => false,
     }
 }
@@ -176,52 +132,60 @@ fn qualifier() -> impl Strategy<Value = Qualifier> {
     })
 }
 
-/// Four-digit year, possibly negative (then unmasked, and never -0000) or
-/// masked (then non-negative) — the parser's standard-year rules.
-fn standard_year() -> impl Strategy<Value = Year> {
+/// The digits of a four-digit year: negative (then unmasked, and never
+/// -0000) or masked (then non-negative), as the parser's rules have it.
+fn standard_kind(year: u16, asks_negative: bool, bits: [bool; 4]) -> YearKind {
+    let negative = asks_negative && year != 0;
+    let digits = if negative {
+        year_digits(year)
+    } else {
+        mask(year_digits(year), bits)
+    };
+    YearKind::Standard { negative, digits }
+}
+
+/// Four-digit year, possibly negative or masked.
+fn standard_year() -> impl Strategy<Value = Built<Year>> {
     (any::<bool>(), 0_u16..=9999, any::<[bool; 4]>(), qualifier()).prop_map(
-        |(negative, y, bits, qualifier)| {
-            let negative = negative && y != 0;
-            let digits = if negative {
-                year_digits(y)
-            } else {
-                mask(year_digits(y), bits)
-            };
-            year_of(YearKind::Standard { negative, digits }, None, qualifier)
+        |(negative, year, bits, qualifier)| {
+            year_of(standard_kind(year, negative, bits), None, qualifier)
         },
     )
 }
 
 /// Standard year with an `S` suffix: unmasked, 1-4 significant digits.
-fn sig_standard_year() -> impl Strategy<Value = Year> {
-    (any::<bool>(), 0_u16..=9999, 1_u32..=4, qualifier()).prop_map(|(negative, y, s, qualifier)| {
-        year_of(
-            YearKind::Standard {
-                negative: negative && y != 0,
-                digits: year_digits(y),
-            },
-            Some(s),
-            qualifier,
-        )
-    })
+fn sig_standard_year() -> impl Strategy<Value = Built<Year>> {
+    (any::<bool>(), 0_u16..=9999, 1_u32..=4, qualifier()).prop_map(
+        |(negative, year, count, qualifier)| {
+            year_of(
+                standard_kind(year, negative, [false; 4]),
+                Some(count),
+                qualifier,
+            )
+        },
+    )
 }
 
 /// `Y`-prefixed year: |value| > 9999, significant digits within the digit
 /// count.
-fn big_year() -> impl Strategy<Value = Year> {
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "the magnitude has at most 13 digits, far inside i64"
+)]
+fn big_year() -> impl Strategy<Value = Built<Year>> {
     (
         10_000_i64..=9_999_999_999_999,
         any::<bool>(),
-        proptest::option::of(1_u32..=13),
+        option::of(1_u32..=13),
         qualifier(),
     )
-        .prop_map(|(mag, negative, sig, qualifier)| {
-            let digit_count = mag.ilog10() + 1;
+        .prop_map(|(magnitude, negative, count, qualifier)| {
+            let digit_count = magnitude.ilog10() + 1;
             year_of(
                 YearKind::Big {
-                    value: if negative { -mag } else { mag },
+                    value: if negative { -magnitude } else { magnitude },
                 },
-                sig.map(|s| s.min(digit_count)),
+                count.map(|asked| asked.min(digit_count)),
                 qualifier,
             )
         })
@@ -229,25 +193,30 @@ fn big_year() -> impl Strategy<Value = Year> {
 
 /// `Y…E…` year: non-zero significand, |value| > 9999, significant digits
 /// within significand digits + exponent.
-fn exp_year() -> impl Strategy<Value = Year> {
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "a six-digit significand and an exponent up to 12 stay far inside i128"
+)]
+fn exp_year() -> impl Strategy<Value = Built<Year>> {
     (
         1_i64..=999_999,
         any::<bool>(),
         0_u32..=12,
-        proptest::option::of(1_u32..=18),
+        option::of(1_u32..=18),
         qualifier(),
     )
-        .prop_filter("|value| must exceed 9999", |(mag, _, exp, ..)| {
-            i128::from(*mag) * 10_i128.pow(*exp) > 9999
-        })
-        .prop_map(|(mag, negative, exponent, sig, qualifier)| {
-            let digit_count = mag.ilog10() + 1 + exponent;
+        .prop_filter(
+            "|value| must exceed 9999",
+            |&(magnitude, _, exponent, _, _)| i128::from(magnitude) * 10_i128.pow(exponent) > 9999,
+        )
+        .prop_map(|(magnitude, negative, exponent, count, qualifier)| {
+            let digit_count = magnitude.ilog10() + 1 + exponent;
             year_of(
                 YearKind::Exponential {
-                    significand: if negative { -mag } else { mag },
+                    significand: if negative { -magnitude } else { magnitude },
                     exponent,
                 },
-                sig.map(|s| s.min(digit_count)),
+                count.map(|asked| asked.min(digit_count)),
                 qualifier,
             )
         })
@@ -261,25 +230,26 @@ fn ymd() -> impl Strategy<Value = (u16, u8, u8)> {
     })
 }
 
-fn year_only_date() -> impl Strategy<Value = Date> {
+fn year_only_date() -> impl Strategy<Value = Built<Date>> {
     prop_oneof![
         4 => standard_year(),
         1 => sig_standard_year(),
         1 => big_year(),
         1 => exp_year(),
     ]
-    .prop_map(|year| date_of(year, None, None))
+    .prop_map(|year| Date::new(year?, None, None))
 }
 
 /// Standard year plus an explicit sub-year grouping code 21-41 (no day).
-fn season_date() -> impl Strategy<Value = Date> {
-    (standard_year(), 21_u8..=41, qualifier())
-        .prop_map(|(year, code, q)| date_of(year, Some(field_of(field_digits(code), q)), None))
+fn season_date() -> impl Strategy<Value = Built<Date>> {
+    (standard_year(), 21_u8..=41, qualifier()).prop_map(|(year, code, qualifier)| {
+        Date::new(year?, Some(field_of(field_digits(code), qualifier)?), None)
+    })
 }
 
 /// Year-month or year-month-day, starting from a concrete valid date and
 /// masking digits — the concrete completion keeps every mask valid (D11).
-fn month_day_date() -> impl Strategy<Value = Date> {
+fn month_day_date() -> impl Strategy<Value = Built<Date>> {
     (
         ymd(),
         any::<bool>(),
@@ -291,22 +261,17 @@ fn month_day_date() -> impl Strategy<Value = Date> {
     )
         .prop_map(
             |((y, m, d), negative, with_day, ybits, mbits, dbits, (yq, mq, dq))| {
-                let negative = negative && y != 0;
-                let digits = if negative {
-                    year_digits(y)
-                } else {
-                    mask(year_digits(y), ybits)
-                };
-                date_of(
-                    year_of(YearKind::Standard { negative, digits }, None, yq),
-                    Some(field_of(mask(field_digits(m), mbits), mq)),
-                    with_day.then(|| field_of(mask(field_digits(d), dbits), dq)),
+                let day = with_day.then(|| field_of(mask(field_digits(d), dbits), dq));
+                Date::new(
+                    year_of(standard_kind(y, negative, ybits), None, yq)?,
+                    Some(field_of(mask(field_digits(m), mbits), mq)?),
+                    day.transpose()?,
                 )
             },
         )
 }
 
-fn date() -> impl Strategy<Value = Date> {
+fn date() -> impl Strategy<Value = Built<Date>> {
     prop_oneof![
         2 => year_only_date(),
         1 => season_date(),
@@ -316,77 +281,56 @@ fn date() -> impl Strategy<Value = Date> {
 
 /// Time shifts only in the shapes `Display` can spell: `hours_only`
 /// requires a whole-hour offset.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "14 hours of minutes fit i16"
+)]
 fn shift() -> impl Strategy<Value = Option<TimeShift>> {
     prop_oneof![
         1 => Just(None),
         1 => Just(Some(TimeShift::UTC)),
-        1 => (-14_i16..=14).prop_map(|h| TimeShift::offset(h * 60, true).ok()),
+        1 => (-14_i16..=14).prop_map(|hours| TimeShift::offset(hours * 60, true).ok()),
         1 => (-840_i16..=840).prop_map(|minutes| TimeShift::offset(minutes, false).ok()),
     ]
 }
 
 /// Date-times exist only at level 0: plain, complete, unqualified date.
-///
-/// # Panics
-///
-/// When the generator, not the code under test, is wrong: it only asks
-/// for values the constructors accept.
-fn datetime() -> impl Strategy<Value = DateTime> {
+fn datetime() -> impl Strategy<Value = Built<DateTime>> {
     (ymd(), (0_u8..=23, 0_u8..=59, 0_u8..=60, shift())).prop_map(
         |((y, m, d), (hour, minute, second, shift))| {
-            let plain = Qualifier::default();
-            let date = date_of(
-                year_of(
-                    YearKind::Standard {
-                        negative: false,
-                        digits: year_digits(y),
-                    },
-                    None,
-                    plain,
-                ),
-                Some(field_of(field_digits(m), plain)),
-                Some(field_of(field_digits(d), plain)),
-            );
-            let time = Time::new(hour, minute, second, shift).expect("a valid time");
-            DateTime::new(date, time).expect("a plain complete date")
+            let date = plain_date(i64::from(y), m, d, 2)?;
+            DateTime::new(date, Time::new(hour, minute, second, shift)?)
         },
     )
 }
 
-/// A generated value the constructors accept.
-///
-/// # Panics
-///
-/// When the generator, not the code under test, is wrong: it only asks
-/// for values the constructors accept.
-fn interval() -> impl Strategy<Value = Interval> {
+/// An interval with at least one dated end, its dates in order.
+fn interval() -> impl Strategy<Value = Built<Interval>> {
     let start = prop_oneof![
-        5 => date().prop_map(IntervalEndpoint::Date),
-        1 => Just(IntervalEndpoint::Open),
-        1 => Just(IntervalEndpoint::Unknown),
-        2 => date().prop_map(IntervalEndpoint::OnOrBefore),
+        5 => date().prop_map(|built| built.map(IntervalEndpoint::Date)),
+        1 => Just(Ok(IntervalEndpoint::Open)),
+        1 => Just(Ok(IntervalEndpoint::Unknown)),
+        2 => date().prop_map(|built| built.map(IntervalEndpoint::OnOrBefore)),
     ];
     let end = prop_oneof![
-        5 => date().prop_map(IntervalEndpoint::Date),
-        1 => Just(IntervalEndpoint::Open),
-        1 => Just(IntervalEndpoint::Unknown),
-        2 => date().prop_map(IntervalEndpoint::OnOrAfter),
+        5 => date().prop_map(|built| built.map(IntervalEndpoint::Date)),
+        1 => Just(Ok(IntervalEndpoint::Open)),
+        1 => Just(Ok(IntervalEndpoint::Unknown)),
+        2 => date().prop_map(|built| built.map(IntervalEndpoint::OnOrAfter)),
     ];
+    let undated = |endpoint: Built<IntervalEndpoint>| endpoint.is_ok_and(|built| !built.is_dated());
     (start, end)
-        .prop_filter("interval needs a dated endpoint", |(s, e)| {
-            s.is_dated() || e.is_dated()
+        .prop_filter("interval needs a dated endpoint", move |&(first, last)| {
+            !(undated(first) && undated(last))
         })
-        .prop_map(|(start, end)| {
+        .prop_map(|(first, last)| match (first?, last?) {
             // Comparable concrete endpoints get compare-and-swapped into
             // order; a swap is always sufficient because a single date's
             // bounds are themselves ordered.
-            if let (IntervalEndpoint::Date(a), IntervalEndpoint::Date(b)) = (&start, &end) {
-                if dates_out_of_order(a, b) {
-                    return Interval::new(IntervalEndpoint::Date(*b), IntervalEndpoint::Date(*a))
-                        .expect("swapped into order");
-                }
+            (IntervalEndpoint::Date(a), IntervalEndpoint::Date(b)) if dates_out_of_order(a, b) => {
+                Interval::new(IntervalEndpoint::Date(b), IntervalEndpoint::Date(a))
             }
-            Interval::new(start, end).expect("a dated, ordered interval")
+            (a, b) => Interval::new(a, b),
         })
 }
 
@@ -394,96 +338,83 @@ fn interval() -> impl Strategy<Value = Interval> {
 /// (0 = year, 1 = month, 2 = day) — the only shape D27 admits as a `..`
 /// range endpoint. Years may be negative (never -0000).
 ///
-/// # Panics
+/// # Errors
 ///
-/// When the generator, not the code under test, is wrong: it only asks
-/// for values the constructors accept.
-fn plain_date(y: i64, m: u8, d: u8, precision: u8) -> Date {
-    let plain = Qualifier::default();
-    date_of(
-        Year::from_value(y).expect("a four-digit year"),
-        (precision >= 1).then(|| field_of(field_digits(m), plain)),
-        (precision >= 2).then(|| field_of(field_digits(d), plain)),
-    )
+/// The rule the fields break, which means the generator is wrong.
+fn plain_date(y: i64, m: u8, d: u8, precision: u8) -> Built<Date> {
+    let month = (precision >= 1).then(|| DateField::from_value(m));
+    let day = (precision >= 2).then(|| DateField::from_value(d));
+    Date::new(Year::from_value(y)?, month.transpose()?, day.transpose()?)
+}
+
+/// A year with its sign.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "the negation of a u16 fits i64"
+)]
+fn signed(year: u16, negative: bool) -> i64 {
+    let magnitude = i64::from(year);
+    if negative { -magnitude } else { magnitude }
 }
 
 /// D27 range elements: both endpoints concrete, unqualified, non-season,
 /// same-precision, compare-and-swapped into order at that precision.
-///
-/// # Panics
-///
-/// When the generator, not the code under test, is wrong: it only asks
-/// for values the constructors accept.
-fn range_element() -> impl Strategy<Value = SetElement> {
-    (ymd(), ymd(), any::<[bool; 2]>(), 0_u8..=2).prop_map(
-        |((y1, m1, d1), (y2, m2, d2), neg, precision)| {
-            let sy1 = if neg[0] && y1 != 0 {
-                -i64::from(y1)
-            } else {
-                i64::from(y1)
-            };
-            let sy2 = if neg[1] && y2 != 0 {
-                -i64::from(y2)
-            } else {
-                i64::from(y2)
-            };
-            let key = |y: i64, m: u8, d: u8| match precision {
+fn range_element() -> impl Strategy<Value = Built<SetElement>> {
+    (ymd(), ymd(), any::<(bool, bool)>(), 0_u8..=2).prop_map(
+        |((y1, m1, d1), (y2, m2, d2), (neg1, neg2), precision)| {
+            let one = (signed(y1, neg1), m1, d1);
+            let other = (signed(y2, neg2), m2, d2);
+            let key = |(y, m, d): (i64, u8, u8)| match precision {
                 0 => (y, 0, 0),
                 1 => (y, m, 0),
                 _ => (y, m, d),
             };
-            let (a, b) = if key(sy1, m1, d1) <= key(sy2, m2, d2) {
-                ((sy1, m1, d1), (sy2, m2, d2))
+            let (first, last) = if key(one) <= key(other) {
+                (one, other)
             } else {
-                ((sy2, m2, d2), (sy1, m1, d1))
+                (other, one)
             };
-            SetElement::Range(
-                SetRange::new(
-                    plain_date(a.0, a.1, a.2, precision),
-                    plain_date(b.0, b.1, b.2, precision),
-                )
-                .expect("a D27 range in order"),
-            )
+            let range = SetRange::new(
+                plain_date(first.0, first.1, first.2, precision)?,
+                plain_date(last.0, last.1, last.2, precision)?,
+            )?;
+            Ok(SetElement::Range(range))
         },
     )
 }
 
-fn set_element() -> impl Strategy<Value = SetElement> {
+fn set_element() -> impl Strategy<Value = Built<SetElement>> {
     prop_oneof![
-        5 => date().prop_map(SetElement::Date),
-        1 => date().prop_map(SetElement::OnOrBefore),
-        1 => date().prop_map(SetElement::OnOrAfter),
+        5 => date().prop_map(|built| built.map(SetElement::Date)),
+        1 => date().prop_map(|built| built.map(SetElement::OnOrBefore)),
+        1 => date().prop_map(|built| built.map(SetElement::OnOrAfter)),
         3 => range_element(),
     ]
 }
 
-/// A generated value the constructors accept.
-///
-/// # Panics
-///
-/// When the generator, not the code under test, is wrong: it only asks
-/// for values the constructors accept.
-fn set() -> impl Strategy<Value = Set> {
-    (
-        any::<bool>(),
-        proptest::collection::vec(set_element(), 1..=4),
-    )
-        .prop_map(|(all, elements)| {
-            let kind = if all {
-                SetKind::AllMembers
-            } else {
-                SetKind::OneMember
-            };
-            Set::new(kind, elements).expect("a set with members")
-        })
+/// The kind of a set that holds all its members, or one.
+const fn set_kind(all: bool) -> SetKind {
+    if all {
+        SetKind::AllMembers
+    } else {
+        SetKind::OneMember
+    }
 }
 
-fn edtf() -> impl Strategy<Value = Edtf> {
+/// A set of one to four elements.
+fn set() -> impl Strategy<Value = Built<Set>> {
+    (any::<bool>(), collection::vec(set_element(), 1..=4)).prop_map(|(all, elements)| {
+        let members: Built<Vec<SetElement>> = elements.into_iter().collect();
+        Set::new(set_kind(all), members?)
+    })
+}
+
+fn edtf() -> impl Strategy<Value = Built<Edtf>> {
     prop_oneof![
-        5 => date().prop_map(Edtf::Date),
-        1 => datetime().prop_map(Edtf::DateTime),
-        2 => interval().prop_map(Edtf::Interval),
-        2 => set().prop_map(Edtf::Set),
+        5 => date().prop_map(|built| built.map(Edtf::Date)),
+        1 => datetime().prop_map(|built| built.map(Edtf::DateTime)),
+        2 => interval().prop_map(|built| built.map(Edtf::Interval)),
+        2 => set().prop_map(|built| built.map(Edtf::Set)),
     ]
 }
 
@@ -499,32 +430,39 @@ proptest! {
     /// Every generated value keeps the value rule: canonical form, level,
     /// qualification, bounds, enumeration and self-relation.
     #[test]
-    fn every_value_keeps_the_value_rule(v in edtf()) {
-        check_value(&observe_value(&v, VALUES_CAP));
+    fn every_value_keeps_the_value_rule(built in edtf()) {
+        let value = built.expect("the generator builds valid values");
+        check_value(&observe_value(&value, VALUES_CAP));
     }
 
     /// Every pair of generated values relates soundly.
     #[test]
-    fn every_pair_relates_soundly(a in edtf(), b in edtf()) {
+    fn every_pair_relates_soundly(left in edtf(), right in edtf()) {
+        let a = left.expect("the generator builds valid values");
+        let b = right.expect("the generator builds valid values");
         check_pair(&observe_pair(&a, &b));
     }
 
     /// Order, relation and interval agree (D18, D23).
     #[test]
-    fn order_relation_and_interval_agree(a in date(), b in date()) {
+    fn order_relation_and_interval_agree(left in date(), right in date()) {
+        let a = left.expect("the generator builds valid values");
+        let b = right.expect("the generator builds valid values");
         check_order(&observe_order(a, b));
     }
 
     /// Qualification never moves bounds (D23 a).
     #[test]
-    fn qualification_never_moves_bounds(d in date()) {
-        check_qualification(&observe_qualification(d));
+    fn qualification_never_moves_bounds(built in date()) {
+        let value = built.expect("the generator builds valid values");
+        check_qualification(&observe_qualification(value));
     }
 
     /// EDTF letters are upper case only (D32).
     #[test]
-    fn letters_are_upper_case_only(v in edtf()) {
-        check_letters(&observe_letters(&v.to_string()));
+    fn letters_are_upper_case_only(built in edtf()) {
+        let value = built.expect("the generator builds valid values");
+        check_letters(&observe_letters(&value.to_string()));
     }
 }
 
@@ -532,10 +470,11 @@ proptest! {
     // Each case parses four variants per character of the canonical form.
     #![proptest_config(ProptestConfig::with_cases(512))]
 
-    /// No whitespace anywhere (spec-notes §7 rule 11).
+    /// No whitespace anywhere (spec-notes section 7, rule 11).
     #[test]
-    fn whitespace_is_never_accepted(v in edtf()) {
-        check_whitespace(&observe_whitespace(&v.to_string()));
+    fn whitespace_is_never_accepted(built in edtf()) {
+        let value = built.expect("the generator builds valid values");
+        check_whitespace(&observe_whitespace(&value.to_string()));
     }
 }
 
@@ -548,16 +487,16 @@ proptest! {
     /// elements, verbatim, in written order (D29).
     #[test]
     fn set_of_singletons_yields_elements_in_order(
-        parts in proptest::collection::vec((ymd(), 0_u8..=2), 1..=4),
+        parts in collection::vec((ymd(), 0_u8..=2), 1..=4),
         all in any::<bool>(),
     ) {
         let dates: Vec<Date> = parts
             .iter()
-            .map(|((y, m, d), p)| plain_date(i64::from(*y), *m, *d, *p))
-            .collect();
-        let kind = if all { SetKind::AllMembers } else { SetKind::OneMember };
+            .map(|&((y, m, d), precision)| plain_date(i64::from(y), m, d, precision))
+            .collect::<Built<_>>()
+            .expect("the generator builds valid values");
         let set = Edtf::Set(
-            Set::new(kind, dates.iter().copied().map(SetElement::Date).collect())
+            Set::new(set_kind(all), dates.iter().copied().map(SetElement::Date).collect())
                 .expect("a set with members"),
         );
         let got: Vec<Edtf> = set.values().expect("a set of dates enumerates").collect();
@@ -569,49 +508,47 @@ proptest! {
     /// domain (restricted to <= 2 masked year digits to keep the oracle
     /// small), including qualifier copy-through (D28).
     #[test]
-    fn masked_date_values_equal_brute_force(d in month_day_date()) {
-        let YearKind::Standard { negative: _, digits } = d.year().kind() else {
-            unreachable!("month_day_date generates standard years")
-        };
-        prop_assume!(digits.iter().filter(|x| x.is_none()).count() <= 2);
-        let field_admits = |f: &DateField, v: u8| {
-            let [tens, ones] = f.digits();
-            tens.is_none_or(|p| p == v / 10) && ones.is_none_or(|p| p == v % 10)
-        };
-        let years: Vec<i64> = d.year().value().map_or_else(
+    fn masked_date_values_equal_brute_force(built in month_day_date()) {
+        let date = built.expect("the generator builds valid values");
+        let digits = match date.year().kind() {
+            YearKind::Standard { negative: _, digits } => Some(digits),
+            YearKind::Big { value: _ }
+            | YearKind::Exponential { significand: _, exponent: _ } => None,
+        }
+        .expect("month_day_date generates standard years");
+        prop_assume!(digits.iter().filter(|digit| digit.is_none()).count() <= 2);
+        let years: Vec<i64> = date.year().value().map_or_else(
             || {
-                (0_i64..=9999)
-                    .filter(|y| {
-                        let ds = year_digits(*y as u16);
-                        (0..4).all(|i| digits[i].is_none() || digits[i] == ds[i])
-                    })
+                (0_u16..=9999)
+                    .filter(|&year| completes(&digits, &year_digits(year)))
+                    .map(i64::from)
                     .collect()
             },
-            |v| vec![v],
+            |value| vec![value],
         );
-        let month = d.month().expect("month_day_date always has a month");
-        let yq = d.year().qualifier();
+        let month = date.month().expect("month_day_date always has a month");
         let mut want: Vec<Edtf> = Vec::new();
         for y in years {
-            let year = Year::from_value(y).expect("a four-digit year").with_qualifier(yq);
-            for m in (1..=12_u8).filter(|m| field_admits(&month, *m)) {
-                let mf = Some(field_of(field_digits(m), month.qualifier()));
-                match d.day() {
-                    None => want.push(Edtf::Date(date_of(year, mf, None))),
-                    Some(day) => {
-                        for dd in (1..=31_u8).filter(|x| field_admits(&day, *x)) {
-                            if dd > last_day(m, is_leap(y)) {
-                                continue;
-                            }
-                            let df = Some(field_of(field_digits(dd), day.qualifier()));
-                            want.push(Edtf::Date(date_of(year, mf, df)));
-                        }
-                    }
+            let year = Year::from_value(y)
+                .expect("a four-digit year")
+                .with_qualifier(date.year().qualifier());
+            for m in (1..=12_u8).filter(|&m| completes(&month.digits(), &field_digits(m))) {
+                let mf = field_of(field_digits(m), month.qualifier()).expect("two digits");
+                let Some(day) = date.day() else {
+                    want.push(Edtf::Date(Date::new(year, Some(mf), None).expect("a real month")));
+                    continue;
+                };
+                for d in (1..=last_day(m, is_leap(y)))
+                    .filter(|&d| completes(&day.digits(), &field_digits(d)))
+                {
+                    let df = field_of(field_digits(d), day.qualifier()).expect("two digits");
+                    let completion = Date::new(year, Some(mf), Some(df)).expect("a real day");
+                    want.push(Edtf::Date(completion));
                 }
             }
         }
-        let got: Vec<Edtf> = Edtf::Date(d).values().expect("a date enumerates").collect();
-        prop_assert_eq!(got, want, "input {}", Edtf::Date(d));
+        let got: Vec<Edtf> = Edtf::Date(date).values().expect("a date enumerates").collect();
+        prop_assert_eq!(got, want, "input {}", Edtf::Date(date));
     }
 }
 
@@ -619,7 +556,7 @@ proptest! {
 
 /// A digit argument: usually 0-9 or an `X`, sometimes any byte at all.
 fn digit_arg() -> impl Strategy<Value = Option<u8>> {
-    proptest::option::weighted(0.85, prop_oneof![9 => 0_u8..=9, 1 => any::<u8>()])
+    option::weighted(0.85, prop_oneof![9 => 0_u8..=9, 1 => any::<u8>()])
 }
 
 /// A year's arguments: any form, any value, any significant-digit count,
@@ -642,7 +579,7 @@ fn year_args() -> BoxedStrategy<(Result<Year, ()>, Option<u32>, Qualifier)> {
             3 => kind.prop_map(|k| Year::new(k).map_err(drop)),
             1 => value.prop_map(|v| Year::from_value(v).map_err(drop)),
         ],
-        proptest::option::weighted(0.2, prop_oneof![0_u32..=20, any::<u32>()]),
+        option::weighted(0.2, prop_oneof![0_u32..=20, any::<u32>()]),
         qualifier(),
     )
         .boxed()
@@ -667,22 +604,24 @@ type DateArgs = (
 fn date_args() -> BoxedStrategy<DateArgs> {
     (
         year_args(),
-        proptest::option::weighted(0.6, (field_args(), qualifier())),
-        proptest::option::weighted(0.5, (field_args(), qualifier())),
+        option::weighted(0.6, (field_args(), qualifier())),
+        option::weighted(0.5, (field_args(), qualifier())),
     )
         .boxed()
 }
 
 /// Every constructor of the date, called on its arguments; `None` where one
 /// refuses them.
-fn build_date(((year, sig, yq), month, day): DateArgs) -> Option<Date> {
-    let mut year = year.ok()?;
+fn build_date(((built, sig, yq), month, day): DateArgs) -> Option<Date> {
+    let mut year = built.ok()?;
     if let Some(count) = sig {
         year = year.with_significant_digits(count).ok()?;
     }
-    let field = |f: Option<(Result<DateField, ()>, Qualifier)>| match f {
-        None => Ok(None),
-        Some((f, q)) => f.map(|f| Some(f.with_qualifier(q))),
+    let field = |args: Option<(Result<DateField, ()>, Qualifier)>| {
+        args.map(|(built_field, qualifier)| {
+            built_field.map(|valid| valid.with_qualifier(qualifier))
+        })
+        .transpose()
     };
     Date::new(
         year.with_qualifier(yq),
@@ -738,12 +677,12 @@ fn build_values(
         };
         Date::new(y.with_qualifier(qualifier), field(month), field(day)).ok()
     });
-    let shift = match shift_form {
+    let built_shift = match shift_form {
         0 => Ok(None),
         1 => Ok(Some(TimeShift::UTC)),
         _ => TimeShift::offset(minutes, hours_only).map(Some),
     };
-    if let (Some(date), Ok(shift)) = (plain, shift) {
+    if let (Some(date), Ok(shift)) = (plain, built_shift) {
         if let Ok(dt) = Time::new(hour, minute, second, shift).and_then(|t| DateTime::new(date, t))
         {
             out.push(Edtf::DateTime(dt));
@@ -773,12 +712,7 @@ fn build_values(
         .zip(members)
         .filter_map(|(e, keep)| e.filter(|_| keep))
         .collect();
-    let kind = if all {
-        SetKind::AllMembers
-    } else {
-        SetKind::OneMember
-    };
-    if let Ok(set) = Set::new(kind, elements) {
+    if let Ok(set) = Set::new(set_kind(all), elements) {
         out.push(Edtf::Set(set));
     }
     out
@@ -789,8 +723,8 @@ proptest! {
 
     /// A value that exists is valid (decision D31).
     ///
-    /// Every constructor is called on arbitrary arguments — any `i64`, any
-    /// `u8`, any digit mask — and returns; every value it builds keeps the
+    /// Every constructor is called on arbitrary arguments (any `i64`, any
+    /// `u8`, any digit mask) and returns; every value it builds keeps the
     /// value rule and relates soundly to a fixed one. A bound day the
     /// constructor accepts is a real day.
     #[test]
