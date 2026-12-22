@@ -9,10 +9,6 @@
 //! Iteration counts scale up under `--release` (and via `EDTF_FUZZ_ITERS`).
 
 #![expect(
-    clippy::expect_used,
-    reason = "test/bench code: a panic here is the failure signal, not a crash path"
-)]
-#![expect(
     clippy::cast_possible_truncation,
     reason = "generator and oracle ranges are bounded by construction"
 )]

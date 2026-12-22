@@ -16,10 +16,6 @@
 //! only generated in shapes `Display` can spell.
 
 #![expect(
-    clippy::expect_used,
-    reason = "test/bench code: a panic here is the failure signal, not a crash path"
-)]
-#![expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "generator and oracle ranges are bounded by construction"
