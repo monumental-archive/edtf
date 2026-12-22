@@ -12,48 +12,23 @@
 
 extern crate alloc;
 
+#[path = "support/english.rs"]
+pub mod english;
+#[path = "support/outcome.rs"]
+pub mod outcome;
+
 use alloc::collections::BTreeSet;
 
-use edtf_core::Edtf;
+use edtf_core::level;
 use edtf_normalize::{Century, Note, NumericOrder, Options, Outcome, normalize, normalize_with};
+use english::{ambiguous, no_match};
+use outcome::assert_normalized;
 
 /// Assert a Normalized outcome with the given canonical EDTF and level.
 #[track_caller]
-fn ok(input: &str, expected: &str, level: u8) {
-    let outcome = normalize(input);
-    assert!(
-        matches!(&outcome, Outcome::Normalized(n)
-            if n.edtf == expected && Edtf::parse(expected).as_ref() == Ok(&n.value)),
-        "expected Normalized({expected:?}) for {input:?}, got {outcome:?}"
-    );
-    assert_eq!(
-        Edtf::parse(expected).map(|value| value.level()),
-        Ok(level),
-        "level of {expected:?}"
-    );
-}
-
-/// Assert an Ambiguous outcome offering exactly these EDTF readings, in order.
-#[track_caller]
-fn ambiguous(input: &str, expected: &[&str]) {
-    let outcome = normalize(input);
-    let values: Result<Vec<Edtf>, _> = expected.iter().map(|text| Edtf::parse(text)).collect();
-    assert!(
-        matches!(&outcome, Outcome::Ambiguous(offered)
-        if offered.interpretations.iter().map(|i| i.edtf.as_str()).eq(expected.iter().copied())
-            && values.is_ok_and(|parsed| {
-                offered.interpretations.iter().map(|i| &i.value).eq(&parsed)
-            })),
-        "expected Ambiguous({expected:?}) for {input:?}, got {outcome:?}"
-    );
-}
-
-#[track_caller]
-fn no_match(input: &str) {
-    assert!(
-        matches!(normalize(input), Outcome::NoMatch { reason: _ }),
-        "expected NoMatch for {input:?}"
-    );
+fn ok(input: &str, expected: &str, want: u8) {
+    assert_normalized(input, Options::default(), expected);
+    assert_eq!(level(expected), Some(want), "level of {expected:?}");
 }
 
 // ---------------------------------------------------------------------------

@@ -13,10 +13,11 @@
     reason = "a test's panic is its failure signal"
 )]
 
-use std::fs;
+#[path = "support/corpus.rs"]
+pub mod corpus;
 
+use corpus::{cases, fixture, text};
 use edtf_core::{Bound, BoundDate, Edtf, Year, YearKind, is_valid};
-use serde_json::Value;
 
 /// A bound as the corpus writes it.
 fn bound_str(bound: Bound) -> String {
@@ -47,26 +48,13 @@ fn assert_bounds(input: &str, earliest: &str, latest: &str) {
 
 #[test]
 fn corpus_concrete_bounds_match() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../tests/fixtures/legacy/edtf-conformance-corpus.json"
-    );
-    let json = fs::read_to_string(path).expect("the conformance corpus reads");
-    let corpus: Value = serde_json::from_str(&json).expect("the conformance corpus is JSON");
+    let corpus =
+        fixture("legacy/edtf-conformance-corpus.json").expect("the conformance corpus reads");
     for section in ["level0", "level1", "level2"] {
-        for case in corpus
-            .get(section)
-            .and_then(Value::as_array)
-            .expect("section is an array")
-        {
-            let edtf = case
-                .get("edtf")
-                .and_then(Value::as_str)
-                .expect("edtf field");
-            let (Some(earliest), Some(latest)) = (
-                case.get("earliest").and_then(Value::as_str),
-                case.get("latest").and_then(Value::as_str),
-            ) else {
+        for case in cases(&corpus, section).expect("section is an array") {
+            let edtf = text(case, "edtf").expect("edtf field");
+            let (Some(earliest), Some(latest)) = (text(case, "earliest"), text(case, "latest"))
+            else {
                 continue; // null bounds = archive DB convention, not core
             };
             assert_bounds(edtf, earliest, latest);

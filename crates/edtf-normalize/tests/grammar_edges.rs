@@ -11,61 +11,23 @@
     reason = "a test's panic is its failure signal"
 )]
 
-use edtf_core::Edtf;
+#[path = "support/english.rs"]
+pub mod english;
+#[path = "support/outcome.rs"]
+pub mod outcome;
+#[path = "support/russian.rs"]
+pub mod russian;
+
 use edtf_normalize::{
-    Century, Language, NoMatchReason, Note, NumericOrder, Options, Outcome, normalize,
-    normalize_with,
+    Century, NoMatchReason, Note, NumericOrder, Options, Outcome, normalize, normalize_with,
 };
-
-fn ru() -> Options {
-    Options {
-        language: Language::Russian,
-        ..Options::default()
-    }
-}
-
-/// Assert a Normalized outcome with the given canonical EDTF.
-#[track_caller]
-fn ok_with(input: &str, opts: Options, expected: &str) {
-    let outcome = normalize_with(input, opts);
-    assert!(
-        matches!(&outcome, Outcome::Normalized(n)
-            if n.edtf == expected && Edtf::parse(expected).as_ref() == Ok(&n.value)),
-        "expected Normalized({expected:?}) for {input:?}, got {outcome:?}"
-    );
-}
+use english::{ambiguous, no_match};
+use outcome::{assert_no_match, assert_normalized};
+use russian::ru;
 
 #[track_caller]
 fn ok(input: &str, expected: &str) {
-    ok_with(input, Options::default(), expected);
-}
-
-/// Assert an Ambiguous outcome offering exactly these EDTF readings, in order.
-#[track_caller]
-fn ambiguous(input: &str, expected: &[&str]) {
-    let outcome = normalize(input);
-    assert!(
-        matches!(&outcome, Outcome::Ambiguous(offered)
-            if offered
-                .interpretations
-                .iter()
-                .map(|i| i.edtf.as_str())
-                .eq(expected.iter().copied())),
-        "expected Ambiguous({expected:?}) for {input:?}, got {outcome:?}"
-    );
-}
-
-#[track_caller]
-fn no_match_with(input: &str, opts: Options) {
-    assert!(
-        matches!(normalize_with(input, opts), Outcome::NoMatch { reason: _ }),
-        "expected NoMatch for {input:?}"
-    );
-}
-
-#[track_caller]
-fn no_match(input: &str) {
-    no_match_with(input, Options::default());
+    assert_normalized(input, Options::default(), expected);
 }
 
 // ---------------------------------------------------------------------------
@@ -92,13 +54,13 @@ fn era_qualified_non_years_fail_closed() {
 )]
 fn cyrillic_lookalike_roman_numerals() {
     // A real Russian keyboard produces Cyrillic Х/І in "ХІХ век" (N15).
-    ok_with("Х\u{456}Х век", ru(), "18XX");
+    assert_normalized("Х\u{456}Х век", ru(), "18XX");
     // The full lookalike alphabet maps (л=L, с=C, д=D, м=M) but values
     // above 99 are not centuries — refuse, never guess.
-    no_match_with("см век", ru());
-    no_match_with("дм век", ru());
+    assert_no_match("см век", ru());
+    assert_no_match("дм век", ru());
     // L (50) alone is a syntactically fine century ordinal.
-    ok_with("хл век", ru(), "39XX");
+    assert_normalized("хл век", ru(), "39XX");
 }
 
 // ---------------------------------------------------------------------------
@@ -374,7 +336,7 @@ fn bare_ordinal_left_endpoint_requires_a_century_right() {
 fn single_letter_roman_century_works_as_a_left_endpoint() {
     // A lone "х" is too weak to parse alone (N15) but inherits century-ness
     // from the right endpoint: X-XIX centuries.
-    ok_with("х-х\u{456}х вв.", ru(), "09XX/18XX");
+    assert_normalized("х-х\u{456}х вв.", ru(), "09XX/18XX");
 }
 
 #[test]
@@ -511,9 +473,9 @@ fn winter_needs_a_bare_successor_year_for_the_cross_year_reading() {
 )]
 fn decade_of_century_in_both_registers() {
     // Noise between decade and century, Roman century (N6/N15)…
-    ok_with("60-е годы XIX века", ru(), "186X");
+    assert_normalized("60-е годы XIX века", ru(), "186X");
     // …and the Arabic-ordinal variant.
-    ok_with("60-е 19 века", ru(), "186X");
+    assert_normalized("60-е 19 века", ru(), "186X");
 }
 
 #[test]
@@ -523,7 +485,7 @@ fn decade_of_century_in_both_registers() {
 )]
 fn bare_decade_of_bare_roman_century() {
     // No noise words at all between decade and century.
-    ok_with("60-е XIX", ru(), "186X");
+    assert_normalized("60-е XIX", ru(), "186X");
 }
 
 #[test]
@@ -610,9 +572,9 @@ fn numeric_fields_are_at_most_five_digits() {
 fn subtractive_roman_numerals_reach_c_d_and_m() {
     // The signed accumulation reads any numeral whose total is 1-99, so the
     // C, D and M values are live even though no century is 100+ (N15).
-    ok_with("xc век", ru(), "89XX");
-    ok_with("ccccxd век", ru(), "89XX");
-    ok_with("dccccxm век", ru(), "89XX");
+    assert_normalized("xc век", ru(), "89XX");
+    assert_normalized("ccccxd век", ru(), "89XX");
+    assert_normalized("dccccxm век", ru(), "89XX");
 }
 
 #[test]
@@ -803,7 +765,7 @@ fn a_range_end_reads_as_it_reads_alone() {
         Options::default(),
         NoMatchReason::ImpossibleDate,
     );
-    ok_with(
+    assert_normalized(
         "June - 12/04/1985",
         Options {
             numeric_order: Some(NumericOrder::MonthFirst),
@@ -812,7 +774,7 @@ fn a_range_end_reads_as_it_reads_alone() {
         "1985-06/1985-12-04",
     );
     no_match("June - the 80s");
-    no_match_with(
+    assert_no_match(
         "June - the 80s",
         Options {
             default_century: Century::new(1900),

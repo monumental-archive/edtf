@@ -23,6 +23,9 @@
 
 extern crate alloc;
 
+#[path = "support/corpus.rs"]
+pub mod corpus;
+
 use alloc::collections::BTreeSet;
 use std::env;
 use std::fs;
@@ -30,6 +33,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use corpus::{at, cases, fixture, text};
 use serde_json::Value;
 
 /// Which seed set a fuzz target's corpus must hold.
@@ -57,25 +61,6 @@ static COMMITTED: Mutex<()> = Mutex::new(());
 /// The command that rewrites missing seeds, quoted in every failure.
 const REMEDY: &str = "EDTF_WRITE_FUZZ_CORPUS=1 cargo test -p edtf-core --test fuzz_corpus";
 
-/// Names `path` in an I/O error, which does not carry it itself.
-fn at(path: &Path) -> impl Fn(io::Error) -> io::Error + use<'_> {
-    move |err| io::Error::new(err.kind(), format!("{}: {err}", path.display()))
-}
-
-/// The JSON fixture at `name`, a path under the repository's
-/// `tests/fixtures`.
-///
-/// # Errors
-///
-/// The file cannot be read or is not JSON; the error names it.
-fn fixture(name: &str) -> io::Result<Value> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures")
-        .join(name);
-    let json = fs::read_to_string(&path).map_err(at(&path))?;
-    serde_json::from_str(&json).map_err(|err| at(&path)(err.into()))
-}
-
 /// The committed corpora, one directory per target.
 fn committed_corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus")
@@ -89,14 +74,10 @@ fn committed_corpus() -> PathBuf {
 fn listed(corpus: &Value, lists: &[&str], field: &str) -> io::Result<BTreeSet<String>> {
     let mut found = BTreeSet::new();
     for list in lists {
-        let listed = corpus
-            .get(list)
-            .and_then(Value::as_array)
+        let listed = cases(corpus, list)
             .ok_or_else(|| io::Error::other(format!("the corpus has no {list} array")))?;
         for case in listed {
-            let value = case
-                .get(field)
-                .and_then(Value::as_str)
+            let value = text(case, field)
                 .ok_or_else(|| io::Error::other(format!("a {list} case has no {field} text")))?;
             found.insert(value.to_owned());
         }
@@ -119,7 +100,7 @@ fn seeds() -> io::Result<BTreeSet<String>> {
         .values()
         .filter_map(Value::as_array)
         .flatten()
-        .filter_map(|case| case.get("edtf")?.as_str())
+        .filter_map(|case| text(case, "edtf"))
         .map(str::to_owned)
         .collect();
 

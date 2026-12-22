@@ -14,11 +14,15 @@
 //! `BoundDate::julian_day_number`, so a bug in the crate's Julian
 //! arithmetic cannot cancel itself out.
 
+#[path = "support/julian.rs"]
+pub mod julian;
+
 use edtf_calendars::{
     CalendarError, JulianDate, convert, gregorian_to_julian, is_julian_leap, julian_to_gregorian,
     parse_julian,
 };
 use edtf_core::{Bound, BoundDate, Edtf, ValueError};
+use julian::j;
 use proptest::prelude::*;
 
 /// The last day of a month; 0 for a month no calendar has, so that no day
@@ -38,15 +42,11 @@ const fn last_day(month: u8, leap: bool) -> u8 {
 ///
 /// `None` when the fields are not a day in both calendars.
 fn offset(year: i64, month: u8, day: u8) -> Option<i128> {
-    let converted = julian_to_gregorian(JulianDate { year, month, day }).ok()?;
+    let converted = julian_to_gregorian(j(year, month, day)).ok()?;
     let nominal = BoundDate::new(year, month, day).ok()?;
     converted
         .julian_day_number()
         .checked_sub(nominal.julian_day_number())
-}
-
-const fn j(year: i64, month: u8, day: u8) -> JulianDate {
-    JulianDate { year, month, day }
 }
 
 /// A valid proleptic Julian date across a wide year range.
@@ -365,7 +365,7 @@ proptest! {
     fn julian_to_gregorian_is_total_and_refuses_exactly_non_dates(
         year in any_year().expect("both limits convert"), (month, day) in any_fields()
     ) {
-        let result = julian_to_gregorian(JulianDate { year, month, day });
+        let result = julian_to_gregorian(j(year, month, day));
         prop_assert_eq!(
             result == Err(CalendarError::InvalidDate),
             !names_julian_date(year, month, day),
@@ -380,7 +380,7 @@ proptest! {
     fn every_converted_day_round_trips_over_all_years(
         year in any_year().expect("both limits convert"), (month, day) in any_fields()
     ) {
-        let date = JulianDate { year, month, day };
+        let date = j(year, month, day);
         if let Ok(converted) = julian_to_gregorian(date) {
             prop_assert_eq!(
                 converted.julian_day_number(), julian_day_count(year, month, day),
@@ -399,7 +399,7 @@ proptest! {
         let (first, last) = gregorian_jdn_limits().expect("every year has both days");
         let named = names_julian_date(year, month, day);
         let past = named && !(first..=last).contains(&julian_day_count(year, month, day));
-        let result = julian_to_gregorian(JulianDate { year, month, day });
+        let result = julian_to_gregorian(j(year, month, day));
         prop_assert_eq!(
             result == Err(CalendarError::OutOfRange), past,
             "Julian {}-{}-{} gave {:?}", year, month, day, result

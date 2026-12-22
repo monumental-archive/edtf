@@ -13,28 +13,19 @@
     reason = "a test's panic is its failure signal"
 )]
 
-use std::{fs, io};
+#[path = "support/corpus.rs"]
+pub mod corpus;
 
+use corpus::{cases, fixture, text};
 use edtf_core::Edtf;
 use serde_json::Value;
 
-/// The reference implementations' corpus.
-///
-/// # Errors
-///
-/// The file cannot be read or is not JSON.
-fn corpus() -> io::Result<Value> {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../tests/fixtures/interop/reference-impl-corpus.json"
-    );
-    Ok(serde_json::from_str(&fs::read_to_string(path)?)?)
-}
+/// The corpus this file checks, under `tests/fixtures`.
+const CORPUS: &str = "interop/reference-impl-corpus.json";
 
 /// The implementations a case comes from, joined for a failure message.
 fn sources(case: &Value) -> String {
-    case.get("sources")
-        .and_then(Value::as_array)
+    cases(case, "sources")
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
@@ -46,16 +37,9 @@ fn sources(case: &Value) -> String {
 /// ISO-derived level and survive a canonical round trip.
 #[test]
 fn shared_accepts_parse_at_iso_level_and_round_trip() {
-    let corpus = corpus().expect("the interop corpus reads");
-    for case in corpus
-        .get("accepts")
-        .and_then(Value::as_array)
-        .expect("accepts is an array")
-    {
-        let edtf = case
-            .get("edtf")
-            .and_then(Value::as_str)
-            .expect("edtf field");
+    let corpus = fixture(CORPUS).expect("the interop corpus reads");
+    for case in cases(&corpus, "accepts").expect("accepts is an array") {
+        let edtf = text(case, "edtf").expect("edtf field");
         let want = case
             .get("our_level")
             .and_then(Value::as_u64)
@@ -78,21 +62,14 @@ fn shared_accepts_parse_at_iso_level_and_round_trip() {
 /// Rejected by the reference implementations and by ISO: stay rejected.
 #[test]
 fn shared_rejects_stay_rejected() {
-    let corpus = corpus().expect("the interop corpus reads");
-    for case in corpus
-        .get("rejects")
-        .and_then(Value::as_array)
-        .expect("rejects is an array")
-    {
-        let edtf = case
-            .get("edtf")
-            .and_then(Value::as_str)
-            .expect("edtf field");
+    let corpus = fixture(CORPUS).expect("the interop corpus reads");
+    for case in cases(&corpus, "rejects").expect("rejects is an array") {
+        let edtf = text(case, "edtf").expect("edtf field");
         assert!(
             Edtf::parse(edtf).is_err(),
             "{edtf:?} should be rejected ({}, {})",
             sources(case),
-            case.get("reason").and_then(Value::as_str).unwrap_or("")
+            text(case, "reason").unwrap_or("")
         );
     }
 }
@@ -101,21 +78,14 @@ fn shared_rejects_stay_rejected() {
 /// named implementation-ism and must stay rejected here.
 #[test]
 fn implementation_isms_must_reject() {
-    let corpus = corpus().expect("the interop corpus reads");
-    for case in corpus
-        .get("must_reject")
-        .and_then(Value::as_array)
-        .expect("must_reject is an array")
-    {
-        let edtf = case
-            .get("edtf")
-            .and_then(Value::as_str)
-            .expect("edtf field");
+    let corpus = fixture(CORPUS).expect("the interop corpus reads");
+    for case in cases(&corpus, "must_reject").expect("must_reject is an array") {
+        let edtf = text(case, "edtf").expect("edtf field");
         assert!(
             Edtf::parse(edtf).is_err(),
             "{edtf:?} is a {} extension and must be rejected: {}",
             sources(case),
-            case.get("ism").and_then(Value::as_str).unwrap_or("")
+            text(case, "ism").unwrap_or("")
         );
     }
 }
@@ -124,21 +94,15 @@ fn implementation_isms_must_reject() {
 /// backing: the direct-evidence divergences, each tied to a D-decision.
 #[test]
 fn documented_divergences_parse_at_their_level() {
-    let corpus = corpus().expect("the interop corpus reads");
-    for case in corpus
-        .get("we_accept_they_reject")
-        .and_then(Value::as_array)
-        .expect("we_accept_they_reject is an array")
+    let corpus = fixture(CORPUS).expect("the interop corpus reads");
+    for case in cases(&corpus, "we_accept_they_reject").expect("we_accept_they_reject is an array")
     {
-        let edtf = case
-            .get("edtf")
-            .and_then(Value::as_str)
-            .expect("edtf field");
+        let edtf = text(case, "edtf").expect("edtf field");
         let want = case
             .get("our_level")
             .and_then(Value::as_u64)
             .expect("our_level field");
-        let decision = case.get("decision").and_then(Value::as_str).unwrap_or("");
+        let decision = text(case, "decision").unwrap_or("");
 
         assert_eq!(
             Edtf::parse(edtf).map(|value| u64::from(value.level())),

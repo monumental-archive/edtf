@@ -11,53 +11,32 @@
     reason = "a test's panic is its failure signal"
 )]
 
-use edtf_core::Edtf;
+#[path = "support/outcome.rs"]
+pub mod outcome;
+#[path = "support/russian.rs"]
+pub mod russian;
+
+use edtf_core::level;
 use edtf_normalize::{
     Language, NoMatchReason, Note, NumericOrder, Options, Outcome, normalize_with,
 };
-
-fn ru() -> Options {
-    Options {
-        language: Language::Russian,
-        ..Options::default()
-    }
-}
+use outcome::{assert_ambiguous, assert_no_match, assert_normalized};
+use russian::ru;
 
 #[track_caller]
-fn ok(input: &str, expected: &str, level: u8) {
-    let outcome = normalize_with(input, ru());
-    assert!(
-        matches!(&outcome, Outcome::Normalized(n)
-            if n.edtf == expected && Edtf::parse(expected).as_ref() == Ok(&n.value)),
-        "expected Normalized({expected:?}) for {input:?}, got {outcome:?}"
-    );
-    assert_eq!(
-        Edtf::parse(expected).map(|value| value.level()),
-        Ok(level),
-        "level of {expected:?}"
-    );
+fn ok(input: &str, expected: &str, want: u8) {
+    assert_normalized(input, ru(), expected);
+    assert_eq!(level(expected), Some(want), "level of {expected:?}");
 }
 
 #[track_caller]
 fn ambiguous(input: &str, expected: &[&str]) {
-    let outcome = normalize_with(input, ru());
-    assert!(
-        matches!(&outcome, Outcome::Ambiguous(offered)
-            if offered
-                .interpretations
-                .iter()
-                .map(|i| i.edtf.as_str())
-                .eq(expected.iter().copied())),
-        "expected Ambiguous({expected:?}) for {input:?}, got {outcome:?}"
-    );
+    assert_ambiguous(input, ru(), expected);
 }
 
 #[track_caller]
 fn no_match(input: &str) {
-    assert!(
-        matches!(normalize_with(input, ru()), Outcome::NoMatch { reason: _ }),
-        "expected NoMatch for {input:?}"
-    );
+    assert_no_match(input, ru());
 }
 
 #[test]

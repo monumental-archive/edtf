@@ -9,10 +9,11 @@
     reason = "a test's panic is its failure signal"
 )]
 
-use std::fs;
+#[path = "support/corpus.rs"]
+pub mod corpus;
 
+use corpus::{cases, fixture, text};
 use edtf_core::{Edtf, ParseError};
-use serde_json::Value;
 
 /// The canonical form of `input`.
 ///
@@ -77,22 +78,11 @@ fn preferred_form_normalization() {
 
 #[test]
 fn roundtrip_all_fixture_strings() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../tests/fixtures/legacy/edtf-conformance-corpus.json"
-    );
-    let json = fs::read_to_string(path).expect("the conformance corpus reads");
-    let corpus: Value = serde_json::from_str(&json).expect("the conformance corpus is JSON");
+    let corpus =
+        fixture("legacy/edtf-conformance-corpus.json").expect("the conformance corpus reads");
     for section in ["level0", "level1", "level2"] {
-        for case in corpus
-            .get(section)
-            .and_then(Value::as_array)
-            .expect("section is an array")
-        {
-            let edtf = case
-                .get("edtf")
-                .and_then(Value::as_str)
-                .expect("edtf field");
+        for case in cases(&corpus, section).expect("section is an array") {
+            let edtf = text(case, "edtf").expect("edtf field");
             let parsed = Edtf::parse(edtf).expect("a valid corpus case parses");
             let rendered = parsed.to_string();
             let reparsed = Edtf::parse(&rendered);

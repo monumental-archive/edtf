@@ -12,37 +12,21 @@
     reason = "a test's panic is its failure signal"
 )]
 
-use std::{fs, io};
+#[path = "support/corpus.rs"]
+pub mod corpus;
 
+use corpus::{cases, fixture, text};
 use edtf_core::Edtf;
-use serde_json::Value;
 
-/// The Library of Congress corpus.
-///
-/// # Errors
-///
-/// The file cannot be read or is not JSON.
-fn corpus() -> io::Result<Value> {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../tests/fixtures/loc/loc-edtf-examples.json"
-    );
-    Ok(serde_json::from_str(&fs::read_to_string(path)?)?)
-}
+/// The corpus this file checks, under `tests/fixtures`.
+const CORPUS: &str = "loc/loc-edtf-examples.json";
 
 #[test]
 fn loc_examples_parse_at_their_level_and_round_trip() {
-    let corpus = corpus().expect("the LoC corpus reads");
-    for case in corpus
-        .get("examples")
-        .and_then(Value::as_array)
-        .expect("examples is an array")
-    {
-        let edtf = case
-            .get("edtf")
-            .and_then(Value::as_str)
-            .expect("edtf field");
-        let feature = case.get("feature").and_then(Value::as_str).unwrap_or("");
+    let corpus = fixture(CORPUS).expect("the LoC corpus reads");
+    for case in cases(&corpus, "examples").expect("examples is an array") {
+        let edtf = text(case, "edtf").expect("edtf field");
+        let feature = text(case, "feature").unwrap_or("");
         // ISO-derived level; falls back to LoC's own level when they agree.
         let want = ["our_level", "level"]
             .into_iter()
@@ -64,20 +48,13 @@ fn loc_examples_parse_at_their_level_and_round_trip() {
 
 #[test]
 fn loc_invalid_cases_reject() {
-    let corpus = corpus().expect("the LoC corpus reads");
-    for case in corpus
-        .get("invalid")
-        .and_then(Value::as_array)
-        .expect("invalid is an array")
-    {
-        let edtf = case
-            .get("edtf")
-            .and_then(Value::as_str)
-            .expect("edtf field");
+    let corpus = fixture(CORPUS).expect("the LoC corpus reads");
+    for case in cases(&corpus, "invalid").expect("invalid is an array") {
+        let edtf = text(case, "edtf").expect("edtf field");
         assert!(
             Edtf::parse(edtf).is_err(),
             "{edtf:?} should be rejected ({})",
-            case.get("feature").and_then(Value::as_str).unwrap_or("")
+            text(case, "feature").unwrap_or("")
         );
     }
 }

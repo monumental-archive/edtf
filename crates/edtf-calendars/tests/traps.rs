@@ -10,15 +10,15 @@
     reason = "a test's panic is its failure signal"
 )]
 
+#[path = "support/julian.rs"]
+pub mod julian;
+
 use edtf_calendars::{
     CalendarError, JulianDate, convert, gregorian_to_julian, is_julian_leap, julian_to_gregorian,
     parse_julian,
 };
 use edtf_core::{BoundDate, Edtf};
-
-const fn j(year: i64, month: u8, day: u8) -> JulianDate {
-    JulianDate { year, month, day }
-}
+use julian::j;
 
 /// The Gregorian year, month and day of a Julian date.
 ///
