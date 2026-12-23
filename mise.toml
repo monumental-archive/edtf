@@ -20,23 +20,29 @@ lockfile = true
 FUZZ_TOOLCHAIN = "nightly-2026-07-20"
 
 [tools]
-# Two toolchains, both locked by mise. The stable pin builds and
-# releases everything; the dated nightly exists solely so audit:fuzz can
-# run libFuzzer under AddressSanitizer on the cron. Components ride the
-# pins so they install before any task runs — never a task-time rustup,
-# which races every other task driving the toolchain. coverage:check
-# asserts llvm-tools and lint:rust asserts clippy and rustfmt rather
-# than installing them.
+# Four toolchains, all locked by mise. The stable pin builds and
+# releases everything; the dated nightly is for the scheduled deep tests:
+# audit:fuzz, which runs libFuzzer under AddressSanitizer, and
+# audit:coverage-branches; the other two are the declared minimums.
+# Components ride the pins so they install before any task runs — never a
+# task-time rustup, which races every other task driving the toolchain.
+# coverage:check asserts llvm-tools and lint:rust asserts clippy and
+# rustfmt rather than installing them.
+#
+# The minimal profile is rustc, cargo and the standard library; a pin
+# gets nothing else it does not name. rustup's default profile adds
+# rust-docs, the offline HTML manual, which no task reads and every gate
+# row would unpack from the tool cache, once per toolchain.
 #
 # No `targets =` here: the wasm-npm class runs `rustup target add
 # wasm32-unknown-unknown` itself before wasm-pack.
 rust = [
-  { version = "1.100.1", components = "clippy,rustfmt,llvm-tools" },
+  { version = "1.100.1", profile = "minimal", components = "clippy,rustfmt,llvm-tools" },
   # rust-src is not optional on the nightly: audit:fuzz runs `--careful`,
   # which implies -Zbuild-std and rebuilds the standard library.
   # llvm-tools is for audit:coverage-branches, which measures
   # `cargo llvm-cov --branch` on this nightly (.github#1359).
-  { version = "nightly-2026-07-20", components = "llvm-tools,rust-src" },
+  { version = "nightly-2026-07-20", profile = "minimal", components = "llvm-tools,rust-src" },
   # The MSRV toolchains, one per declared minimum: lint:msrv compiles
   # each crate at exactly the rust-version it promises rather than
   # trusting the stable pin to stand in for it. 1.85 is the workspace's;
@@ -44,8 +50,10 @@ rust = [
   # #285); 1.99.0 is excluded for an x86_64 miscompile of
   # `extern "C" fn -> bool` (rust-lang/rust#163911). Move a line and its
   # rust-version together, never one alone.
-  { version = "1.85.0" },
-  { version = "1.99.1" },
+  { version = "1.85.0", profile = "minimal" },
+  # rustfmt because pgrx-bindgen's build script runs it over the bindings
+  # it generates, on whichever toolchain compiles edtf-postgres.
+  { version = "1.99.1", profile = "minimal", components = "rustfmt" },
 ]
 # Build input of the pgrx-extension class; must equal the pgrx crate
 # dependency, which Cargo.lock resolves to 0.20.0.
