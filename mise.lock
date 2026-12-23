@@ -250,6 +250,7 @@ backend = "core:rust"
 
 [tools.rust.options]
 components = "clippy,llvm-tools,rustfmt"
+profile = "minimal"
 
 [[tools.rust]]
 version = "nightly-2026-07-20"
@@ -257,11 +258,19 @@ backend = "core:rust"
 
 [tools.rust.options]
 components = "llvm-tools,rust-src"
+profile = "minimal"
 
 [[tools.rust]]
 version = "1.85.0"
 backend = "core:rust"
 
+[tools.rust.options]
+profile = "minimal"
+
 [[tools.rust]]
 version = "1.99.1"
 backend = "core:rust"
+
+[tools.rust.options]
+components = "rustfmt"
+profile = "minimal"
