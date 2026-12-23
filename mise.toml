@@ -55,8 +55,8 @@ rust = [
   # it generates, on whichever toolchain compiles edtf-postgres.
   { version = "1.99.1", profile = "minimal", components = "rustfmt" },
 ]
-# Build input of the pgrx-extension class; must equal the pgrx crate
-# dependency, which Cargo.lock resolves to 0.20.0.
+# Build input of the pgrx-extension class; must equal the pgrx version
+# Cargo.lock resolves.
 "cargo:cargo-pgrx" = "0.20.1"
 # The Postgres edtf-postgres is compiled and tested against in the gate,
 # one entry per major the crate's features declare (.github#813). The
