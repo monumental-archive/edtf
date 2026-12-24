@@ -39,10 +39,6 @@
     reason = "calendar arithmetic is integer division by definition — the leap rules are /4, /100 and /400, and a float would be wrong"
 )]
 #![expect(
-    clippy::pattern_type_mismatch,
-    reason = "matching through a reference without restating & at every level is the idiomatic form the rest of this crate uses"
-)]
-#![expect(
     clippy::integer_division,
     reason = "calendar arithmetic is integer division by definition — the leap rules are /4, /100 and /400, and a float would be wrong"
 )]

@@ -31,10 +31,6 @@
     reason = "every flagged operation is bounded where it stands: slice indices by a length guard on the line above, digit values to 0-9 by the match arm that binds them, and the JDN forms by being computed in i128 so any i64 year fits. The operations that genuinely could leave range already use checked_/saturating_ and return an error rather than wrapping"
 )]
 #![expect(
-    clippy::pattern_type_mismatch,
-    reason = "matching through a reference without restating & at every level is the idiomatic form the rest of this crate uses"
-)]
-#![expect(
     clippy::redundant_pub_crate,
     reason = "pub(crate) states the intended visibility even where the module tree makes it redundant today"
 )]

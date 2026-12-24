@@ -107,10 +107,6 @@
     reason = "the default implementations are what this type wants; overriding them to satisfy a lint would be code with no reason to exist"
 )]
 #![expect(
-    clippy::pattern_type_mismatch,
-    reason = "matching through a reference without restating & at every level is the idiomatic form the rest of this crate uses"
-)]
-#![expect(
     clippy::unreachable,
     reason = "an unreachable! whose comment names the caller-side check that makes it unreachable — a deliberate assertion of an invariant, not an unhandled case"
 )]

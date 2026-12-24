@@ -23,10 +23,6 @@
     clippy::absolute_paths,
     reason = "a one-use std path written in full at the call site is clearer than an import that only appears once"
 )]
-#![expect(
-    clippy::pattern_type_mismatch,
-    reason = "matching through a reference without restating & at every level is the idiomatic form the rest of this crate uses"
-)]
 
 use core::fmt::Arguments;
 use std::{
