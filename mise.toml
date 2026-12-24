@@ -83,7 +83,7 @@ rust = [
 # no aqua package, so the cargo backend builds it with the toolchain.
 "cargo:cargo-fuzz" = "0.13.2"
 # Build input of the wasm-npm class.
-"aqua:rustwasm/wasm-pack" = "0.15.1"
+"aqua:rustwasm/wasm-pack" = "0.15.2"
 node = "26.15.0"
 
 [tasks.test]
