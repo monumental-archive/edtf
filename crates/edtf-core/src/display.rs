@@ -14,10 +14,6 @@
     reason = "y, m and d are the universal notation for a date's components, and this crate is about little else"
 )]
 #![expect(
-    clippy::pattern_type_mismatch,
-    reason = "matching through a reference without restating & at every level is the idiomatic form the rest of this crate uses"
-)]
-#![expect(
     clippy::missing_inline_in_public_items,
     reason = "inlining is the compiler's call across a crate boundary, and the release profile enables fat LTO — annotating every public item would assert a decision this crate has not measured"
 )]
