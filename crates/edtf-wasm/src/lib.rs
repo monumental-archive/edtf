@@ -17,9 +17,7 @@
 //!   fields optional.
 
 use edtf_core::{Edtf, Relation, Summary};
-use edtf_normalize::{
-    Century, Language, NoMatchReason, NumericOrder, Options, Outcome, normalize_with,
-};
+use edtf_normalize::{Century, Language, NumericOrder, Options, Outcome, normalize_with};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -167,11 +165,11 @@ fn parse_options(options: Option<&str>) -> Option<Options> {
         None => None,
         Some(first_year) => Some(Century::new(first_year)?),
     };
-    Some(Options {
-        language,
-        numeric_order,
-        default_century,
-    })
+    let mut resolved = Options::default();
+    resolved.language = language;
+    resolved.numeric_order = numeric_order;
+    resolved.default_century = default_century;
+    Some(resolved)
 }
 
 /// Render the normaliser's notes as the JSON surface's note objects.
@@ -209,11 +207,7 @@ pub fn normalize_summary(input: &str, options: Option<&str>) -> Option<Normalize
                 .collect(),
         },
         Outcome::NoMatch { reason } => NormalizeSummary::NoMatch {
-            reason: match reason {
-                NoMatchReason::OutOfGrammar => "outOfGrammar",
-                NoMatchReason::ExplicitNoDate => "explicitNoDate",
-                NoMatchReason::ImpossibleDate => "impossibleDate",
-            },
+            reason: reason.name(),
             decision: reason.decision(),
         },
     })
