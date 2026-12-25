@@ -31,14 +31,6 @@
 //! ```
 
 #![no_std]
-#![expect(
-    clippy::exhaustive_enums,
-    reason = "these enums enumerate what ISO 8601-2 defines; the spec fixes the variants, so non_exhaustive would promise additions the format cannot make"
-)]
-#![expect(
-    clippy::exhaustive_structs,
-    reason = "these types are the public data model of an ISO 8601-2 value; the spec fixes their fields, so a non_exhaustive that promised future additions would be a promise this format cannot make"
-)]
 
 extern crate alloc;
 
@@ -53,6 +45,7 @@ mod tables;
 
 /// Which pattern-table set to match against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Language {
     /// English prose ("circa 1920", "19th century", "the 1980s").
     #[default]
@@ -63,6 +56,7 @@ pub enum Language {
 
 /// Resolution order for all-numeric dates where both readings are plausible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum NumericOrder {
     /// `12/04/1985` reads as 12 April (DD/MM/YYYY).
     DayFirst,
@@ -71,7 +65,11 @@ pub enum NumericOrder {
 }
 
 /// Caller-supplied context. Everything is optional; the defaults never guess.
+///
+/// Start from `Options::default()` and set the fields that matter: more may
+/// be added, so it cannot be written as a struct literal outside this crate.
 #[derive(Debug, Clone, Copy, Default)]
+#[non_exhaustive]
 pub struct Options {
     /// Pattern-table language. Defaults to English.
     pub language: Language,
@@ -98,7 +96,7 @@ impl Century {
     /// `first_year` is a multiple of 100 in `0..=9900`.
     #[must_use]
     pub const fn new(first_year: u16) -> Option<Self> {
-        if engine::is_century_first_year(first_year) {
+        if first_year <= 9900 && first_year % 100 == 0 {
             Some(Self(first_year))
         } else {
             None
@@ -116,6 +114,7 @@ impl Century {
 /// `docs/normalize-notes.md` that governs it, so a form can explain the
 /// conversion to the person typing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Note {
     /// The input was already valid EDTF; only canonicalized.
     AlreadyValidEdtf,
@@ -269,6 +268,7 @@ impl Note {
 
 /// A successful, unambiguous normalization.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Normalized {
     /// The canonical EDTF string. Guaranteed to parse in [`edtf_core`].
     pub edtf: String,
@@ -281,6 +281,7 @@ pub struct Normalized {
 
 /// One plausible reading of an ambiguous input.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Interpretation {
     /// The canonical EDTF string for this reading.
     pub edtf: String,
@@ -295,6 +296,7 @@ pub struct Interpretation {
 /// A set of plausible readings. Always at least two; the form should ask,
 /// not pick.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Ambiguous {
     /// Every plausible reading, in table order.
     pub interpretations: Vec<Interpretation>,
@@ -303,6 +305,7 @@ pub struct Ambiguous {
 /// Why a [`Outcome::NoMatch`] happened — the discriminator a bulk-import
 /// triage step routes on (N11/N12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum NoMatchReason {
     /// The input is outside the pattern grammar (N11). Escalate to a human.
     OutOfGrammar,
@@ -331,6 +334,7 @@ impl NoMatchReason {
 /// The honest return type: a match, several readings, or nothing — never a
 /// silent guess.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Outcome {
     /// One deterministic answer.
     Normalized(Normalized),

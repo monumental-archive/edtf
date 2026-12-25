@@ -7,8 +7,7 @@ use edtf_normalize::{Language, Options};
 
 /// Russian, with every other option at its default.
 pub(crate) fn ru() -> Options {
-    Options {
-        language: Language::Russian,
-        ..Options::default()
-    }
+    let mut opts = Options::default();
+    opts.language = Language::Russian;
+    opts
 }

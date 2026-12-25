@@ -12,9 +12,7 @@ pub mod outcome;
 pub mod russian;
 
 use edtf_core::level;
-use edtf_normalize::{
-    Language, NoMatchReason, Note, NumericOrder, Options, Outcome, normalize_with,
-};
+use edtf_normalize::{NoMatchReason, Note, NumericOrder, Outcome, normalize_with};
 use outcome::{assert_ambiguous, assert_no_match, assert_normalized};
 use russian::ru;
 
@@ -233,11 +231,8 @@ fn numeric_dates_use_locale_day_first() {
         "got {outcome:?}"
     );
     // An explicit option still overrides the locale.
-    let opts = Options {
-        language: Language::Russian,
-        numeric_order: Some(NumericOrder::MonthFirst),
-        ..Options::default()
-    };
+    let mut opts = ru();
+    opts.numeric_order = Some(NumericOrder::MonthFirst);
     let overridden = normalize_with("12.04.1985", opts);
     assert!(
         matches!(&overridden, Outcome::Normalized(n) if n.edtf == "1985-12-04"),

@@ -61,6 +61,7 @@ pub const fn position(language: Language) -> usize {
 
 /// What an outcome says, without its notes.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Answer {
     /// The readings' EDTF strings in order: one for `Normalized`.
     Read(Vec<String>),
@@ -392,6 +393,7 @@ pub fn check_range_forms_agree(forms: &[(String, Answer)]) {
 
 /// What "A or B" was expected to give, and what each form gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct OrObservation {
     /// The one-of set of A's and B's elements in written order, each
     /// written once; a set of one date is that date.
@@ -478,6 +480,7 @@ pub fn check_or_composes(observation: &OrObservation) {
 /// distinct answers the same phrase gives over the operand's readings, each
 /// given back as its EDTF string.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct OpenForm {
     /// The form, `phrase operand`.
     pub input: String,
@@ -490,6 +493,7 @@ pub struct OpenForm {
 
 /// Each before/after form of an operand.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct OpenObservation {
     /// One per row of the language's before/after phrases.
     pub forms: Vec<OpenForm>,
@@ -618,6 +622,7 @@ pub fn check_case(forms: &[(String, Answer)]) {
 
 /// One emitted string, given back as input in one language.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Reread {
     /// The EDTF string the normaliser emitted.
     pub emitted: String,
@@ -705,6 +710,7 @@ pub fn check_whitespace(forms: &[(String, Answer)]) {
 
 /// One option set away from the default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Choice {
     /// [`Options::numeric_order`].
     NumericOrder(NumericOrder),
@@ -740,6 +746,7 @@ impl Choice {
 
 /// An input's default answer and notes, and its answer under each option.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct OptionsObservation {
     /// The input.
     pub input: String,
@@ -851,6 +858,7 @@ pub fn check_no_masked_year(values: &[Edtf]) {
 
 /// One reading as emitted, and what core makes of its text.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Emitted {
     /// The EDTF string emitted.
     pub edtf: String,
@@ -864,6 +872,7 @@ pub struct Emitted {
 
 /// What `input` gave under `options`, and what core makes of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Honesty {
     /// The input.
     pub input: String,

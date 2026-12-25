@@ -108,10 +108,8 @@ fn decades() {
 fn bare_decades_are_ambiguous() {
     ambiguous("the 80s", &["188X", "198X"]);
     ambiguous("'80s", &["188X", "198X"]);
-    let opts = Options {
-        default_century: Century::new(1900),
-        ..Options::default()
-    };
+    let mut opts = Options::default();
+    opts.default_century = Century::new(1900);
     let outcome = normalize_with("the 80s", opts);
     assert!(
         matches!(&outcome, Outcome::Normalized(n)
@@ -269,10 +267,8 @@ fn missing_year_is_masked() {
 fn numeric_dates_report_ambiguity() {
     // N5: both fields ≤ 12 and no context → both readings.
     ambiguous("12/04/1985", &["1985-04-12", "1985-12-04"]);
-    let day_first = Options {
-        numeric_order: Some(NumericOrder::DayFirst),
-        ..Options::default()
-    };
+    let mut day_first = Options::default();
+    day_first.numeric_order = Some(NumericOrder::DayFirst);
     let outcome = normalize_with("12/04/1985", day_first);
     assert!(
         matches!(&outcome, Outcome::Normalized(n)
@@ -460,10 +456,8 @@ fn default_century_holds_only_a_century() {
     for not_a_century in [1950, 9999, 10000] {
         assert_eq!(Century::new(not_a_century), None, "{not_a_century}");
     }
-    let opts = Options {
-        default_century: Century::new(1900),
-        ..Options::default()
-    };
+    let mut opts = Options::default();
+    opts.default_century = Century::new(1900);
     let outcome = normalize_with("the 80s", opts);
     assert!(
         matches!(&outcome, Outcome::Normalized(n) if n.edtf == "198X"),

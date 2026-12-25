@@ -10,7 +10,7 @@ Built for the human input boundary: values are built through
 canonical `Display`, so **every output is valid, canonical EDTF by construction**.
 
 The return type is honest — `Normalized { edtf, value, notes }`,
-`Ambiguous { interpretations }`, or `NoMatch` — never a silent guess:
+`Ambiguous { interpretations }`, or `NoMatch { reason }` — never a silent guess:
 
 ```rust
 use edtf_normalize::{normalize, Outcome};
@@ -22,7 +22,7 @@ assert_eq!(n.edtf, "[1800..1829]");
 assert!(matches!(normalize("12/04/1985"), Outcome::Ambiguous(_)));
 
 // Freeform prose is the caller's problem, by design.
-assert!(matches!(normalize("printed sometime after the war"), Outcome::NoMatch));
+assert!(matches!(normalize("printed sometime after the war"), Outcome::NoMatch { .. }));
 ```
 
 Pattern tables are per-language (English and Russian today); adding a locale

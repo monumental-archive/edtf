@@ -494,11 +494,11 @@ fn no_match_because(input: &str, opts: Options, reason: NoMatchReason) {
 ///
 /// The input gave another outcome, which the text shows.
 fn notes_of(input: &str) -> Result<Vec<Note>, String> {
-    match normalize(input) {
-        Outcome::Normalized(n) => Ok(n.notes),
-        other @ (Outcome::Ambiguous(_) | Outcome::NoMatch { reason: _ }) => {
-            Err(format!("{input:?} gave {other:?}"))
-        }
+    let outcome = normalize(input);
+    if let Outcome::Normalized(n) = outcome {
+        Ok(n.notes)
+    } else {
+        Err(format!("{input:?} gave {outcome:?}"))
     }
 }
 
@@ -736,22 +736,13 @@ fn a_range_end_reads_as_it_reads_alone() {
         Options::default(),
         NoMatchReason::ImpossibleDate,
     );
-    assert_normalized(
-        "June - 12/04/1985",
-        Options {
-            numeric_order: Some(NumericOrder::MonthFirst),
-            ..Options::default()
-        },
-        "1985-06/1985-12-04",
-    );
+    let mut month_first = Options::default();
+    month_first.numeric_order = Some(NumericOrder::MonthFirst);
+    assert_normalized("June - 12/04/1985", month_first, "1985-06/1985-12-04");
     no_match("June - the 80s");
-    assert_no_match(
-        "June - the 80s",
-        Options {
-            default_century: Century::new(1900),
-            ..Options::default()
-        },
-    );
+    let mut in_the_1900s = Options::default();
+    in_the_1900s.default_century = Century::new(1900);
+    assert_no_match("June - the 80s", in_the_1900s);
     // A range ambiguous on both sides reports every combination.
     ambiguous(
         "12/04/1985 - 11/05/1986",

@@ -14,47 +14,6 @@
 //! [`Expr::Impossible`], and the input fails closed (N14). A value core
 //! built is valid EDTF by construction (D31), so nothing is re-parsed.
 
-#![expect(
-    clippy::arithmetic_side_effects,
-    reason = "every flagged operation is bounded where it stands: slice indices by a length guard on the line above, digit values to 0-9 by the match arm that binds them, and the JDN forms by being computed in i128 so any i64 year fits. The operations that genuinely could leave range already use checked_/saturating_ and return an error rather than wrapping"
-)]
-#![expect(
-    clippy::default_numeric_fallback,
-    reason = "the inferred integer type is the one the surrounding signature already fixes; spelling it out at each literal adds noise, not information"
-)]
-#![expect(
-    clippy::indexing_slicing,
-    reason = "each index is preceded by the bounds check that justifies it, or indexes a fixed-size array whose length is in its type"
-)]
-#![expect(
-    clippy::shadow_reuse,
-    reason = "the algorithms shadow deliberately — the JDN forms rebind y and m as the published derivation does, step by step, and renaming each step would break the correspondence to the source"
-)]
-#![expect(
-    clippy::string_slice,
-    reason = "the slice boundaries are byte offsets the parser itself produced and has already proven to be char boundaries"
-)]
-#![expect(
-    clippy::shadow_unrelated,
-    reason = "short-lived rebinding inside one expression chain, where a second name would say nothing"
-)]
-#![expect(
-    clippy::single_char_lifetime_names,
-    reason = "'a is the conventional name for the single borrowed input's lifetime"
-)]
-#![expect(
-    clippy::as_conversions,
-    reason = "the operands are proven in range by the guard or type immediately above each cast, and try_from at these sites would add an unreachable error path"
-)]
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "pub(crate) states the intended visibility even where the module tree makes it redundant today"
-)]
-#![expect(
-    clippy::shadow_same,
-    reason = "rebinding a value to itself after a narrowing conversion"
-)]
-
 use core::iter;
 
 use alloc::{
@@ -144,26 +103,18 @@ fn one(expr: Expr, notes: Vec<Note>) -> Reading {
 // ---------------------------------------------------------------------------
 // Construction helpers: every value is built through core's constructors
 
-/// Single decimal digit as `u8`.
-///
-/// Callers reduce mod 10, or divide down to one digit, so the value is
-/// always < 10 and the narrowing cannot truncate.
-const fn digit(v: u32) -> u8 {
-    (v % 10) as u8
-}
-
 /// The expression for a date core built, or the impossible reading for
 /// one it refused (N14).
 fn checked(date: Result<Date, ValueError>) -> Expr {
     date.map_or(Expr::Impossible, Expr::Date)
 }
 
-/// A four-digit `Year` for `y`, or `None` outside the standard range.
-fn year_of(y: i32) -> Option<Year> {
-    if !(-9999..=9999).contains(&y) {
+/// A four-digit `Year` for `year`, or `None` outside the standard range.
+fn year_of(year: i64) -> Option<Year> {
+    if !(-9999..=9999).contains(&year) {
         return None;
     }
-    Year::from_value(i64::from(y)).ok()
+    Year::from_value(year).ok()
 }
 
 /// A `Year` for any value, in the one form core accepts for it: four
@@ -173,30 +124,27 @@ fn year_any(y: i64) -> Option<Year> {
 }
 
 /// A year-precision `Date`.
-fn date_y(y: i32) -> Option<Date> {
-    Date::new(year_of(y)?, None, None).ok()
+fn date_y(year: i64) -> Option<Date> {
+    Date::new(year_of(year)?, None, None).ok()
 }
 
-/// A date of `year` with month `m` and, when given, day `d`: no reading
+/// A date of `year` with `month` and, when given, `day`: no reading
 /// when a part has more than two digits, the impossible reading when the
 /// calendar has no such month or day (N14).
-fn dated(year: Year, m: u8, d: Option<u8>) -> Option<Expr> {
-    let month = DateField::from_value(m).ok()?;
-    let day = match d {
-        Some(d) => Some(DateField::from_value(d).ok()?),
-        None => None,
-    };
-    Some(checked(Date::new(year, Some(month), day)))
+fn dated(year: Year, month: u8, day: Option<u8>) -> Option<Expr> {
+    let month_field = DateField::from_value(month).ok()?;
+    let day_field = day.map(DateField::from_value).transpose().ok()?;
+    Some(checked(Date::new(year, Some(month_field), day_field)))
 }
 
 /// A month-precision date, or `None` if the year is out of range.
-fn date_ym(y: i32, m: u8) -> Option<Expr> {
-    dated(year_of(y)?, m, None)
+fn date_ym(year: i64, month: u8) -> Option<Expr> {
+    dated(year_of(year)?, month, None)
 }
 
 /// A day-precision date, or `None` if the year is out of range.
-fn date_ymd(y: i32, m: u8, d: u8) -> Option<Expr> {
-    dated(year_of(y)?, m, Some(d))
+fn date_ymd(year: i64, month: u8, day: u8) -> Option<Expr> {
+    dated(year_of(year)?, month, Some(day))
 }
 
 /// `XXXX` year for the missing-year forms (N9).
@@ -208,28 +156,28 @@ fn masked_year() -> Option<Year> {
     .ok()
 }
 
-/// `198X` from the three leading digits (198).
-fn decade_date(prefix3: u16) -> Expr {
+/// A year of the common era from its leading digits, the rest unspecified.
+fn masked_date(digits: [Option<u8>; 4]) -> Result<Date, ValueError> {
     let year = Year::new(YearKind::Standard {
         negative: false,
-        digits: [
-            Some(digit(u32::from(prefix3) / 100)),
-            Some(digit(u32::from(prefix3) / 10)),
-            Some(digit(u32::from(prefix3))),
-            None,
-        ],
-    });
-    year.map_or(Expr::Impossible, |y| checked(Date::new(y, None, None)))
+        digits,
+    })?;
+    Date::new(year, None, None)
+}
+
+/// `198X` from the two leading digits (19) and the tens digit (8).
+fn decade_date(hundreds: u8, tens: u8) -> Expr {
+    checked(masked_date([
+        Some(hundreds / 10),
+        Some(hundreds % 10),
+        Some(tens),
+        None,
+    ]))
 }
 
 /// `18XX` from the two leading digits. A BC century has no mask (D21).
-fn century_date(prefix2: u8) -> Option<Date> {
-    let year = Year::new(YearKind::Standard {
-        negative: false,
-        digits: [Some(prefix2 / 10), Some(prefix2 % 10), None, None],
-    })
-    .ok()?;
-    Date::new(year, None, None).ok()
+fn century_date(hundreds: u8) -> Option<Date> {
+    masked_date([Some(hundreds / 10), Some(hundreds % 10), None, None]).ok()
 }
 
 /// An interval expression between two dates, or the impossible reading
@@ -272,8 +220,11 @@ fn eq_dotless(token: &str, word: &str) -> bool {
 
 /// Look a token up in a word table, case-insensitively.
 fn table_u8(t: &str, table: &[(&str, u8)]) -> Option<u8> {
-    let t = strip_dot(t);
-    table.iter().find(|(n, _)| *n == t).map(|&(_, v)| v)
+    let word = strip_dot(t);
+    table
+        .iter()
+        .find(|&&(name, _)| name == word)
+        .map(|&(_, value)| value)
 }
 
 /// "19", "19th", "19-й", or "nineteenth" as a cardinal.
@@ -292,7 +243,7 @@ fn ordinal_num(t: &str, lang: &Lang) -> Option<u32> {
         .map(|&(_, v)| v)
 }
 
-/// Roman numeral 1–99 ("xix" → 19).
+/// Roman numeral ("xix" → 19).
 ///
 /// Latin letters are read in either case: preprocessing keeps an EDTF
 /// token as typed, and "XXXX" is one ("XXXX века" → `39XX`). The
@@ -301,9 +252,13 @@ fn ordinal_num(t: &str, lang: &Lang) -> Option<u32> {
 /// Every letter is lower-cased first, so a kept token in upper-case
 /// lookalikes ("ХХХХ века") reads as well.
 fn roman_num(t: &str, lang: &Lang) -> Option<u32> {
-    let mut vals = Vec::new();
-    for c in t.chars().flat_map(char::to_lowercase) {
-        vals.push(match c {
+    // Read from the right, a letter counts against the total where a larger
+    // one follows it. The total is signed: "xiiiiiiv" passes below zero on
+    // its way to 9.
+    let mut total: i64 = 0;
+    let mut largest: u32 = 0;
+    for letter in t.chars().flat_map(char::to_lowercase).rev() {
+        let value = match letter {
             'i' => 1,
             'v' => 5,
             'x' => 10,
@@ -311,42 +266,52 @@ fn roman_num(t: &str, lang: &Lang) -> Option<u32> {
             'c' => 100,
             'd' => 500,
             'm' => 1000,
-            c => lang
+            other => lang
                 .roman_letters
                 .iter()
-                .find(|&&(l, _)| l == c)
-                .map(|&(_, v)| v)?,
-        });
-    }
-    // Signed accumulation: numerals STARTING with a subtractive pair (IV,
-    // IX, XL, XC) go negative on the first symbol and recover on the next.
-    let mut total: i64 = 0;
-    for (i, &v) in vals.iter().enumerate() {
-        // mutants:equivalent replace + with *: `vals[i * 1..]` is `vals[i..]`, which adds only vals[i] itself to the look-ahead, and `n > v` is false for n == v.
-        if vals[i + 1..].iter().any(|&n| n > v) {
-            total -= i64::from(v);
+                .find(|&&(lookalike, _)| lookalike == other)
+                .map(|&(_, value)| value)?,
+        };
+        total = if value < largest {
+            total.checked_sub(i64::from(value))?
         } else {
-            total += i64::from(v);
-        }
+            largest = value;
+            total.checked_add(i64::from(value))?
+        };
     }
-    u32::try_from(total).ok().filter(|t| (1..=99).contains(t))
+    u32::try_from(total).ok()
 }
 
-/// Ordinal in century position: 1 to 99.
+/// The two leading digits of the `n`th century, 1 to 99: 18 for the 19th.
+///
+/// There is no century 0 ("0-1в"): the subtraction refuses it.
+fn hundreds_of(n: u32) -> Option<u8> {
+    u8::try_from(n.checked_sub(1)?).ok().filter(|&h| h < 99)
+}
+
+/// Ordinal in century position, as the century's two leading digits.
 ///
 /// Digits, suffixed digits, ordinal words, and Roman numerals where the
 /// language uses them. The bool records the Roman-numeral provenance
-/// (surfaced as `Note::RomanCentury`, N15). The range is held here, not by
-/// each caller, so a bare left endpoint ("0-1в") can never reach the
-/// century arithmetic as century 0.
-fn century_ordinal(t: &str, lang: &Lang) -> Option<(u32, bool)> {
+/// (surfaced as `Note::RomanCentury`, N15).
+fn century_ordinal(t: &str, lang: &Lang) -> Option<(u8, bool)> {
     if let Some(n) = ordinal_num(t, lang) {
-        return (1..=99).contains(&n).then_some((n, false));
+        return Some((hundreds_of(n)?, false));
     }
     if lang.roman_centuries {
-        return Some((roman_num(t, lang)?, true));
+        return Some((hundreds_of(roman_num(t, lang)?)?, true));
     }
     None
+}
+
+/// A number that can be a month: 1 to 12.
+fn month_of(n: u32) -> Option<u8> {
+    u8::try_from(n).ok().filter(|m| (1..=12).contains(m))
+}
+
+/// A number that can be a day of a month: 1 to 31.
+fn day_of(n: u32) -> Option<u8> {
+    u8::try_from(n).ok().filter(|d| (1..=31).contains(d))
 }
 
 /// Day-of-month token: 1–2 digits with optional ordinal suffix.
@@ -359,17 +324,15 @@ fn day_num(t: &str, lang: &Lang) -> Option<u8> {
     if digits.len() > 2 {
         return None;
     }
-    let v = num(digits)?;
-    u8::try_from(v).ok().filter(|d| (1..=31).contains(d))
+    day_of(num(digits)?)
 }
 
 /// Year token: 3–4 digits, nonzero.
-fn year_num(t: &str) -> Option<i32> {
+fn year_num(t: &str) -> Option<i64> {
     if t.len() < 3 || t.len() > 4 {
         return None;
     }
-    let v = num(t)?;
-    (v >= 1).then(|| i32::try_from(v).ok())?
+    num(t).filter(|&v| v >= 1).map(i64::from)
 }
 
 // ---------------------------------------------------------------------------
@@ -399,56 +362,41 @@ fn edtf_token(t: &str, lang: &Lang) -> Option<(Edtf, bool)> {
 
 /// Unify dashes and collapse whitespace; lower-case every prose token.
 ///
-/// Per whitespace-separated token: an EDTF token is kept as typed (its letters and commas are notation, N18); any other is
-/// lower-cased, its apostrophes unified and its commas dropped. A token
-/// the range splitter cuts (`range_hyphens`) is taken piece by piece, so
-/// an EDTF piece keeps its case as a whole EDTF token does (N4).
+/// Per whitespace-separated token: an EDTF token is kept as typed (its
+/// letters and commas are notation, N18); any other is lower-cased, its
+/// apostrophes unified and its commas dropped. A token the range splitter
+/// cuts (`range_pieces`) is taken piece by piece, so an EDTF piece keeps
+/// its case as a whole EDTF token does (N4).
 fn preprocess(input: &str, opts: Options, lang: &Lang) -> String {
-    let dashed: String = input
-        .chars()
-        .map(|c| match c {
-            '\u{2013}' | '\u{2014}' => '-',
-            c => c,
+    let kept_or_folded = |text: &str| {
+        if edtf_token(text, lang).is_some() {
+            String::from(text)
+        } else {
+            text.to_lowercase()
+                .replace('\u{2019}', "'")
+                .replace(',', " ")
+        }
+    };
+    let words: Vec<String> = input
+        .replace(['\u{2013}', '\u{2014}'], "-")
+        .split_whitespace()
+        .map(|tok| {
+            if edtf_token(tok, lang).is_some() {
+                return String::from(tok);
+            }
+            // A token the range splitter cuts is read piece by piece, so an
+            // EDTF piece ("XXXX-01" in "XXXX-01-1985") is kept as typed too.
+            let pieces: Vec<String> = range_pieces(tok, opts, lang)
+                .into_iter()
+                .map(kept_or_folded)
+                .collect();
+            pieces.join("-")
         })
         .collect();
-    let mut s = String::with_capacity(dashed.len());
-    for tok in dashed.split_whitespace() {
-        s.push(' ');
-        if edtf_token(tok, lang).is_some() {
-            s.push_str(tok);
-            continue;
-        }
-        // A token the range splitter cuts is read piece by piece, so an
-        // EDTF piece ("XXXX-01" in "XXXX-01-1985") is kept as typed too.
-        let mut start = 0;
-        for end in range_hyphens(tok, opts, lang)
-            .into_iter()
-            .chain(iter::once(tok.len()))
-        {
-            let piece = &tok[start..end];
-            if edtf_token(piece, lang).is_some() {
-                s.push_str(piece);
-            } else {
-                for ch in piece.chars() {
-                    match ch {
-                        '\u{2019}' => s.push('\''),
-                        ',' => s.push(' '),
-                        c => s.extend(c.to_lowercase()),
-                    }
-                }
-            }
-            s.push_str(tok.get(end..=end).unwrap_or_default());
-            start = end + 1;
-        }
-    }
-    let mut out = String::with_capacity(s.len());
-    for tok in s.split_whitespace() {
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        out.push_str(tok);
-    }
-    out
+    // A comma folds to a space, so the text is cut into words again.
+    let text = words.join(" ");
+    let toks: Vec<&str> = text.split_whitespace().collect();
+    toks.join(" ")
 }
 
 /// Strip noise and qualifier words from around an expression.
@@ -467,10 +415,9 @@ fn strip_qualifiers(s: &str, lang: &Lang) -> (String, Qualifier) {
             return (String::from(*t), q);
         }
     }
-    'outer: loop {
-        // mutants:equivalent replace > with >=: dropping a lone qualifier or noise word leaves an empty remainder, and neither "" nor any such word parses in any caller (none is a number, ordinal, Roman numeral or no-date word).
-        if toks.len() > 1 {
-            let head = strip_dot(toks[0].trim_end_matches(':'));
+    loop {
+        if let [first, _, ..] = toks.as_slice() {
+            let head = strip_dot(first.trim_end_matches(':'));
             if lang.noise_leading.contains(&head) {
                 toks.remove(0);
                 continue;
@@ -486,20 +433,20 @@ fn strip_qualifiers(s: &str, lang: &Lang) -> (String, Qualifier) {
                 continue;
             }
         }
-        if let Some(&t0) = toks.first() {
-            for p in lang.approx_attached {
-                if let Some(rest) = t0.strip_prefix(p) {
-                    if rest.starts_with(|c: char| c.is_ascii_digit()) {
-                        q.approximate = true;
-                        toks[0] = rest;
-                        continue 'outer;
-                    }
-                }
+        if let Some(first) = toks.first_mut() {
+            let attached = lang.approx_attached.iter().find_map(|prefix| {
+                first
+                    .strip_prefix(prefix)
+                    .filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+            });
+            if let Some(rest) = attached {
+                q.approximate = true;
+                *first = rest;
+                continue;
             }
         }
-        // mutants:equivalent replace > with >=: dropping a lone trailing qualifier or noise word leaves an empty remainder, and neither "" nor any such word parses in any caller.
-        if toks.len() > 1 {
-            let tail = strip_dot(toks[toks.len() - 1]);
+        if let [_, .., last] = toks.as_slice() {
+            let tail = strip_dot(last);
             if lang.noise_trailing.contains(&tail) {
                 toks.pop();
                 continue;
@@ -516,13 +463,12 @@ fn strip_qualifiers(s: &str, lang: &Lang) -> (String, Qualifier) {
             }
         }
         if let Some(last) = toks.last_mut() {
-            if let Some(rest) = last.strip_suffix(['?', '~', '%']) {
-                // The symbol is the one ASCII byte just stripped.
-                let symbol = last.as_bytes()[rest.len()];
-                q.uncertain |= symbol != b'~';
-                q.approximate |= symbol != b'?';
-                *last = rest;
-                if rest.is_empty() {
+            let mut chars = last.chars();
+            if let Some(symbol @ ('?' | '~' | '%')) = chars.next_back() {
+                q.uncertain |= symbol != '~';
+                q.approximate |= symbol != '?';
+                *last = chars.as_str();
+                if last.is_empty() {
                     toks.pop();
                 }
                 continue;
@@ -533,205 +479,225 @@ fn strip_qualifiers(s: &str, lang: &Lang) -> (String, Qualifier) {
     (toks.join(" "), q)
 }
 
+/// `toks` without the leading tokens that `words` holds.
+fn trim_leading<'toks, 'text>(toks: &'toks [&'text str], words: &[&str]) -> &'toks [&'text str] {
+    match toks {
+        [first, rest @ ..] if words.contains(&strip_dot(first)) => trim_leading(rest, words),
+        _ => toks,
+    }
+}
+
+/// `toks` without the trailing tokens that `words` holds.
+fn trim_trailing<'toks, 'text>(toks: &'toks [&'text str], words: &[&str]) -> &'toks [&'text str] {
+    match toks {
+        [rest @ .., last] if words.contains(&strip_dot(last)) => trim_trailing(rest, words),
+        _ => toks,
+    }
+}
+
+/// The tokens after a leading `phrase`, if `toks` starts with it.
+fn after_phrase<'toks, 'text>(
+    toks: &'toks [&'text str],
+    phrase: &[&str],
+) -> Option<&'toks [&'text str]> {
+    let (head, rest) = toks.split_at_checked(phrase.len())?;
+    head.iter()
+        .zip(phrase)
+        .all(|(t, w)| strip_dot(t) == *w)
+        .then_some(rest)
+}
+
 // ---------------------------------------------------------------------------
 // Eras
 
 /// Split a trailing era phrase ("bc", "до н. э.") off the token list.
-/// `Some(true)` = BC. Table order is longest-first, so "до н э" wins
-/// over "н э".
-fn split_era<'a>(toks: &[&'a str], lang: &Lang) -> Option<(bool, Vec<&'a str>)> {
-    for (phrase, bc) in lang.eras {
-        // mutants:equivalent replace > with >=: a token list that IS an era phrase leaves an empty core, which parses to None; no era phrase parses on its own either.
-        if toks.len() > phrase.len() {
-            let tail = &toks[toks.len() - phrase.len()..];
-            if tail.iter().zip(*phrase).all(|(t, w)| eq_dotless(t, w)) {
-                return Some((*bc, toks[..toks.len() - phrase.len()].to_vec()));
-            }
-        }
-    }
-    None
+/// `true` = BC. Table order is longest-first, so "до н э" wins over "н э".
+fn split_era<'toks, 'text>(
+    toks: &'toks [&'text str],
+    lang: &Lang,
+) -> Option<(bool, &'toks [&'text str])> {
+    lang.eras.iter().find_map(|&(phrase, bc)| {
+        let (core, tail) = toks.split_at_checked(toks.len().checked_sub(phrase.len())?)?;
+        tail.iter()
+            .zip(phrase)
+            .all(|(t, w)| eq_dotless(t, w))
+            .then_some((bc, core))
+    })
 }
 
 // ---------------------------------------------------------------------------
 // Decades
 
-#[derive(Clone, Copy)]
 /// What a decade token denotes, before a century is chosen.
+#[derive(Clone, Copy)]
 enum DecadeParse {
-    /// "1860s", "1980-е" — three leading digits fixed.
-    Exact(u16),
-    /// "1900s" — decade `190X` or century `19XX` (N6).
-    CenturyAmbig(u16, u8),
+    /// "1860s", "1980-е": the century's two digits and the tens digit.
+    Exact {
+        /// The two leading digits (18).
+        hundreds: u8,
+        /// The tens digit (6), never 0.
+        tens: u8,
+    },
+    /// "1900s": decade `190X` or century `19XX`, by the two leading digits
+    /// (N6).
+    CenturyAmbig(u8),
     /// "80s", "80-е" — tens digit only; century unknown (N6).
     Bare(u8),
 }
 
 /// Read a decade token ("60s", "1960s", "60-е"), if it is one.
 fn decade_tok(t: &str, lang: &Lang) -> Option<DecadeParse> {
-    let t = t.strip_prefix('\'').unwrap_or(t);
+    let unquoted = t.strip_prefix('\'').unwrap_or(t);
     let digits = lang
         .decade_suffixes
         .iter()
-        .find_map(|s| t.strip_suffix(s))?;
+        .find_map(|s| unquoted.strip_suffix(s))?;
     let v = num(digits)?;
     if v % 10 != 0 {
         return None;
     }
+    let tens = u8::try_from(v / 10 % 10).ok()?;
     match digits.len() {
         4 => {
-            let prefix3 = u16::try_from(v / 10).ok()?;
-            if v % 100 == 0 {
-                Some(DecadeParse::CenturyAmbig(
-                    prefix3,
-                    u8::try_from(v / 100).ok()?,
-                ))
+            let hundreds = u8::try_from(v / 100).ok()?;
+            Some(if tens == 0 {
+                DecadeParse::CenturyAmbig(hundreds)
             } else {
-                Some(DecadeParse::Exact(prefix3))
-            }
+                DecadeParse::Exact { hundreds, tens }
+            })
         }
-        2 => Some(DecadeParse::Bare(u8::try_from(v / 10).ok()?)),
+        2 => Some(DecadeParse::Bare(tens)),
         _ => None,
     }
 }
 
-/// Whether `year` is a century's first year in `0..=9900`, the domain of
-/// [`crate::Century`] (N6).
-pub(crate) const fn is_century_first_year(year: u16) -> bool {
-    year <= 9900 && year % 100 == 0
-}
-
 /// Turn a decade reading into a candidate set, honouring the options.
-fn decade_single(parse: DecadeParse, opts: Options) -> Reading {
-    match parse {
-        DecadeParse::Exact(p3) => one(decade_date(p3), Vec::new()),
-        DecadeParse::CenturyAmbig(p3, p2) => vec![
-            Candidate {
-                expr: decade_date(p3),
-                reading: format!("decade ({p3}X)"),
-                notes: vec![Note::DecadeAmbiguity],
-            },
-            Candidate {
-                expr: century_date(p2).map_or(Expr::Impossible, Expr::Date),
-                reading: format!("century ({p2}XX)"),
-                notes: vec![Note::DecadeAmbiguity],
-            },
-        ],
-        DecadeParse::Bare(tens) => opts.default_century.map_or_else(
-            || {
-                let mk = |p3: u16| Candidate {
-                    expr: decade_date(p3),
-                    reading: format!("the {p3}0s"),
-                    notes: vec![Note::DecadeAmbiguity],
-                };
-                vec![mk(180 + u16::from(tens)), mk(190 + u16::from(tens))]
-            },
-            |century| {
-                let p3 = century.first_year() / 10 + u16::from(tens);
-                one(decade_date(p3), vec![Note::DefaultCenturyApplied])
-            },
-        ),
-    }
+fn decade_single(parse: DecadeParse, opts: Options) -> Option<Reading> {
+    let ambiguous = |expr: Expr, reading: String| Candidate {
+        expr,
+        reading,
+        notes: vec![Note::DecadeAmbiguity],
+    };
+    Some(match parse {
+        DecadeParse::Exact { hundreds, tens } => one(decade_date(hundreds, tens), Vec::new()),
+        DecadeParse::CenturyAmbig(hundreds) => {
+            let decade = u16::from(hundreds).checked_mul(10)?;
+            vec![
+                ambiguous(decade_date(hundreds, 0), format!("decade ({decade}X)")),
+                ambiguous(
+                    Expr::Date(century_date(hundreds)?),
+                    format!("century ({hundreds}XX)"),
+                ),
+            ]
+        }
+        DecadeParse::Bare(tens) => match opts.default_century {
+            None => [18, 19]
+                .map(|hundreds| {
+                    ambiguous(
+                        decade_date(hundreds, tens),
+                        format!("the {hundreds}{tens}0s"),
+                    )
+                })
+                .into(),
+            Some(century) => {
+                let hundreds = u8::try_from(century.first_year() / 100).ok()?;
+                one(
+                    decade_date(hundreds, tens),
+                    vec![Note::DefaultCenturyApplied],
+                )
+            }
+        },
+    })
 }
 
 // ---------------------------------------------------------------------------
 // Centuries
 
 /// "19th century", "19c", "XIX век", bare "xix" (Roman-numeral languages
-/// only) → century number, plus the Roman-numeral provenance flag (N15).
-/// Era is split off by the caller.
-fn century_toks(toks: &[&str], lang: &Lang) -> Option<(u32, bool)> {
-    let word = |t: &str| lang.century_words.contains(&strip_dot(t));
-    // Attached single-letter century word: "19c", "19в".
-    let attached = |t: &str| -> Option<(u32, bool)> {
-        let t = strip_dot(t);
-        let d = lang
-            .century_words
-            .iter()
-            .filter(|w| w.chars().count() == 1)
-            .find_map(|w| t.strip_suffix(w))?;
-        century_ordinal(d, lang)
-    };
-    let (n, roman) = match toks {
-        [t] => attached(t).or_else(|| {
+/// only) → the century's two leading digits (`century_ordinal`), plus the
+/// Roman-numeral provenance flag (N15). Era is split off by the caller.
+fn century_toks(toks: &[&str], lang: &Lang) -> Option<(u8, bool)> {
+    match toks {
+        [t] => {
+            // Attached single-letter century word: "19c", "19в".
+            let bare = strip_dot(t);
+            let attached = lang
+                .century_words
+                .iter()
+                .filter(|w| w.chars().count() == 1)
+                .find_map(|w| bare.strip_suffix(w))
+                .and_then(|ordinal| century_ordinal(ordinal, lang));
             // A bare Roman numeral reads as a century where the language
             // writes centuries that way ("XIX—XX вв." endpoints) — but a
             // lone letter with no century word is too weak a signal.
-            (lang.roman_centuries && t.chars().count() >= 2)
-                .then(|| roman_num(t, lang).map(|n| (n, true)))
-                .flatten()
-        })?,
-        [o, w] if word(w) => century_ordinal(o, lang)?,
-        _ => return None,
-    };
-    Some((n, roman))
+            attached.or_else(|| {
+                if !lang.roman_centuries || t.chars().count() < 2 {
+                    return None;
+                }
+                Some((hundreds_of(roman_num(t, lang)?)?, true))
+            })
+        }
+        [ordinal, word] if lang.century_words.contains(&strip_dot(word)) => {
+            century_ordinal(ordinal, lang)
+        }
+        _ => None,
+    }
 }
 
-/// Astronomical year span of century `n`: 19th CE = 1800..=1899 (ISO
-/// 8601-1 3.1.2.23: a century begins with a year divisible by 100),
-/// 2nd BC = -0199..=-0100, 1st BC = -0099..=0000 (year 0 exists; N2/N3).
-#[expect(
-    clippy::cast_possible_wrap,
-    reason = "n <= 99 (century_ordinal range filter); i32::try_from is not usable in const fn"
-)]
-const fn century_span(n: u32, bc: bool) -> (i32, i32) {
-    let n = n as i32;
-    if bc {
-        (-(100 * n - 1), -(100 * (n - 1)))
+/// The year `offset` years after a century's first.
+///
+/// The 19th century CE is 1800 to 1899 (ISO 8601-1 3.1.2.23: a century
+/// begins with a year divisible by 100), the 2nd BC is -0199 to -0100 and
+/// the 1st BC is -0099 to 0000 (year 0 exists; N2/N3).
+fn century_year(hundreds: u8, bc: bool, offset: i64) -> Option<Date> {
+    let first = if bc {
+        i64::from(hundreds).checked_mul(-100)?.checked_sub(99)?
     } else {
-        (100 * (n - 1), 100 * (n - 1) + 99)
-    }
+        i64::from(hundreds).checked_mul(100)?
+    };
+    date_y(first.checked_add(offset)?)
 }
 
 /// Whole century as an expression: the digit mask where there is one.
-fn century_expr(n: u32, bc: bool) -> Option<(Expr, Vec<Note>)> {
-    if bc {
-        // edtf-core rejects unspecified digits in negative years (D21), and
-        // the 1st century BC would need year -0000 anyway — a BC century is
-        // a one-of range of its years, and the CenturyMask note would be a
-        // lie for it (N2).
-        let notes = vec![Note::AstronomicalYear, Note::BcCentury];
-        let (s, e) = century_span(n, true);
-        return Some((
-            Expr::Part {
-                lo: date_y(s)?,
-                hi: date_y(e)?,
-                mask: None,
-            },
-            notes,
-        ));
+fn century_expr(hundreds: u8, bc: bool) -> Option<(Expr, Vec<Note>)> {
+    if !bc {
+        return Some((Expr::Date(century_date(hundreds)?), vec![Note::CenturyMask]));
     }
-    let prefix2 = u8::try_from(n - 1).ok()?;
-    Some((Expr::Date(century_date(prefix2)?), vec![Note::CenturyMask]))
+    // edtf-core rejects unspecified digits in negative years (D21), and
+    // the 1st century BC would need year -0000 anyway — a BC century is
+    // a one-of range of its years, and the CenturyMask note would be a
+    // lie for it (N2).
+    Some((
+        Expr::Part {
+            lo: century_year(hundreds, true, 0)?,
+            hi: century_year(hundreds, true, 99)?,
+            mask: None,
+        },
+        vec![Note::AstronomicalYear, Note::BcCentury],
+    ))
 }
 
 /// Early/mid/late/half of a century as a decade-rounded one-of range (N1).
-#[expect(
-    clippy::many_single_char_names,
-    reason = "s/e/a/b are interval-endpoint arithmetic; longer names obscure the span algebra"
-)]
-fn century_part_expr(span: Span, n: u32, bc: bool) -> Option<(Expr, Vec<Note>)> {
-    let (s, e) = century_span(n, bc);
-    let (a, b) = match span {
-        Span::Early => (s, s + 29),
-        Span::Mid => (s + 30, s + 69),
-        Span::Late => (s + 70, e),
-        Span::FirstHalf => (s, s + 49),
-        Span::SecondHalf => (s + 50, e),
+fn century_part_expr(span: Span, hundreds: u8, bc: bool) -> Option<(Expr, Vec<Note>)> {
+    let (first, last) = match span {
+        Span::Early => (0, 29),
+        Span::Mid => (30, 69),
+        Span::Late => (70, 99),
+        Span::FirstHalf => (0, 49),
+        Span::SecondHalf => (50, 99),
     };
     let mut notes = vec![Note::CenturyPart];
-    if bc {
-        notes.push(Note::AstronomicalYear);
-    }
     // A BC century has no mask (D21), so a qualified BC part is refused.
     let mask = if bc {
+        notes.push(Note::AstronomicalYear);
         None
     } else {
-        Some(century_date(u8::try_from(n - 1).ok()?)?)
+        Some(century_date(hundreds)?)
     };
     Some((
         Expr::Part {
-            lo: date_y(a)?,
-            hi: date_y(b)?,
+            lo: century_year(hundreds, bc, first)?,
+            hi: century_year(hundreds, bc, last)?,
             mask,
         },
         notes,
@@ -756,18 +722,10 @@ fn numeric_sep(t: &str) -> Option<char> {
 }
 
 /// A day-month-year triple as an expression, if the parts are a real date.
-fn dmy(d: u32, m: u32, y: i32) -> Option<Expr> {
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
-        return None;
-    }
-    let (m, d) = (u8::try_from(m).ok()?, u8::try_from(d).ok()?);
-    date_ymd(y, m, d)
+fn dmy(day: u32, month: u32, year: i64) -> Option<Expr> {
+    date_ymd(year, month_of(month)?, day_of(day)?)
 }
 
-#[expect(
-    clippy::many_single_char_names,
-    reason = "y/m/d/a/b are date-field names; the arms ARE the grammar"
-)]
 /// Read an all-numeric date token, reporting every ordering it admits.
 fn numeric_token(t: &str, opts: Options, lang: &Lang) -> Option<Reading> {
     let sep = numeric_sep(t)?;
@@ -775,15 +733,16 @@ fn numeric_token(t: &str, opts: Options, lang: &Lang) -> Option<Reading> {
     let vals: Vec<u32> = parts.iter().map(|p| num(p)).collect::<Option<_>>()?;
     match (parts.as_slice(), vals.as_slice()) {
         // Year first is order-unambiguous: 1985/04/12.
-        ([py, _, _], &[y, m, d]) if py.len() == 4 => Some(one(
-            dmy(d, m, i32::try_from(y).ok()?)?,
+        ([first, _, _], &[year, month, day]) if first.len() == 4 => Some(one(
+            dmy(day, month, i64::from(year))?,
             vec![Note::NumericUnambiguous],
         )),
         // Two small fields then a 4-digit year: the DMY/MDY minefield (N5).
-        ([pa, pb, py], &[a, b, y]) if py.len() == 4 && pa.len() <= 2 && pb.len() <= 2 => {
-            let y = i32::try_from(y).ok()?;
-            let day_first = dmy(a, b, y);
-            let month_first = dmy(b, a, y);
+        ([first, second, last], &[a, b, year])
+            if last.len() == 4 && first.len() <= 2 && second.len() <= 2 =>
+        {
+            let day_first = dmy(a, b, i64::from(year));
+            let month_first = dmy(b, a, i64::from(year));
             match (a > 12, b > 12) {
                 (true, false) => Some(one(day_first?, vec![Note::NumericUnambiguous])),
                 (false, true) => Some(one(month_first?, vec![Note::NumericUnambiguous])),
@@ -821,16 +780,12 @@ fn numeric_token(t: &str, opts: Options, lang: &Lang) -> Option<Reading> {
                 }
             }
         }
-        // Month and year: 7/2008, 04.1985.
-        ([pa, py], &[m, y]) if pa.len() <= 2 && py.len() == 4 && (1..=12).contains(&m) => {
-            let (y, m) = (i32::try_from(y).ok()?, u8::try_from(m).ok()?);
-            Some(one(date_ym(y, m)?, Vec::new()))
-        }
-        // Year then small field: 1985/4, 1985-4 (a full "1985-04" is an EDTF
-        // token, read before the prose arms).
-        ([py, pb], &[y, m]) if py.len() == 4 && pb.len() <= 2 && (1..=12).contains(&m) => {
-            let (y, m) = (i32::try_from(y).ok()?, u8::try_from(m).ok()?);
-            Some(one(date_ym(y, m)?, Vec::new()))
+        // Month and year, either way round: 7/2008, 04.1985, 1985/4, 1985-4
+        // (a full "1985-04" is an EDTF token, read before the prose arms).
+        ([short, full], &[month, year]) | ([full, short], &[year, month])
+            if short.len() <= 2 && full.len() == 4 =>
+        {
+            Some(one(date_ym(i64::from(year), month_of(month)?)?, Vec::new()))
         }
         _ => None,
     }
@@ -838,24 +793,22 @@ fn numeric_token(t: &str, opts: Options, lang: &Lang) -> Option<Reading> {
 
 /// Whether a sub-year-code token is also an elided range ("1914-21").
 ///
-/// Such a token is not an atom: the range grammar reads it, giving both readings where a span
-/// may stand and refusing it as a range endpoint, which cannot hold a span
-/// (N13).
+/// Such a token is not an atom: the range grammar reads it, giving both
+/// readings where a span may stand and refusing it as a range endpoint,
+/// which cannot hold a span (N13).
 fn sub_year_collides(t: &str, opts: Options, lang: &Lang) -> bool {
-    is_sub_year_token(t) && endpoint_pair(&t[..4], &t[5..], opts, lang).is_some()
+    sub_year_token(t).is_some_and(|(year, code)| endpoint_pair(year, code, opts, lang).is_some())
 }
 
-/// `NNNN-NN` with NN a sub-year code 21–41: four digits, a hyphen, two
-/// digits (N13).
-fn is_sub_year_token(t: &str) -> bool {
-    let b = t.as_bytes();
-    b.len() == 7
-        && b[4] == b'-'
-        && b[..4].iter().all(u8::is_ascii_digit)
-        && b[5..].iter().all(u8::is_ascii_digit)
-        && t[5..]
-            .parse::<u8>()
-            .is_ok_and(|code| (21..=41).contains(&code))
+/// The two sides of `NNNN-NN` with NN a sub-year code 21–41: four digits, a
+/// hyphen, two digits (N13).
+fn sub_year_token(t: &str) -> Option<(&str, &str)> {
+    let (year, code) = t.split_once('-')?;
+    (year.len() == 4
+        && num(year).is_some()
+        && code.len() == 2
+        && num(code).is_some_and(|c| (21..=41).contains(&c)))
+    .then_some((year, code))
 }
 
 // ---------------------------------------------------------------------------
@@ -891,41 +844,32 @@ fn parse_single(s: &str, opts: Options, lang: &Lang, in_range: bool) -> Option<R
         }
     }
 
-    // Trailing era phrase, if any ("500 bc", "xix век до н. э.").
-    let (era, mut core_toks) = match split_era(&toks, lang) {
-        Some((bc, rest)) => (Some(bc), rest),
-        None => (None, toks.clone()),
-    };
-    // A year marker may sit BEFORE the era phrase ("44 г. до н. э.") — strip
-    // trailing noise again now that the era is off (N3 scope).
-    // mutants:equivalent replace > with >=: popping a lone trailing noise word ("года") leaves an empty core; neither the word nor an empty core parses.
-    while core_toks.len() > 1
-        && lang
-            .noise_trailing
-            .contains(&strip_dot(core_toks[core_toks.len() - 1]))
-    {
-        core_toks.pop();
-    }
+    // Trailing era phrase, if any ("500 bc", "xix век до н. э."). A year
+    // marker may sit BEFORE it ("44 г. до н. э."), so trailing noise is
+    // stripped again now that the era is off (N3 scope).
+    let (era, before_era) =
+        split_era(&toks, lang).map_or((None, toks.as_slice()), |(bc, rest)| (Some(bc), rest));
+    let core_toks = trim_trailing(before_era, lang.noise_trailing);
     let bc = era == Some(true);
 
     // Part-of-century / decade modifier, spaced or attached ("mid-1930s").
-    if let Some((span, rest)) = split_modifier(&core_toks, lang) {
+    if let Some((span, rest)) = split_modifier(core_toks, lang) {
         if era.is_none() {
             if let [t] = rest.as_slice() {
                 if let Some(d) = decade_tok(t, lang) {
                     // Sub-decade parts would be false precision: the modifier
                     // is dropped and recorded (N1).
-                    return Some(with_note(decade_single(d, opts), Note::ModifierDropped));
+                    return Some(with_note(decade_single(d, opts)?, Note::ModifierDropped));
                 }
             }
         }
-        if let Some((n, roman)) = century_toks(&rest, lang) {
+        if let Some((hundreds, roman)) = century_toks(&rest, lang) {
             let (expr, mut notes) = if in_range {
-                let (e, mut ns) = century_expr(n, bc)?;
+                let (e, mut ns) = century_expr(hundreds, bc)?;
                 ns.push(Note::ModifierDropped);
                 (e, ns)
             } else {
-                century_part_expr(span, n, bc)?
+                century_part_expr(span, hundreds, bc)?
             };
             if roman {
                 notes.push(Note::RomanCentury);
@@ -935,57 +879,51 @@ fn parse_single(s: &str, opts: Options, lang: &Lang, in_range: bool) -> Option<R
         return None;
     }
 
-    if let Some((n, roman)) = century_toks(&core_toks, lang) {
-        let (expr, mut notes) = century_expr(n, bc)?;
+    if let Some((hundreds, roman)) = century_toks(core_toks, lang) {
+        let (expr, mut notes) = century_expr(hundreds, bc)?;
         if roman {
             notes.push(Note::RomanCentury);
         }
         return Some(one(expr, notes));
     }
 
+    // Era-qualified plain year: "500 bc" → -0499, "79 ce" → 0079 (N3).
+    if era.is_some() {
+        let [t] = core_toks else { return None };
+        let v = num(t).map(i64::from).filter(|&v| v >= 1)?;
+        if t.len() > if bc { 5 } else { 4 } {
+            return None;
+        }
+        let (year, notes) = if bc {
+            (1_i64.checked_sub(v)?, vec![Note::AstronomicalYear])
+        } else {
+            (v, Vec::new())
+        };
+        return Some(one(Expr::Date(date_y(year)?), notes));
+    }
+
     // Decade of an explicit century: "60-е годы XIX века" → 186X (N6).
-    if era.is_none() && core_toks.len() >= 2 {
-        if let Some(DecadeParse::Bare(tens)) = decade_tok(core_toks[0], lang) {
-            let mut rest = core_toks[1..].to_vec();
-            // mutants:equivalent replace > with >=: stripping a lone noise word after a decade leaves no century tokens; no noise word reads as a century either.
-            while rest.len() > 1 && lang.noise_trailing.contains(&strip_dot(rest[0])) {
-                rest.remove(0);
-            }
-            if let Some((n, roman)) = century_toks(&rest, lang) {
-                let prefix3 = (u16::try_from(n).ok()? - 1) * 10 + u16::from(tens);
+    if let [decade, rest @ ..] = core_toks {
+        if let Some(DecadeParse::Bare(tens)) = decade_tok(decade, lang) {
+            if let Some((hundreds, roman)) =
+                century_toks(trim_leading(rest, lang.noise_trailing), lang)
+            {
                 let mut notes = vec![Note::DecadeOfCentury];
                 if roman {
                     notes.push(Note::RomanCentury);
                 }
-                return Some(one(decade_date(prefix3), notes));
+                return Some(one(decade_date(hundreds, tens), notes));
             }
         }
     }
 
-    // Era-qualified plain year: "500 bc" → -0499, "79 ce" → 0079 (N3).
-    if let Some(bc) = era {
-        if let [t] = core_toks.as_slice() {
-            let v = num(t)?;
-            if v >= 1 && t.len() <= if bc { 5 } else { 4 } {
-                let y = i32::try_from(if bc { 1 - i64::from(v) } else { i64::from(v) }).ok()?;
-                let notes = if bc {
-                    vec![Note::AstronomicalYear]
-                } else {
-                    Vec::new()
-                };
-                return Some(one(Expr::Date(date_y(y)?), notes));
-            }
-        }
-        return None;
-    }
-
-    match core_toks.as_slice() {
+    match core_toks {
         [t] => {
             if let Some(y) = year_num(t) {
                 return Some(one(Expr::Date(date_y(y)?), Vec::new()));
             }
             if let Some(d) = decade_tok(t, lang) {
-                return Some(decade_single(d, opts));
+                return decade_single(d, opts);
             }
             if let Some(m) = table_u8(t, lang.months) {
                 // "January" → XXXX-01 (N9).
@@ -1037,33 +975,28 @@ fn parse_single(s: &str, opts: Options, lang: &Lang, in_range: bool) -> Option<R
 
 /// Split a leading part-of-century modifier phrase off the token list, then
 /// drop any noise between it and the rest ("first half OF THE 19th century").
-fn split_modifier<'a>(toks: &[&'a str], lang: &Lang) -> Option<(Span, Vec<&'a str>)> {
-    let matched = lang.modifiers.iter().find_map(|(phrase, span)| {
-        // mutants:equivalent replace > with >=: a bare modifier phrase gives an empty remainder (None); unmatched, the phrase alone also parses to None.
-        (toks.len() > phrase.len() && toks.iter().zip(*phrase).all(|(t, w)| strip_dot(t) == *w))
-            .then(|| (*span, toks[phrase.len()..].to_vec()))
-    });
-    let (span, mut rest) = matched.or_else(|| {
+fn split_modifier<'text>(toks: &[&'text str], lang: &Lang) -> Option<(Span, Vec<&'text str>)> {
+    let worded = lang
+        .modifiers
+        .iter()
+        .find_map(|&(phrase, span)| Some((span, after_phrase(toks, phrase)?.to_vec())));
+    let (span, rest) = worded.or_else(|| {
         // Attached single-word modifier: "mid-1930s", "late-19th".
-        let (head, tail_toks) = toks.split_first()?;
+        let (head, others) = toks.split_first()?;
         let (word, tail) = head.split_once('-')?;
-        let span = lang
-            .modifiers
-            .iter()
-            .find(|(p, _)| p.len() == 1 && p[0] == word)
-            .map(|&(_, s)| s)?;
         if tail.is_empty() {
             return None;
         }
-        let mut out = vec![tail];
-        out.extend_from_slice(tail_toks);
-        Some((span, out))
+        let &(_, span) = lang
+            .modifiers
+            .iter()
+            .find(|&&(phrase, _)| phrase == [word])?;
+        Some((
+            span,
+            iter::once(tail).chain(others.iter().copied()).collect(),
+        ))
     })?;
-    // mutants:equivalent replace > with >=: stripping a lone noise word after the modifier leaves nothing; the noise word is no decade or century either.
-    while rest.len() > 1 && lang.noise_leading.contains(&strip_dot(rest[0])) {
-        rest.remove(0);
-    }
-    Some((span, rest))
+    Some((span, trim_leading(&rest, lang.noise_leading).to_vec()))
 }
 
 /// The reading with one more note on every candidate.
@@ -1079,14 +1012,13 @@ fn with_note(mut reading: Reading, note: Note) -> Reading {
 
 /// Match a leading before/after phrase from a longest-first table, with
 /// the meaning its row carries.
-fn match_head<'a>(toks: &[&'a str], phrases: &[(&[&str], Open)]) -> Option<(Open, Vec<&'a str>)> {
-    for (phrase, open) in phrases {
-        // mutants:equivalent replace > with >=: a bare open-range phrase gives an empty remainder, which parses to None, as does the unmatched phrase alone.
-        if toks.len() > phrase.len() && toks.iter().zip(*phrase).all(|(t, w)| strip_dot(t) == *w) {
-            return Some((*open, toks[phrase.len()..].to_vec()));
-        }
-    }
-    None
+fn match_head<'toks, 'text>(
+    toks: &'toks [&'text str],
+    phrases: &[(&[&str], Open)],
+) -> Option<(Open, &'toks [&'text str])> {
+    phrases
+        .iter()
+        .find_map(|&(phrase, open)| Some((open, after_phrase(toks, phrase)?)))
 }
 
 /// Everything a whole input, or one "or" alternative, can be (N4, N8, N14).
@@ -1114,13 +1046,13 @@ fn combine(
 ) -> Option<Reading> {
     let mut combos: Vec<Vec<Candidate>> = vec![Vec::new()];
     for part in parts {
-        let mut next = Vec::with_capacity(combos.len() * part.len());
+        let mut next = Vec::new();
         for prefix in &combos {
             for c in part {
-                let mut c = c.clone();
-                c.notes.retain(|n| *n != Note::AlreadyValidEdtf);
+                let mut member = c.clone();
+                member.notes.retain(|n| *n != Note::AlreadyValidEdtf);
                 let mut combo = prefix.clone();
-                combo.push(c);
+                combo.push(member);
                 next.push(combo);
             }
         }
@@ -1208,30 +1140,32 @@ fn open_expr(open: Open, operand: &Expr, q: Qualifier) -> Option<Expr> {
         );
         (!year_less).then_some(d)
     };
-    let element = match open {
-        Open::Before => SetElement::OnOrBefore(step(&known(start)?, false, q)?),
-        Open::OnOrBefore => SetElement::OnOrBefore(unit(&known(end)?, true, q)?),
-        Open::After => SetElement::OnOrAfter(step(&known(end)?, true, q)?),
-        Open::OnOrAfter => SetElement::OnOrAfter(unit(&known(start)?, false, q)?),
-        Open::Until | Open::Since => {
-            let until = open == Open::Until;
-            let x = if single {
+    let set = |element| Some(Expr::OneOf(vec![element]));
+    let period = |from, to| Interval::new(from, to).ok().map(Expr::Interval);
+    match open {
+        Open::Before => set(SetElement::OnOrBefore(step(&known(start)?, false, q)?)),
+        Open::OnOrBefore => set(SetElement::OnOrBefore(unit(&known(end)?, true, q)?)),
+        Open::After => set(SetElement::OnOrAfter(step(&known(end)?, true, q)?)),
+        Open::OnOrAfter => set(SetElement::OnOrAfter(unit(&known(start)?, false, q)?)),
+        Open::Until => {
+            let last = if single { end } else { unit(&end, true, q)? };
+            period(
+                IntervalEndpoint::Open,
+                IntervalEndpoint::Date(last.qualified(q)),
+            )
+        }
+        Open::Since => {
+            let first = if single {
                 start
-            } else if until {
-                unit(&end, true, q)?
             } else {
                 unit(&start, false, q)?
             };
-            let x = x.qualified(q);
-            let (start, end) = if until {
-                (IntervalEndpoint::Open, IntervalEndpoint::Date(x))
-            } else {
-                (IntervalEndpoint::Date(x), IntervalEndpoint::Open)
-            };
-            return Interval::new(start, end).ok().map(Expr::Interval);
+            period(
+                IntervalEndpoint::Date(first.qualified(q)),
+                IntervalEndpoint::Open,
+            )
         }
-    };
-    Some(Expr::OneOf(vec![element]))
+    }
 }
 
 /// Whether a date names a season, which has no predecessor or successor
@@ -1297,16 +1231,16 @@ fn carried(like: &Date, q: Qualifier) -> Qualifier {
     carried
 }
 
-/// `day` cut to the precision of `like`, its year in the form its value
+/// `bound` cut to the precision of `like`, its year in the form its value
 /// takes (`year_any`), carrying `like`'s qualifier and `q`.
-fn cut(day: BoundDate, like: &Date, q: Qualifier) -> Option<Date> {
-    let year = year_any(day.year())?;
+fn cut(bound: BoundDate, like: &Date, q: Qualifier) -> Option<Date> {
+    let year = year_any(bound.year())?;
     let (month, day) = match (like.month(), like.day()) {
         (None, _) => (None, None),
-        (Some(_), None) => (Some(DateField::from_value(day.month()).ok()?), None),
+        (Some(_), None) => (Some(DateField::from_value(bound.month()).ok()?), None),
         (Some(_), Some(_)) => (
-            Some(DateField::from_value(day.month()).ok()?),
-            Some(DateField::from_value(day.day()).ok()?),
+            Some(DateField::from_value(bound.month()).ok()?),
+            Some(DateField::from_value(bound.day()).ok()?),
         ),
     };
     Some(
@@ -1412,41 +1346,51 @@ fn one_of(alternatives: &[Candidate]) -> Option<Expr> {
 /// The range word is tried at every whitespace token, left to right, and
 /// the first position whose two sides read wins ("от 44 г. до н. э. до
 /// 1914", where the era phrase holds the separator word). Failing that,
-/// the hyphen is tried at every candidate (`range_hyphens`): a hyphen
+/// the hyphen is tried at every candidate (`range_pieces`): a hyphen
 /// inside a date unit is never one (N4). One split that reads gives its
 /// readings; several give every split's readings, left to right (N14).
 fn parse_range(s: &str, toks: &[&str], opts: Options, lang: &Lang) -> Option<Reading> {
     for (lead, sep) in lang.range_pairs {
-        let inner = match lead {
-            Some(l) if toks.first() == Some(l) => &toks[1..],
-            Some(_) => continue,
-            None => toks,
+        let inner = match (lead, toks) {
+            (None, _) => toks,
+            (Some(word), [first, rest @ ..]) if first == word => rest,
+            (Some(_), _) => continue,
         };
-        let found = inner.iter().enumerate().find_map(|(pos, t)| {
-            (t == sep)
-                .then(|| {
-                    endpoint_pair(
-                        &inner[..pos].join(" "),
-                        &inner[pos + 1..].join(" "),
-                        opts,
-                        lang,
-                    )
-                })
-                .flatten()
+        let found = (0..inner.len()).find_map(|at| match inner.split_at_checked(at)? {
+            (left, [word, right @ ..]) if word == sep => {
+                endpoint_pair(&left.join(" "), &right.join(" "), opts, lang)
+            }
+            _ => None,
         });
         if found.is_some() {
             return found;
         }
     }
-    let splits: Reading = range_hyphens(s, opts, lang)
-        .into_iter()
-        .filter_map(|i| endpoint_pair(s[..i].trim(), s[i + 1..].trim(), opts, lang))
+    let pieces = range_pieces(s, opts, lang);
+    let splits: Reading = (1..pieces.len())
+        .filter_map(|at| {
+            let (left, right) = pieces.split_at_checked(at)?;
+            endpoint_pair(left.join("-").trim(), right.join("-").trim(), opts, lang)
+        })
         .flatten()
         .collect();
     (!splits.is_empty()).then_some(splits)
 }
 
-/// The hyphens that may separate a range: every `-` outside a date unit.
+/// `s` cut at every hyphen that may separate a range (`cut_at_range_hyphen`).
+fn range_pieces<'text>(s: &'text str, opts: Options, lang: &Lang) -> Vec<&'text str> {
+    let mut pieces = Vec::new();
+    let mut rest = s;
+    while let Some((piece, after)) = cut_at_range_hyphen(rest, opts, lang) {
+        pieces.push(piece);
+        rest = after;
+    }
+    pieces.push(rest);
+    pieces
+}
+
+/// The two sides of the first hyphen in `s` that may separate a range: the
+/// first `-` outside a date unit.
 ///
 /// A date unit is the longest run, starting at a token start or just
 /// after a candidate hyphen and ending at a hyphen, a space or the end,
@@ -1457,39 +1401,36 @@ fn parse_range(s: &str, toks: &[&str], opts: Options, lang: &Lang) -> Option<Rea
 /// candidate ("1985 -1990"). A colliding sub-year token is not a unit;
 /// it is the range grammar's question (N13). Nor does a unit end at a
 /// hyphen that opens a number suffix (`opens_number_suffix`).
-fn range_hyphens(s: &str, opts: Options, lang: &Lang) -> Vec<usize> {
-    let mut hyphens = Vec::new();
-    let mut i = 0;
-    let mut unit_may_start = true;
-    while let Some(c) = s[i..].chars().next() {
-        if unit_may_start {
-            if let Some(end) = date_unit(&s[i..], opts, lang) {
-                i += end;
-                unit_may_start = false;
-                continue;
-            }
+fn cut_at_range_hyphen<'text>(
+    s: &'text str,
+    opts: Options,
+    lang: &Lang,
+) -> Option<(&'text str, &'text str)> {
+    let mut token = s;
+    loop {
+        let rest = after_date_unit(token, opts, lang)
+            .unwrap_or_else(|| token.trim_start_matches(|c| !matches!(c, '-' | ' ')));
+        if let Some(after) = rest.strip_prefix('-') {
+            return Some((s.strip_suffix(rest)?, after));
         }
-        unit_may_start = matches!(c, '-' | ' ');
-        if c == '-' {
-            hyphens.push(i);
-        }
-        i += c.len_utf8();
+        token = rest.strip_prefix(' ')?;
     }
-    hyphens
 }
 
-/// The length of the longest date unit `s` starts with (`range_hyphens`).
-fn date_unit(s: &str, opts: Options, lang: &Lang) -> Option<usize> {
+/// What follows the longest date unit `s` starts with
+/// (`cut_at_range_hyphen`).
+fn after_date_unit<'text>(s: &'text str, opts: Options, lang: &Lang) -> Option<&'text str> {
     s.char_indices()
         .filter(|&(_, c)| matches!(c, '-' | ' '))
         .map(|(i, _)| i)
         .chain(iter::once(s.len()))
-        .rfind(|&end| {
-            let t = &s[..end];
-            !opens_number_suffix(&s[end..], lang)
-                && !sub_year_collides(t, opts, lang)
-                && matches!(edtf_token(t, lang), Some((Edtf::Date(d), _)) if d.month().is_some())
+        .filter_map(|end| s.split_at_checked(end))
+        .rfind(|&(unit, rest)| {
+            !opens_number_suffix(rest, lang)
+                && !sub_year_collides(unit, opts, lang)
+                && matches!(edtf_token(unit, lang), Some((Edtf::Date(d), _)) if d.month().is_some())
         })
+        .map(|(_, rest)| rest)
 }
 
 /// Whether `rest` opens one of the language's hyphen number suffixes.
@@ -1498,13 +1439,14 @@ fn date_unit(s: &str, opts: Options, lang: &Lang) -> Option<usize> {
 /// hyphen or the end. Such a hyphen binds the number before it, so a
 /// date unit never ends there (N4).
 fn opens_number_suffix(rest: &str, lang: &Lang) -> bool {
-    let rest = rest.to_lowercase();
+    let lower = rest.to_lowercase();
     lang.ordinal_suffixes
         .iter()
         .chain(lang.decade_suffixes)
         .filter(|suffix| suffix.starts_with('-'))
         .any(|suffix| {
-            rest.strip_prefix(suffix)
+            lower
+                .strip_prefix(suffix)
                 .is_some_and(|after| after.is_empty() || after.starts_with([' ', '-']))
         })
 }
@@ -1527,8 +1469,7 @@ fn join_readings(left: &str, right: &str) -> String {
 /// combination.
 #[expect(
     clippy::too_many_lines,
-    clippy::many_single_char_names,
-    reason = "endpoint pairing is one decision table; l/r/a/b/e its algebra"
+    reason = "endpoint pairing is one decision table"
 )]
 fn endpoint_pair(left: &str, right: &str, opts: Options, lang: &Lang) -> Option<Reading> {
     let (ls, lq) = strip_qualifiers(left, lang);
@@ -1554,7 +1495,7 @@ fn endpoint_pair(left: &str, right: &str, opts: Options, lang: &Lang) -> Option<
             if !rnotes.contains(&Note::CenturyMask) || ls.contains(' ') {
                 return None;
             }
-            let (n, roman) = century_ordinal(&ls, lang)?;
+            let (hundreds, roman) = century_ordinal(&ls, lang)?;
             let bc = matches!(
                 rd.year().kind(),
                 YearKind::Standard {
@@ -1562,7 +1503,7 @@ fn endpoint_pair(left: &str, right: &str, opts: Options, lang: &Lang) -> Option<
                     digits: _
                 }
             );
-            let (expr, mut ns) = century_expr(n, bc)?;
+            let (expr, mut ns) = century_expr(hundreds, bc)?;
             if roman {
                 ns.push(Note::RomanCentury);
             }
@@ -1580,40 +1521,34 @@ fn endpoint_pair(left: &str, right: &str, opts: Options, lang: &Lang) -> Option<
             else {
                 return None;
             };
-            let y = i32::try_from(ld.year().value()?).ok()?;
             // Elision needs an AD start. A BC start (year 0 is 1 BC, N3)
             // has no deterministic elided reading — truncating arithmetic
             // would fabricate one (N4).
-            if y < 1 {
-                return None;
-            }
-            let v = num(&rs).filter(|_| rs.len() <= 2)?;
-            let v_u8 = u8::try_from(v).ok()?;
-            let elided = y / 100 * 100 + i32::from(v_u8);
+            let start = ld.year().value().filter(|&year| year >= 1)?;
+            let digits = u8::try_from(num(&rs).filter(|_| rs.len() <= 2)?).ok()?;
+            let elided = (start / 100)
+                .checked_mul(100)?
+                .checked_add(i64::from(digits))?;
             // Mirror the unspaced NNNN-NN limits: 01–12 read as months and
             // are never ranges (N4); 21–41 collide with sub-year codes (N13).
-            if elided <= y || v <= 12 {
+            if elided <= start || digits <= 12 {
                 return None;
             }
             // No grammar arm builds a day without a month, so a month-less
             // left endpoint is a bare year — no day check needed.
-            if (21..=41).contains(&v) && ld.month().is_none() {
-                let season = dated(ld.year(), v_u8, None)?;
-                let season = if let Expr::Date(d) = season {
-                    Expr::Date(d.qualified(lq))
-                } else {
-                    season
-                };
+            if (21..=41).contains(&digits) && ld.month().is_none() {
+                let code = DateField::from_value(digits).ok()?;
+                let season = Date::new(ld.year(), Some(code), None).map(|d| d.qualified(lq));
                 let (a, b) = (ld.qualified(lq), date_y(elided)?.qualified(rq));
                 return Some(vec![
                     Candidate {
-                        expr: season,
-                        reading: format!("sub-year code {v} ({})", season_name(v_u8)),
+                        expr: checked(season),
+                        reading: format!("sub-year code {digits} ({})", season_name(digits)),
                         notes: vec![Note::SeasonRangeCollision],
                     },
                     Candidate {
                         expr: interval(a, b),
-                        reading: format!("year range {y}/{elided}"),
+                        reading: format!("year range {start}/{elided}"),
                         notes: vec![Note::ElidedEndYear, Note::SeasonRangeCollision],
                     },
                 ]);
@@ -1624,14 +1559,12 @@ fn endpoint_pair(left: &str, right: &str, opts: Options, lang: &Lang) -> Option<
         (None, None) => return None,
     };
 
-    let build = |ld: &Date, rd: &Date| -> Option<Expr> {
-        let (ld, rd) = (ld.qualified(lq), rd.qualified(rq));
-        if let (Some(a), Some(b)) = (ld.year().value(), rd.year().value()) {
-            if a > b {
-                return None; // reversed ranges are prose errors, not dates
-            }
+    let build = |start: &Date, end: &Date| -> Option<Expr> {
+        let years = start.year().value().zip(end.year().value());
+        if years.is_some_and(|(first, last)| first > last) {
+            return None; // reversed ranges are prose errors, not dates
         }
-        Some(interval(ld, rd))
+        Some(interval(start.qualified(lq), end.qualified(rq)))
     };
     // "June-July 1940": an endpoint without a year inherits the other
     // endpoint's stated year — the year is elided, not missing (N16);
@@ -1748,7 +1681,7 @@ fn cross_year_season(
         return None;
     }
     let (a, b) = (ld.year().value()?, rd.year().value()?);
-    if b != a + 1 {
+    if a.checked_add(1) != Some(b) {
         return None;
     }
     let season = ld.qualified(lq);
