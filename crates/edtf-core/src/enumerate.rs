@@ -407,7 +407,7 @@ impl Masked {
                 while self.di < days.len() {
                     let dd = days[self.di];
                     self.di += 1;
-                    if dd <= last_day(m, is_leap(y)) {
+                    if last_day(m, is_leap(y)).is_some_and(|last| dd <= last) {
                         return Some(concrete_date(
                             concrete_year(y, self.yq),
                             Some(concrete_field(m, self.mq)),
@@ -500,7 +500,7 @@ impl RangeWalk {
                     }
                 }
                 Step::Day => {
-                    if d < last_day(m, is_leap(y)) {
+                    if last_day(m, is_leap(y)).is_some_and(|last| d < last) {
                         (y, m, d + 1)
                     } else if m == 12 {
                         (y + 1, 1, 1)
