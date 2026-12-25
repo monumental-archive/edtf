@@ -861,10 +861,6 @@ pub fn check_order(seen: &OrderObservation) {
 /// mutant of one, fails here.
 #[cfg(test)]
 mod planted {
-    #![expect(
-        clippy::missing_panics_doc,
-        reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-    )]
     #![expect(clippy::panic, reason = "a panic in a test IS the failure signal")]
 
     use alloc::{string::String, vec, vec::Vec};

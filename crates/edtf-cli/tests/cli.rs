@@ -3,11 +3,6 @@
 
 //! End-to-end tests of the `edtf` binary via `std::process`.
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 extern crate alloc;
 
 use alloc::string::FromUtf8Error;

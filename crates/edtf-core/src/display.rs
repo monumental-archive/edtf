@@ -10,14 +10,6 @@
 //! thing (`?2004-?06-?11` vs `2004-06-11?`) normalize to one form.
 
 #![expect(
-    clippy::min_ident_chars,
-    reason = "y, m and d are the universal notation for a date's components, and this crate is about little else"
-)]
-#![expect(
-    clippy::missing_inline_in_public_items,
-    reason = "inlining is the compiler's call across a crate boundary, and the release profile enables fat LTO — annotating every public item would assert a decision this crate has not measured"
-)]
-#![expect(
     clippy::arithmetic_side_effects,
     reason = "every flagged operation is bounded where it stands: slice indices by a length guard on the line above, digit values to 0-9 by the match arm that binds them, and the JDN forms by being computed in i128 so any i64 year fits. The operations that genuinely could leave range already use checked_/saturating_ and return an error rather than wrapping"
 )]
@@ -34,24 +26,8 @@
     reason = "the operands are proven in range by the guard or type immediately above each cast, and try_from at these sites would add an unreachable error path"
 )]
 #![expect(
-    clippy::integer_division_remainder_used,
-    reason = "calendar arithmetic is integer division by definition — the leap rules are /4, /100 and /400, and a float would be wrong"
-)]
-#![expect(
-    clippy::integer_division,
-    reason = "calendar arithmetic is integer division by definition — the leap rules are /4, /100 and /400, and a float would be wrong"
-)]
-#![expect(
     clippy::unreachable,
     reason = "an unreachable! whose comment names the caller-side check that makes it unreachable — a deliberate assertion of an invariant, not an unhandled case"
-)]
-#![expect(
-    clippy::missing_errors_doc,
-    reason = "edtf-core declares every module private and exports only named types, so nothing flagged here is reachable from outside the crate and there is no published error contract to document"
-)]
-#![expect(
-    clippy::too_long_first_doc_paragraph,
-    reason = "the items are crate-private, so these paragraphs render in no rustdoc summary; they are written to be read next to the code they describe"
 )]
 
 use alloc::{string::String, vec::Vec};
@@ -247,10 +223,6 @@ impl Display for Set {
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::missing_panics_doc,
-        reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-    )]
     use alloc::format;
 
     use super::*;

@@ -259,10 +259,6 @@ fn info_json(input: &str, parsed: &Edtf) -> String {
 #[cfg(test)]
 mod tests {
     #![expect(
-        clippy::missing_panics_doc,
-        reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-    )]
-    #![expect(
         clippy::unwrap_used,
         reason = "test code: a panic here is the failure signal, not a crash path"
     )]

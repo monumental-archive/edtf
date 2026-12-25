@@ -5,11 +5,6 @@
 //! §9.2.2 mask denotations, §4.4.3 sweeps, the D24–D29 decisions, and the
 //! D27 parse-time range-endpoint rules (docs/spec-notes.md).
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 use core::error::Error;
 
 use edtf_core::{Edtf, ParseError, Unenumerable};

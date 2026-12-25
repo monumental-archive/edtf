@@ -13,14 +13,6 @@
 //! is one client of those constructors, and every other crate is another.
 
 #![expect(
-    clippy::min_ident_chars,
-    reason = "y, m and d are the universal notation for a date's components, and this crate is about little else"
-)]
-#![expect(
-    clippy::missing_inline_in_public_items,
-    reason = "inlining is the compiler's call across a crate boundary, and the release profile enables fat LTO — annotating every public item would assert a decision this crate has not measured"
-)]
-#![expect(
     clippy::exhaustive_structs,
     reason = "these types are the public data model of an ISO 8601-2 value; the spec fixes their fields, so a non_exhaustive that promised future additions would be a promise this format cannot make"
 )]
@@ -41,16 +33,8 @@
     reason = "the wildcard covers variants the arm above has already narrowed by construction; naming them would be dead code the compiler cannot check"
 )]
 #![expect(
-    clippy::else_if_without_else,
-    reason = "the chain is exhaustive over the values its guard admits"
-)]
-#![expect(
     clippy::indexing_slicing,
     reason = "each index is preceded by the bounds check that justifies it, or indexes a fixed-size array whose length is in its type"
-)]
-#![expect(
-    clippy::missing_trait_methods,
-    reason = "the default implementations are what this type wants; overriding them to satisfy a lint would be code with no reason to exist"
 )]
 #![expect(
     clippy::multiple_inherent_impl,
@@ -1341,11 +1325,6 @@ fn mask_level(d: &Date) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::missing_panics_doc,
-        reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-    )]
-
     use super::*;
 
     /// A year-precision fixture, built by the constructors themselves.

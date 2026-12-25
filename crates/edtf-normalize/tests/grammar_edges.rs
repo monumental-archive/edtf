@@ -6,11 +6,6 @@
 //! range endpoints that must fail closed, and preprocessing quirks. Same
 //! N-decision authority as `traps.rs`.
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 #[path = "support/english.rs"]
 pub mod english;
 #[path = "support/outcome.rs"]
@@ -48,10 +43,6 @@ fn era_qualified_non_years_fail_closed() {
 // Roman numerals (Cyrillic lookalikes included, N15)
 
 #[test]
-#[expect(
-    clippy::non_ascii_literal,
-    reason = "Russian prose is the input under test"
-)]
 fn cyrillic_lookalike_roman_numerals() {
     // A real Russian keyboard produces Cyrillic Х/І in "ХІХ век" (N15).
     assert_normalized("Х\u{456}Х век", ru(), "18XX");
@@ -329,10 +320,6 @@ fn bare_ordinal_left_endpoint_requires_a_century_right() {
 }
 
 #[test]
-#[expect(
-    clippy::non_ascii_literal,
-    reason = "Russian prose is the input under test"
-)]
 fn single_letter_roman_century_works_as_a_left_endpoint() {
     // A lone "х" is too weak to parse alone (N15) but inherits century-ness
     // from the right endpoint: X-XIX centuries.
@@ -467,10 +454,6 @@ fn winter_needs_a_bare_successor_year_for_the_cross_year_reading() {
 // Decade-of-century phrasing
 
 #[test]
-#[expect(
-    clippy::non_ascii_literal,
-    reason = "Russian prose is the input under test"
-)]
 fn decade_of_century_in_both_registers() {
     // Noise between decade and century, Roman century (N6/N15)…
     assert_normalized("60-е годы XIX века", ru(), "186X");
@@ -479,10 +462,6 @@ fn decade_of_century_in_both_registers() {
 }
 
 #[test]
-#[expect(
-    clippy::non_ascii_literal,
-    reason = "Russian prose is the input under test"
-)]
 fn bare_decade_of_bare_roman_century() {
     // No noise words at all between decade and century.
     assert_normalized("60-е XIX", ru(), "186X");
@@ -565,10 +544,6 @@ fn numeric_fields_are_at_most_five_digits() {
 }
 
 #[test]
-#[expect(
-    clippy::non_ascii_literal,
-    reason = "Russian prose is the input under test"
-)]
 fn subtractive_roman_numerals_reach_c_d_and_m() {
     // The signed accumulation reads any numeral whose total is 1-99, so the
     // C, D and M values are live even though no century is 100+ (N15).
@@ -603,10 +578,6 @@ fn hyphenated_year_ranges_as_or_alternatives() {
 }
 
 #[test]
-#[expect(
-    clippy::non_ascii_literal,
-    reason = "Russian prose is the input under test"
-)]
 fn decade_of_a_bc_century_fails_closed() {
     // The decade-of-century reading (N6) builds a positive decade mask; a BC
     // century cannot take one (N2), so the era refuses it.

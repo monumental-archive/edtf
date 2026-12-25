@@ -17,14 +17,6 @@
 //!   fields optional.
 
 #![expect(
-    clippy::min_ident_chars,
-    reason = "the test bodies use the same y/m/d date-component names as the code they exercise"
-)]
-#![expect(
-    clippy::missing_inline_in_public_items,
-    reason = "inlining is the compiler's call across a crate boundary, and the release profile enables fat LTO — annotating every public item would assert a decision this crate has not measured"
-)]
-#![expect(
     clippy::exhaustive_structs,
     reason = "these types are the public data model of an ISO 8601-2 value; the spec fixes their fields, so a non_exhaustive that promised future additions would be a promise this format cannot make"
 )]
@@ -291,20 +283,12 @@ pub fn relation(a: &str, b: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     #![expect(
-        clippy::missing_panics_doc,
-        reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-    )]
-    #![expect(
         clippy::default_numeric_fallback,
         reason = "literal fixtures whose type the assertion already fixes"
     )]
     #![expect(
         clippy::shadow_unrelated,
         reason = "short-lived rebinding inside one assertion chain"
-    )]
-    #![expect(
-        clippy::non_ascii_literal,
-        reason = "Russian prose dates are the input this normaliser exists to read; Cyrillic literals are the subject under test, not stray non-ASCII"
     )]
     #![expect(
         clippy::unwrap_used,

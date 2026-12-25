@@ -8,11 +8,6 @@
 //! edtf-postgres now saturates those to ±infinity instead (#304). They are
 //! skipped here and covered by the explicit cases below.)
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 #[path = "support/corpus.rs"]
 pub mod corpus;
 

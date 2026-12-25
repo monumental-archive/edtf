@@ -67,10 +67,6 @@
 //! application's vocabulary-backed qualifier, not arithmetic.
 #![no_std]
 #![expect(
-    clippy::min_ident_chars,
-    reason = "the conversions keep their published algorithms' own variable names (y, m, d, a); renaming them breaks the correspondence to the sources they are checked against"
-)]
-#![expect(
     clippy::arithmetic_side_effects,
     reason = "every flagged operation is bounded where it stands: slice indices by a length guard on the line above, digit values to 0-9 by the match arm that binds them, and the JDN forms by being computed in i128 so any i64 year fits. The operations that genuinely could leave range already use checked_/saturating_ and return an error rather than wrapping"
 )]
@@ -81,10 +77,6 @@
 #![expect(
     clippy::shadow_reuse,
     reason = "the algorithms shadow deliberately — the JDN forms rebind y and m as the published derivation does, step by step, and renaming each step would break the correspondence to the source"
-)]
-#![expect(
-    clippy::missing_inline_in_public_items,
-    reason = "inlining is the compiler's call across a crate boundary, and the release profile enables fat LTO — annotating every public item would assert a decision this crate has not measured"
 )]
 #![expect(
     clippy::as_conversions,
@@ -101,10 +93,6 @@
 #![expect(
     clippy::exhaustive_structs,
     reason = "these types are the public data model of an ISO 8601-2 value; the spec fixes their fields, so a non_exhaustive that promised future additions would be a promise this format cannot make"
-)]
-#![expect(
-    clippy::missing_trait_methods,
-    reason = "the default implementations are what this type wants; overriding them to satisfy a lint would be code with no reason to exist"
 )]
 #![expect(
     clippy::unreachable,
@@ -476,14 +464,6 @@ pub fn convert(year: i64, month: Option<u8>, day: Option<u8>) -> Result<Edtf, Ca
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::too_long_first_doc_paragraph,
-        reason = "these describe test intent for a reader of the file, not a rustdoc summary"
-    )]
-    #![expect(
-        clippy::missing_panics_doc,
-        reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-    )]
     #![expect(
         clippy::let_underscore_untyped,
         reason = "the discarded value's type is fixed by the call it comes from"

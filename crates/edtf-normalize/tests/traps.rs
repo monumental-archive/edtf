@@ -5,11 +5,6 @@
 //! N-decision in docs/normalize-notes.md commits to. Every expected string
 //! here must parse in edtf-core at the asserted level — enforced inline.
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 extern crate alloc;
 
 #[path = "support/english.rs"]

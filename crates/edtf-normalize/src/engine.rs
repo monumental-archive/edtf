@@ -15,10 +15,6 @@
 //! built is valid EDTF by construction (D31), so nothing is re-parsed.
 
 #![expect(
-    clippy::min_ident_chars,
-    reason = "a byte scanner's b, c, s and i, alongside a date's y, m and d, are this grammar's notation; spelling them out makes the productions harder to follow, not easier"
-)]
-#![expect(
     clippy::arithmetic_side_effects,
     reason = "every flagged operation is bounded where it stands: slice indices by a length guard on the line above, digit values to 0-9 by the match arm that binds them, and the JDN forms by being computed in i128 so any i64 year fits. The operations that genuinely could leave range already use checked_/saturating_ and return an error rather than wrapping"
 )]
@@ -35,14 +31,6 @@
     reason = "the algorithms shadow deliberately — the JDN forms rebind y and m as the published derivation does, step by step, and renaming each step would break the correspondence to the source"
 )]
 #![expect(
-    clippy::integer_division_remainder_used,
-    reason = "calendar arithmetic is integer division by definition — the leap rules are /4, /100 and /400, and a float would be wrong"
-)]
-#![expect(
-    clippy::integer_division,
-    reason = "calendar arithmetic is integer division by definition — the leap rules are /4, /100 and /400, and a float would be wrong"
-)]
-#![expect(
     clippy::string_slice,
     reason = "the slice boundaries are byte offsets the parser itself produced and has already proven to be char boundaries"
 )]
@@ -57,10 +45,6 @@
 #![expect(
     clippy::as_conversions,
     reason = "the operands are proven in range by the guard or type immediately above each cast, and try_from at these sites would add an unreachable error path"
-)]
-#![expect(
-    clippy::cognitive_complexity,
-    reason = "the function is one flat match over the grammar's productions; splitting it would scatter a single reading of the spec across call sites"
 )]
 #![expect(
     clippy::redundant_pub_crate,

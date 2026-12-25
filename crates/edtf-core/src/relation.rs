@@ -29,14 +29,6 @@
 //!   datetimes are definitely equal.
 
 #![expect(
-    clippy::min_ident_chars,
-    reason = "y, m and d are the universal notation for a date's components, and this crate is about little else"
-)]
-#![expect(
-    clippy::missing_inline_in_public_items,
-    reason = "inlining is the compiler's call across a crate boundary, and the release profile enables fat LTO — annotating every public item would assert a decision this crate has not measured"
-)]
-#![expect(
     clippy::absolute_paths,
     reason = "a one-use std path written in full at the call site is clearer than an import that only appears once"
 )]
@@ -47,10 +39,6 @@
 #![expect(
     clippy::wildcard_enum_match_arm,
     reason = "the wildcard covers variants the arm above has already narrowed by construction; naming them would be dead code the compiler cannot check"
-)]
-#![expect(
-    clippy::too_long_first_doc_paragraph,
-    reason = "the items are crate-private, so these paragraphs render in no rustdoc summary; they are written to be read next to the code they describe"
 )]
 
 use crate::{
@@ -340,10 +328,6 @@ impl Edtf {
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::missing_panics_doc,
-        reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-    )]
     use super::{BoundDate, Ext, after, before};
 
     fn day(year: i64, month: u8, day: u8) -> Ext {

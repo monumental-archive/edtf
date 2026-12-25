@@ -7,11 +7,6 @@
 //! tables' range pairs, "or" words and before/after phrases; the
 //! constructive properties moved here from `tests/props.rs`.
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 extern crate std;
 
 use core::ops::RangeInclusive;

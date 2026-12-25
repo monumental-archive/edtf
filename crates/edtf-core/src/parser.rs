@@ -12,10 +12,6 @@
 //! stay absolute inside intervals, sets and date-times.
 
 #![expect(
-    clippy::min_ident_chars,
-    reason = "a byte scanner's b, c, s and i, alongside a date's y, m and d, are this grammar's notation; spelling them out makes the productions harder to follow, not easier"
-)]
-#![expect(
     clippy::arithmetic_side_effects,
     reason = "every flagged operation is bounded where it stands: slice indices by a length guard on the line above, digit values to 0-9 by the match arm that binds them, and the JDN forms by being computed in i128 so any i64 year fits. The operations that genuinely could leave range already use checked_/saturating_ and return an error rather than wrapping"
 )]
@@ -42,10 +38,6 @@
 #![expect(
     clippy::single_char_lifetime_names,
     reason = "'a is the conventional name for the single borrowed input's lifetime"
-)]
-#![expect(
-    clippy::missing_errors_doc,
-    reason = "edtf-core declares every module private and exports only named types, so nothing flagged here is reachable from outside the crate and there is no published error contract to document"
 )]
 
 use alloc::vec::Vec;
@@ -673,10 +665,6 @@ fn parse_set_element(p: &str, base: usize) -> Result<SetElement, ParseError> {
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::missing_panics_doc,
-        reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-    )]
     #![expect(
         clippy::unwrap_used,
         reason = "test code: a panic here is the failure signal, not a crash path"

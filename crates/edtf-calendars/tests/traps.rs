@@ -5,11 +5,6 @@
 //! to get right, pinned. Historically attested O.S./N.S. pairs live in
 //! `tests/oracle.rs`; generative invariants in `tests/props.rs`.
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 #[path = "support/julian.rs"]
 pub mod julian;
 

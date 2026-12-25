@@ -8,11 +8,6 @@
 //! docs/spec-notes.md (D3, D5, D6, D15, D17, D21, D22); implementation
 //! extensions are recorded as must-rejects, not adopted.
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 #[path = "support/corpus.rs"]
 pub mod corpus;
 

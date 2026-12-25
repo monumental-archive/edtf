@@ -8,11 +8,6 @@
 //! nightly toolchain or external fuzzer needed, so this guards every CI run.
 //! Iteration counts scale up under `--release` (and via `EDTF_FUZZ_ITERS`).
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 extern crate std;
 
 use alloc::vec::Vec;
@@ -42,7 +37,6 @@ impl Rng {
     /// A number below `limit`, which is not 0.
     #[expect(
         clippy::arithmetic_side_effects,
-        clippy::integer_division_remainder_used,
         clippy::as_conversions,
         clippy::cast_possible_truncation,
         reason = "no caller passes 0, and a remainder of a usize limit fits usize"

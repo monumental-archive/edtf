@@ -11,11 +11,6 @@
 //! the python-edtf-ism we do not adopt); `not_adopted` are python-edtf's
 //! substring-extraction and guessing behaviors, enforced as `NoMatch` (N11).
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 use edtf_core::Edtf;
 use edtf_normalize::{Outcome, normalize};
 use serde_json::Value;

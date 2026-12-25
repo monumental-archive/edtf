@@ -16,11 +16,6 @@
 //! it adds each missing seed, named by the FNV-1a 64 hash of its bytes, and
 //! never overwrites a file holding other bytes.
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 extern crate alloc;
 
 #[path = "support/corpus.rs"]

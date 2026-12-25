@@ -969,10 +969,6 @@ mod planted {
     //! Each check's assertions, pinned: one fabricated bad observation per
     //! assertion, and a test that each observation observes.
 
-    #![expect(
-        clippy::missing_panics_doc,
-        reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-    )]
     #![expect(clippy::panic, reason = "a panic in a test IS the failure signal")]
 
     extern crate std;

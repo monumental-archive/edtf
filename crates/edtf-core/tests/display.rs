@@ -4,11 +4,6 @@
 //! Canonical formatting tests: exact renderings plus the round-trip
 //! property over every valid string in both fixture corpora.
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 #[path = "support/corpus.rs"]
 pub mod corpus;
 
