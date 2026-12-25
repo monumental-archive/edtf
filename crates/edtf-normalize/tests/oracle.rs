@@ -50,7 +50,6 @@ fn emitted(outcome: Outcome) -> (&'static str, Vec<(String, Edtf)>) {
                 .collect(),
         ),
         Outcome::NoMatch { reason: _ } => ("no match", Vec::new()),
-        _ => ("an outcome the corpus has no name for", Vec::new()),
     }
 }
 

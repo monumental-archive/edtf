@@ -5,14 +5,10 @@
 //! N-decision in docs/normalize-notes.md commits to. Every expected string
 //! here must parse in edtf-core at the asserted level — enforced inline.
 
-extern crate alloc;
-
 #[path = "support/english.rs"]
 pub mod english;
 #[path = "support/outcome.rs"]
 pub mod outcome;
-
-use alloc::collections::BTreeSet;
 
 use edtf_core::level;
 use edtf_normalize::{Century, Note, NumericOrder, Options, Outcome, normalize, normalize_with};
@@ -529,91 +525,4 @@ fn notes_cite_decisions() {
         })),
         "got {outcome:?}"
     );
-}
-
-// Every variant, and a match that stops compiling if one is added without
-// extending this list — the guard that keeps the metadata assertions below
-// exhaustive rather than drifting.
-const ALL_NOTES: &[Note] = &[
-    Note::AlreadyValidEdtf,
-    Note::CenturyPart,
-    Note::ModifierDropped,
-    Note::CenturyMask,
-    Note::BcCentury,
-    Note::AstronomicalYear,
-    Note::ElidedEndYear,
-    Note::NumericUnambiguous,
-    Note::NumericResolvedByOption,
-    Note::NumericResolvedByLocale,
-    Note::NumericOrderIrrelevant,
-    Note::NumericOrderAmbiguous,
-    Note::DecadeAmbiguity,
-    Note::DefaultCenturyApplied,
-    Note::SeasonCode,
-    Note::BeforeAfter,
-    Note::MissingYearMasked,
-    Note::QualifierDistributed,
-    Note::OrAlternatives,
-    Note::SeasonRangeCollision,
-    Note::RomanCentury,
-    Note::DecadeOfCentury,
-    Note::EndpointYearDistributed,
-    Note::CrossYearSeason,
-    Note::EdtfLettersNormalized,
-];
-
-const fn _every_note_is_listed(note: Note) {
-    match note {
-        Note::AlreadyValidEdtf
-        | Note::CenturyPart
-        | Note::ModifierDropped
-        | Note::CenturyMask
-        | Note::BcCentury
-        | Note::AstronomicalYear
-        | Note::ElidedEndYear
-        | Note::NumericUnambiguous
-        | Note::NumericResolvedByOption
-        | Note::NumericResolvedByLocale
-        | Note::NumericOrderIrrelevant
-        | Note::NumericOrderAmbiguous
-        | Note::DecadeAmbiguity
-        | Note::DefaultCenturyApplied
-        | Note::SeasonCode
-        | Note::BeforeAfter
-        | Note::MissingYearMasked
-        | Note::QualifierDistributed
-        | Note::OrAlternatives
-        | Note::SeasonRangeCollision
-        | Note::RomanCentury
-        | Note::DecadeOfCentury
-        | Note::EndpointYearDistributed
-        | Note::CrossYearSeason
-        | Note::EdtfLettersNormalized => {}
-    }
-}
-
-// Every note's metadata is held against the decision register itself: a
-// cited decision must exist as a numbered entry in normalize-notes.md, so
-// renumbering or deleting a decision without updating the code fails here
-// rather than shipping a citation to nowhere.
-#[test]
-fn note_metadata_is_complete_and_cites_real_decisions() {
-    let register = include_str!("../../../docs/normalize-notes.md");
-
-    let mut messages = BTreeSet::new();
-    for &note in ALL_NOTES {
-        let message = note.message();
-        assert!(!message.is_empty(), "{note:?} has an empty message");
-        assert!(
-            messages.insert(message),
-            "{note:?} shares its message with another note"
-        );
-
-        if let Some(decision) = note.decision() {
-            assert!(
-                register.contains(&format!("**{decision} ")),
-                "{note:?} cites {decision}, which has no entry in normalize-notes.md"
-            );
-        }
-    }
 }

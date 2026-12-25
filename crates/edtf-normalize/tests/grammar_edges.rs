@@ -494,11 +494,11 @@ fn no_match_because(input: &str, opts: Options, reason: NoMatchReason) {
 ///
 /// The input gave another outcome, which the text shows.
 fn notes_of(input: &str) -> Result<Vec<Note>, String> {
-    let outcome = normalize(input);
-    if let Outcome::Normalized(n) = outcome {
-        Ok(n.notes)
-    } else {
-        Err(format!("{input:?} gave {outcome:?}"))
+    match normalize(input) {
+        Outcome::Normalized(n) => Ok(n.notes),
+        other @ (Outcome::Ambiguous(_) | Outcome::NoMatch { reason: _ }) => {
+            Err(format!("{input:?} gave {other:?}"))
+        }
     }
 }
 
@@ -507,6 +507,21 @@ fn no_match_reasons_cite_their_decisions() {
     assert_eq!(NoMatchReason::OutOfGrammar.decision(), "N11");
     assert_eq!(NoMatchReason::ExplicitNoDate.decision(), "N12");
     assert_eq!(NoMatchReason::ImpossibleDate.decision(), "N14");
+}
+
+#[test]
+fn an_out_of_grammar_reason_is_named() {
+    assert_eq!(NoMatchReason::OutOfGrammar.name(), "outOfGrammar");
+}
+
+#[test]
+fn an_explicit_no_date_reason_is_named() {
+    assert_eq!(NoMatchReason::ExplicitNoDate.name(), "explicitNoDate");
+}
+
+#[test]
+fn an_impossible_date_reason_is_named() {
+    assert_eq!(NoMatchReason::ImpossibleDate.name(), "impossibleDate");
 }
 
 #[test]

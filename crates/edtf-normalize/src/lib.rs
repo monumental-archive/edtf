@@ -329,12 +329,26 @@ impl NoMatchReason {
             Self::ImpossibleDate => "N14",
         }
     }
+
+    /// The reason's name on the JSON surface: `"outOfGrammar"`,
+    /// `"explicitNoDate"` or `"impossibleDate"`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::OutOfGrammar => "outOfGrammar",
+            Self::ExplicitNoDate => "explicitNoDate",
+            Self::ImpossibleDate => "impossibleDate",
+        }
+    }
 }
 
 /// The honest return type: a match, several readings, or nothing — never a
 /// silent guess.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "an input gives one answer, several or none, and no fourth case exists; a non_exhaustive here would make every caller write a catch-all arm, the silent guess this type refuses"
+)]
 pub enum Outcome {
     /// One deterministic answer.
     Normalized(Normalized),
@@ -359,4 +373,98 @@ pub fn normalize(input: &str) -> Outcome {
 #[must_use]
 pub fn normalize_with(input: &str, options: Options) -> Outcome {
     engine::run(input, options)
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::{collections::BTreeSet, format};
+
+    use super::Note;
+
+    // Every variant, and a match that stops compiling if one is added without
+    // extending this list — the guard that keeps the metadata assertions below
+    // exhaustive rather than drifting.
+    const ALL_NOTES: &[Note] = &[
+        Note::AlreadyValidEdtf,
+        Note::CenturyPart,
+        Note::ModifierDropped,
+        Note::CenturyMask,
+        Note::BcCentury,
+        Note::AstronomicalYear,
+        Note::ElidedEndYear,
+        Note::NumericUnambiguous,
+        Note::NumericResolvedByOption,
+        Note::NumericResolvedByLocale,
+        Note::NumericOrderIrrelevant,
+        Note::NumericOrderAmbiguous,
+        Note::DecadeAmbiguity,
+        Note::DefaultCenturyApplied,
+        Note::SeasonCode,
+        Note::BeforeAfter,
+        Note::MissingYearMasked,
+        Note::QualifierDistributed,
+        Note::OrAlternatives,
+        Note::SeasonRangeCollision,
+        Note::RomanCentury,
+        Note::DecadeOfCentury,
+        Note::EndpointYearDistributed,
+        Note::CrossYearSeason,
+        Note::EdtfLettersNormalized,
+    ];
+
+    const fn _every_note_is_listed(note: Note) {
+        match note {
+            Note::AlreadyValidEdtf
+            | Note::CenturyPart
+            | Note::ModifierDropped
+            | Note::CenturyMask
+            | Note::BcCentury
+            | Note::AstronomicalYear
+            | Note::ElidedEndYear
+            | Note::NumericUnambiguous
+            | Note::NumericResolvedByOption
+            | Note::NumericResolvedByLocale
+            | Note::NumericOrderIrrelevant
+            | Note::NumericOrderAmbiguous
+            | Note::DecadeAmbiguity
+            | Note::DefaultCenturyApplied
+            | Note::SeasonCode
+            | Note::BeforeAfter
+            | Note::MissingYearMasked
+            | Note::QualifierDistributed
+            | Note::OrAlternatives
+            | Note::SeasonRangeCollision
+            | Note::RomanCentury
+            | Note::DecadeOfCentury
+            | Note::EndpointYearDistributed
+            | Note::CrossYearSeason
+            | Note::EdtfLettersNormalized => {}
+        }
+    }
+
+    // Every note's metadata is held against the decision register itself: a
+    // cited decision must exist as a numbered entry in normalize-notes.md, so
+    // renumbering or deleting a decision without updating the code fails here
+    // rather than shipping a citation to nowhere.
+    #[test]
+    fn note_metadata_is_complete_and_cites_real_decisions() {
+        let register = include_str!("../../../docs/normalize-notes.md");
+
+        let mut messages = BTreeSet::new();
+        for &note in ALL_NOTES {
+            let message = note.message();
+            assert!(!message.is_empty(), "{note:?} has an empty message");
+            assert!(
+                messages.insert(message),
+                "{note:?} shares its message with another note"
+            );
+
+            if let Some(decision) = note.decision() {
+                assert!(
+                    register.contains(&format!("**{decision} ")),
+                    "{note:?} cites {decision}, which has no entry in normalize-notes.md"
+                );
+            }
+        }
+    }
 }
