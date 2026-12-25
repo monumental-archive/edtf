@@ -52,8 +52,11 @@
 use alloc::vec::Vec;
 
 use crate::{
-    bounds::{date_span, day_candidates_of, is_leap, last_day, month_candidates_of},
-    types::{Date, DateField, Edtf, Qualifier, SetElement, SetRange, ValueError, Year, YearKind},
+    bounds::{day_candidates_of, is_leap, last_day, month_candidates_of},
+    types::{
+        Date, DateField, Edtf, Qualifier, SetElement, SetRange, ValueError, Year, YearKind,
+        date_span,
+    },
 };
 
 /// Why [`Edtf::values`] cannot enumerate an expression (decisions D24–D25).

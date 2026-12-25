@@ -26,7 +26,8 @@ use alloc::{vec, vec::Vec};
 use core::fmt;
 
 use crate::types::{
-    Date, DateField, Edtf, Interval, IntervalEndpoint, Set, SetElement, ValueError, YearKind,
+    Date, DateField, Edtf, Interval, IntervalEndpoint, Set, SetElement, ValueError, Year, YearKind,
+    date_span,
 };
 
 /// The rule a [`BoundDate`] keeps: it names a real proleptic-Gregorian day.
@@ -100,6 +101,10 @@ impl BoundDate {
     /// The function is total: it computes in `i128` with floor division
     /// (Fliegel–Van Flandern / Richards), so every `i64` year is safe.
     #[must_use]
+    #[expect(
+        clippy::as_conversions,
+        reason = "each cast widens an i64 or a u8 to i128, so none can lose a value, and `From` is not const, so a const fn cannot call it"
+    )]
     #[expect(
         clippy::arithmetic_side_effects,
         reason = "each operand is widened to i128 from an i64 or a u8 in this function, and the largest term is 365 times the year, so no step can leave i128"
@@ -258,7 +263,7 @@ impl Edtf {
 }
 
 /// The earliest and latest calendar day a single date expression touches.
-fn date_bounds(d: &Date) -> Bounds {
+const fn date_bounds(d: &Date) -> Bounds {
     let (earliest, latest) = date_span(d);
     Bounds {
         earliest: Bound::Date(earliest),
@@ -266,24 +271,20 @@ fn date_bounds(d: &Date) -> Bounds {
     }
 }
 
-/// The earliest and latest calendar day a single date touches. Every date
-/// has both (decision D30): a year's value and its significant-digit sweep
-/// fit `i64`, and every date has a calendar completion (D11).
-pub(crate) fn date_span(d: &Date) -> (BoundDate, BoundDate) {
-    completion_span(d).unwrap_or_else(|| unreachable!("a date has a calendar completion (D11)"))
-}
-
-/// The earliest and latest day of a date's completions, or `None` when it
-/// has none.
-fn completion_span(d: &Date) -> Option<(BoundDate, BoundDate)> {
-    let year = d.year();
+/// The earliest and latest calendar day among a date's completions, or
+/// `None` when no completion is a real day. [`Date::new`] asks once, and
+/// refuses a date that has none (D11).
+pub(crate) fn completion_span(
+    year: &Year,
+    month: Option<DateField>,
+    day: Option<DateField>,
+) -> Option<(BoundDate, BoundDate)> {
+    let first_in = |y| extremum_in_year(y, month, day, true);
+    let last_in = |y| extremum_in_year(y, month, day, false);
     match (year.kind(), year.value()) {
         (_, Some(value)) => {
-            let (first, last) = significant_range(value, year.significant_digits(), year.width());
-            Some((
-                extremum_in_year(d, first, true)?,
-                extremum_in_year(d, last, false)?,
-            ))
+            let (first, last) = significant_range(value, year.significant_digits(), year.width())?;
+            Some((first_in(first)?, last_in(last)?))
         }
         (
             YearKind::Standard {
@@ -293,8 +294,8 @@ fn completion_span(d: &Date) -> Option<(BoundDate, BoundDate)> {
             None,
         ) => {
             let years = matching_years(digits)?;
-            let earliest = years.clone().find_map(|y| extremum_in_year(d, y, true))?;
-            let latest = years.rev().find_map(|y| extremum_in_year(d, y, false))?;
+            let earliest = years.clone().find_map(first_in)?;
+            let latest = years.rev().find_map(last_in)?;
             Some((earliest, latest))
         }
         // Only a four-digit year is masked.
@@ -305,19 +306,20 @@ fn completion_span(d: &Date) -> Option<(BoundDate, BoundDate)> {
 /// The year range denoted by a value with `S<precision>` significant digits
 /// over a `width`-digit form (ISO 8601-2 §4.4.3): keep the leading
 /// `precision` digits, sweep the rest 0..9. A year has at most 18 digits
-/// (decision D30), so the sweep tops out at `10^18 - 1` and fits `i64`.
-const fn significant_range(value: i64, precision: Option<u32>, width: u32) -> (i64, i64) {
-    let Some(p) = precision else {
-        return (value, value);
+/// (decision D30), so the sweep tops out at `10^18 - 1` and fits `i64`;
+/// `None` is a range outside `i64`, or more digits kept than the form has.
+fn significant_range(value: i64, precision: Option<u32>, width: u32) -> Option<(i64, i64)> {
+    let Some(kept) = precision else {
+        return Some((value, value));
     };
-    let modulus = 10_i64.pow(width - p);
-    let mag = value.abs();
-    let lo_mag = mag - mag.rem_euclid(modulus);
-    let hi_mag = lo_mag + (modulus - 1);
+    let modulus = 10_i64.checked_pow(width.checked_sub(kept)?)?;
+    let magnitude = value.checked_abs()?;
+    let low = magnitude.checked_sub(magnitude.rem_euclid(modulus))?;
+    let high = low.checked_add(modulus.checked_sub(1)?)?;
     if value < 0 {
-        (-hi_mag, -lo_mag)
+        Some((high.checked_neg()?, low.checked_neg()?))
     } else {
-        (lo_mag, hi_mag)
+        Some((low, high))
     }
 }
 
@@ -361,14 +363,19 @@ fn matching_years(digits: [Option<u8>; 4]) -> Option<impl DoubleEndedIterator<It
     Some((filled(0)?..=filled(9)?).filter(matches))
 }
 
-/// Earliest (`ascending`) or latest day within year `y` matching the
-/// month/day pattern of `d`, if the year admits one. Almost every pattern
+/// Earliest (`ascending`) or latest day within year `y` matching a date's
+/// month and day, if the year admits one. Almost every pattern
 /// resolves in the first year asked; only a February 29 that year lacks
 /// sends the caller on to the next completion. A season starts on the
 /// first day of its first month and ends on the last day of its last, in
 /// the next year when it wraps (D12).
-fn extremum_in_year(d: &Date, y: i64, ascending: bool) -> Option<BoundDate> {
-    let Some(month) = d.month() else {
+fn extremum_in_year(
+    y: i64,
+    month_field: Option<DateField>,
+    day_field: Option<DateField>,
+    ascending: bool,
+) -> Option<BoundDate> {
+    let Some(month) = month_field else {
         return Some(if ascending {
             BoundDate::first_of_year(y)
         } else {
@@ -396,7 +403,7 @@ fn extremum_in_year(d: &Date, y: i64, ascending: bool) -> Option<BoundDate> {
         months.reverse();
     }
     for m in months {
-        let Some(day) = d.day() else {
+        let Some(day) = day_field else {
             return Some(BoundDate {
                 year: y,
                 month: m,
@@ -473,7 +480,7 @@ pub(crate) const fn last_day(month: u8, leap: bool) -> Option<u8> {
 }
 
 /// Bounds of an interval: its start's earliest and its end's latest.
-fn interval_bounds(iv: &Interval) -> Bounds {
+const fn interval_bounds(iv: &Interval) -> Bounds {
     let earliest = match iv.start() {
         IntervalEndpoint::Open | IntervalEndpoint::OnOrBefore(_) => Bound::NegativeInfinity,
         IntervalEndpoint::Unknown => Bound::Unknown,
@@ -528,8 +535,8 @@ mod tests {
     // both ends negated, so the range still reads low to high.
     #[test]
     fn significant_range_splits_on_the_sign_at_zero() {
-        assert_eq!(significant_range(0, Some(2), 4), (0, 99));
-        assert_eq!(significant_range(-1985, Some(2), 4), (-1999, -1900));
+        assert_eq!(significant_range(0, Some(2), 4), Some((0, 99)));
+        assert_eq!(significant_range(-1985, Some(2), 4), Some((-1999, -1900)));
     }
 
     // `season_months` answers for the 21..=41 codes validation admits;
