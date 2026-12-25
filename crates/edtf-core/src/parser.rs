@@ -11,35 +11,6 @@
 //! problem was detected; sub-parsers receive a `base` offset so positions
 //! stay absolute inside intervals, sets and date-times.
 
-#![expect(
-    clippy::arithmetic_side_effects,
-    reason = "every flagged operation is bounded where it stands: slice indices by a length guard on the line above, digit values to 0-9 by the match arm that binds them, and the JDN forms by being computed in i128 so any i64 year fits. The operations that genuinely could leave range already use checked_/saturating_ and return an error rather than wrapping"
-)]
-#![expect(
-    clippy::indexing_slicing,
-    reason = "each index is preceded by the bounds check that justifies it, or indexes a fixed-size array whose length is in its type"
-)]
-#![expect(
-    clippy::as_conversions,
-    reason = "the operands are proven in range by the guard or type immediately above each cast, and try_from at these sites would add an unreachable error path"
-)]
-#![expect(
-    clippy::string_slice,
-    reason = "the slice boundaries are byte offsets the parser itself produced and has already proven to be char boundaries"
-)]
-#![expect(
-    clippy::missing_asserts_for_indexing,
-    reason = "the length guard immediately above the index is the assertion"
-)]
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "pub(crate) states the intended visibility even where the module tree makes it redundant today"
-)]
-#![expect(
-    clippy::single_char_lifetime_names,
-    reason = "'a is the conventional name for the single borrowed input's lifetime"
-)]
-
 use alloc::vec::Vec;
 
 use crate::types::{
@@ -61,11 +32,14 @@ pub(crate) fn parse(input: &str) -> Result<Edtf, ParseError> {
     {
         return Err(err(pos, "whitespace is not allowed"));
     }
-    match input.as_bytes()[0] {
-        b'{' | b'[' => parse_set(input),
-        _ if input.contains('/') => parse_interval(input),
-        _ if input.contains('T') => parse_datetime(input),
-        _ => parse_date_at(input, 0).map(Edtf::Date),
+    if input.starts_with(['{', '[']) {
+        parse_set(input)
+    } else if input.contains('/') {
+        parse_interval(input)
+    } else if input.contains('T') {
+        parse_datetime(input)
+    } else {
+        parse_date_at(input, 0).map(Edtf::Date)
     }
 }
 
@@ -76,198 +50,176 @@ const fn err(offset: usize, message: &'static str) -> ParseError {
 
 /// Byte offset of `part` (a slice borrowed from `whole`) within `whole`.
 fn offset_in(whole: &str, part: &str) -> usize {
-    (part.as_ptr() as usize).saturating_sub(whole.as_ptr() as usize)
+    part.as_ptr().addr().saturating_sub(whole.as_ptr().addr())
+}
+
+/// The value of an ASCII digit; `None` for any other byte.
+fn digit_value(byte: u8) -> Option<u8> {
+    byte.checked_sub(b'0').filter(|value| *value <= 9)
 }
 
 // ---------------------------------------------------------------- cursor
 
 /// A cursor over the input's bytes, carrying its offset in the original.
-struct Cur<'a> {
-    /// The bytes still being scanned.
-    b: &'a [u8],
-    /// Index of the next byte in `b`.
-    i: usize,
-    /// Offset of `b[0]` within the original input.
-    base: usize,
+struct Cur<'input> {
+    /// The bytes still to be scanned.
+    rest: &'input [u8],
+    /// Offset of the first byte of `rest` within the original input.
+    pos: usize,
 }
 
-impl<'a> Cur<'a> {
+impl<'input> Cur<'input> {
     /// A cursor over `s`, whose first byte sits at `base` in the original.
-    const fn new(s: &'a str, base: usize) -> Self {
+    const fn new(s: &'input str, base: usize) -> Self {
         Self {
-            b: s.as_bytes(),
-            i: 0,
-            base,
+            rest: s.as_bytes(),
+            pos: base,
         }
-    }
-
-    /// The current position, in the original input's coordinates.
-    const fn pos(&self) -> usize {
-        self.base + self.i
     }
 
     /// A parse error at the current position.
     const fn fail(&self, message: &'static str) -> ParseError {
-        err(self.pos(), message)
+        err(self.pos, message)
     }
 
     /// The next byte without consuming it.
-    fn peek(&self) -> Option<u8> {
-        self.b.get(self.i).copied()
+    const fn peek(&self) -> Option<u8> {
+        self.rest.first().copied()
     }
 
     /// Consume and return the next byte.
     fn bump(&mut self) -> Option<u8> {
-        let c = self.peek();
-        if c.is_some() {
-            self.i += 1;
-        }
-        c
+        let (byte, rest) = self.rest.split_first()?;
+        self.pos = self.pos.checked_add(1)?;
+        self.rest = rest;
+        Some(*byte)
     }
 
     /// Consume the next byte if it is `c`; report whether it was.
     fn eat(&mut self, c: u8) -> bool {
-        if self.peek() == Some(c) {
-            self.i += 1;
-            true
-        } else {
-            false
+        let found = self.peek() == Some(c);
+        if found {
+            self.bump();
         }
+        found
     }
 
     /// Whether the cursor has reached the end of its input.
     const fn eof(&self) -> bool {
-        self.i >= self.b.len()
+        self.rest.is_empty()
     }
 
-    /// Consume a trailing qualifier character, if one is present.
-    fn take_qualifier(&mut self) -> Option<Qualifier> {
-        let q = match self.peek()? {
-            b'?' => Qualifier {
-                uncertain: true,
-                approximate: false,
-            },
-            b'~' => Qualifier {
-                uncertain: false,
-                approximate: true,
-            },
-            b'%' => Qualifier {
-                uncertain: true,
-                approximate: true,
-            },
-            _ => return None,
+    /// Consume a qualifier character; without one, nothing is qualified.
+    fn take_qualifier(&mut self) -> Qualifier {
+        let (uncertain, approximate) = match self.peek() {
+            Some(b'?') => (true, false),
+            Some(b'~') => (false, true),
+            Some(b'%') => (true, true),
+            _ => return Qualifier::default(),
         };
-        self.i += 1;
-        Some(q)
-    }
-
-    /// Consume consecutive digits into an i64; returns (value, digit count).
-    fn take_number(&mut self) -> Result<(i64, usize), ParseError> {
-        let start = self.i;
-        let mut v: i64 = 0;
-        while let Some(d @ b'0'..=b'9') = self.peek() {
-            self.i += 1;
-            v = v
-                .checked_mul(10)
-                .and_then(|x| x.checked_add(i64::from(d - b'0')))
-                .ok_or_else(|| err(self.base + start, "number out of supported range"))?;
+        self.bump();
+        Qualifier {
+            uncertain,
+            approximate,
         }
-        Ok((v, self.i - start))
     }
 
-    /// Two characters, each a digit or `X`.
-    fn take_two(&mut self, what: &'static str) -> Result<[Option<u8>; 2], ParseError> {
-        let mut out = [None; 2];
-        for slot in &mut out {
-            match self.bump() {
-                Some(d @ b'0'..=b'9') => *slot = Some(d - b'0'),
-                Some(b'X') => *slot = None,
-                _ => {
-                    return Err(ParseError {
-                        message: match what {
-                            "month" => "month must be two digits (or X)",
-                            _ => "day must be two digits (or X)",
-                        },
-                        offset: self.base + self.i.saturating_sub(1),
-                    });
-                }
+    /// Consume the next byte if it is a digit, and return the digit's value.
+    fn take_digit(&mut self) -> Option<u8> {
+        let digit = self.peek().and_then(digit_value)?;
+        self.bump();
+        Some(digit)
+    }
+
+    /// Consume consecutive digits into an `i64`; `None` when there are none.
+    fn take_number(&mut self) -> Result<Option<i64>, ParseError> {
+        let start = self.pos;
+        let mut number = None;
+        while let Some(digit) = self.take_digit() {
+            let value = number
+                .unwrap_or(0_i64)
+                .checked_mul(10)
+                .and_then(|tens| tens.checked_add(i64::from(digit)))
+                .ok_or_else(|| err(start, "number out of supported range"))?;
+            number = Some(value);
+        }
+        Ok(number)
+    }
+
+    /// Consume two digits as one number, or refuse with `message` at the
+    /// first of them.
+    fn take_pair(&mut self, message: &'static str) -> Result<u8, ParseError> {
+        let start = self.pos;
+        self.take_digit()
+            .zip(self.take_digit())
+            .and_then(|(tens, ones)| tens.checked_mul(10)?.checked_add(ones))
+            .ok_or_else(|| err(start, message))
+    }
+
+    /// Consume `N` characters, each a digit or `X` (`None`), or refuse with
+    /// `message` at the last character read.
+    fn take_masked<const N: usize>(
+        &mut self,
+        message: &'static str,
+    ) -> Result<[Option<u8>; N], ParseError> {
+        let mut slots = [None; N];
+        for slot in &mut slots {
+            let byte = self.bump();
+            *slot = byte.and_then(digit_value);
+            if slot.is_none() && byte != Some(b'X') {
+                return Err(err(self.pos.saturating_sub(1), message));
             }
         }
-        Ok(out)
+        Ok(slots)
+    }
+
+    /// Consume an `S<digits>` significant-digit suffix onto `year`, if one is
+    /// present. A missing count is a count of zero, which no year admits.
+    fn take_significant_digits(&mut self, year: Year) -> Result<Year, ParseError> {
+        let marker = self.pos;
+        if !self.eat(b'S') {
+            return Ok(year);
+        }
+        let count_off = self.pos;
+        let count = self.take_number()?.unwrap_or(0);
+        year.with_significant_digits(u32::try_from(count).unwrap_or(u32::MAX))
+            .map_err(|e| {
+                let masked = e.message() == ValueError::SIGNIFICANT_MASKED;
+                at(e, if masked { marker } else { count_off })
+            })
     }
 }
 
 // ---------------------------------------------------------------- dates
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one linear scan; splitting scatters the offset bookkeeping"
-)]
 /// Parse a date whose first byte sits at `base` in the original input.
-pub(crate) fn parse_date_at(s: &str, base: usize) -> Result<Date, ParseError> {
+fn parse_date_at(s: &str, base: usize) -> Result<Date, ParseError> {
     // Every caller (dispatcher, interval endpoints, set elements) rejects
     // empty slices with its own message first; a graceful error beats a
-    // panic if that invariant ever breaks.
+    // misleading one if that invariant ever breaks.
     if s.is_empty() {
         return Err(err(base, "empty date"));
     }
-    if s.as_bytes()[0] == b'Y' {
+    if s.starts_with('Y') {
         return parse_prefixed_year(s, base);
     }
     let mut c = Cur::new(s, base);
 
     // Year: optional individual qualifier, optional '-', exactly four digit/X.
-    let mut year_qual = Qualifier::default();
-    if let Some(q) = c.take_qualifier() {
-        year_qual.merge(q);
-    }
+    let mut year_qual = c.take_qualifier();
+    let sign_off = c.pos;
     let negative = c.eat(b'-');
-    let year_off = c.pos();
-    let mut digits = [None; 4];
-    for slot in &mut digits {
-        match c.bump() {
-            Some(d @ b'0'..=b'9') => *slot = Some(d - b'0'),
-            Some(b'X') => *slot = None,
-            _ => {
-                return Err(err(
-                    c.pos().saturating_sub(1),
-                    "year must have exactly four digits (or X)",
-                ));
-            }
-        }
-    }
-    let mut year = Year::new(YearKind::Standard { negative, digits }).map_err(|e| {
+    let year_off = c.pos;
+    let digits = c.take_masked("year must have exactly four digits (or X)")?;
+    let written = Year::new(YearKind::Standard { negative, digits }).map_err(|e| {
         // A sign that makes no year is reported at the sign itself.
-        at(
-            e,
-            year_off - usize::from(e.message() == ValueError::NEGATIVE_ZERO),
-        )
+        let signed_zero = e.message() == ValueError::NEGATIVE_ZERO;
+        at(e, if signed_zero { sign_off } else { year_off })
     })?;
-
-    // Optional S<digits> significant-digit suffix (year-precision only). A
-    // missing count is a count of zero, which no year admits.
-    if c.eat(b'S') {
-        let marker = c.pos() - 1;
-        let count_off = c.pos();
-        let (n, _) = c.take_number()?;
-        year = year
-            .with_significant_digits(u32::try_from(n).unwrap_or(u32::MAX))
-            .map_err(|e| {
-                at(
-                    e,
-                    if e.message() == ValueError::SIGNIFICANT_MASKED {
-                        marker
-                    } else {
-                        count_off
-                    },
-                )
-            })?;
-    }
+    let year = c.take_significant_digits(written)?;
 
     // Optional trailing qualifier (group: year, or complete if year-only).
-    if let Some(q) = c.take_qualifier() {
-        year_qual.merge(q);
-    }
+    year_qual.merge(c.take_qualifier());
 
     if c.eof() {
         return finish_date(
@@ -286,17 +238,13 @@ pub(crate) fn parse_date_at(s: &str, base: usize) -> Result<Date, ParseError> {
     }
 
     // Month.
-    let mut month_qual = Qualifier::default();
-    if let Some(q) = c.take_qualifier() {
-        month_qual.merge(q);
-    }
-    let month_off = c.pos();
-    let month_digits = c.take_two("month")?;
-    if let Some(q) = c.take_qualifier() {
-        // Group qualification: applies to this component and everything left.
-        month_qual.merge(q);
-        year_qual.merge(q);
-    }
+    let mut month_qual = c.take_qualifier();
+    let month_off = c.pos;
+    let month_digits = c.take_masked("month must be two digits (or X)")?;
+    // Group qualification: applies to this component and everything left.
+    let month_group = c.take_qualifier();
+    month_qual.merge(month_group);
+    year_qual.merge(month_group);
 
     if c.eof() {
         let month = field(month_digits, month_qual, month_off)?;
@@ -313,18 +261,14 @@ pub(crate) fn parse_date_at(s: &str, base: usize) -> Result<Date, ParseError> {
     }
 
     // Day.
-    let mut day_qual = Qualifier::default();
-    if let Some(q) = c.take_qualifier() {
-        day_qual.merge(q);
-    }
-    let day_off = c.pos();
-    let day_digits = c.take_two("day")?;
-    if let Some(q) = c.take_qualifier() {
-        // Trailing qualifier after the last component = complete qualification.
-        day_qual.merge(q);
-        month_qual.merge(q);
-        year_qual.merge(q);
-    }
+    let mut day_qual = c.take_qualifier();
+    let day_off = c.pos;
+    let day_digits = c.take_masked("day must be two digits (or X)")?;
+    // Trailing qualifier after the last component = complete qualification.
+    let complete = c.take_qualifier();
+    day_qual.merge(complete);
+    month_qual.merge(complete);
+    year_qual.merge(complete);
     if !c.eof() {
         return Err(c.fail("unexpected characters after day"));
     }
@@ -378,28 +322,33 @@ fn parse_prefixed_year(s: &str, base: usize) -> Result<Date, ParseError> {
     let mut c = Cur::new(s, base);
     c.eat(b'Y');
     let negative = c.eat(b'-');
-    let value_off = c.pos();
+    let value_off = c.pos;
     let out_of_range = || err(value_off, ValueError::YEAR_RANGE);
-    let (mantissa, mantissa_len) = c.take_number().map_err(|_too_wide| out_of_range())?;
-    if mantissa_len == 0 {
-        return Err(c.fail("expected digits after 'Y'"));
-    }
+    let leading_zero = c.peek() == Some(b'0');
+    let mantissa = c
+        .take_number()
+        .map_err(|_too_wide| out_of_range())?
+        .ok_or_else(|| err(value_off, "expected digits after 'Y'"))?;
     // Leading zeros are only meaningful in four-digit years (P1 4.5); in a
     // Y-year they would also desynchronize the S-digit budget from the
     // canonical (zero-stripped) rendering (decision D20).
-    if mantissa > 0 && mantissa_len as u64 != u64::from(mantissa.ilog10() + 1) {
+    if mantissa > 0 && leading_zero {
         return Err(err(
             value_off,
             "leading zeros are not allowed in Y-prefixed years",
         ));
     }
-    let signed = if negative { -mantissa } else { mantissa };
+    let signed = if negative {
+        mantissa.checked_neg().ok_or_else(out_of_range)?
+    } else {
+        mantissa
+    };
     let kind = if c.eat(b'E') {
-        let exp_off = c.pos();
-        let (exponent, exp_len) = c.take_number().map_err(|_too_wide| out_of_range())?;
-        if exp_len == 0 {
-            return Err(err(exp_off, "expected digits after exponent 'E'"));
-        }
+        let exp_off = c.pos;
+        let exponent = c
+            .take_number()
+            .map_err(|_too_wide| out_of_range())?
+            .ok_or_else(|| err(exp_off, "expected digits after exponent 'E'"))?;
         YearKind::Exponential {
             significand: signed,
             exponent: u32::try_from(exponent).unwrap_or(u32::MAX),
@@ -407,18 +356,9 @@ fn parse_prefixed_year(s: &str, base: usize) -> Result<Date, ParseError> {
     } else {
         YearKind::Big { value: signed }
     };
-    let mut year = Year::new(kind).map_err(|e| at(e, value_off))?;
-    if c.eat(b'S') {
-        let count_off = c.pos();
-        let (n, _) = c.take_number()?;
-        year = year
-            .with_significant_digits(u32::try_from(n).unwrap_or(u32::MAX))
-            .map_err(|e| at(e, count_off))?;
-    }
-    let mut qualifier = Qualifier::default();
-    if let Some(q) = c.take_qualifier() {
-        qualifier.merge(q);
-    }
+    let written = Year::new(kind).map_err(|e| at(e, value_off))?;
+    let year = c.take_significant_digits(written)?;
+    let qualifier = c.take_qualifier();
     if !c.eof() {
         return Err(c.fail(ValueError::Y_YEAR_ONLY));
     }
@@ -435,7 +375,7 @@ fn parse_datetime(s: &str) -> Result<Edtf, ParseError> {
         return Err(err(0, "datetime requires 'T'"));
     };
     let date = parse_plain_complete_date(date_part)?;
-    let time = parse_time(time_part, date_part.len() + 1)?;
+    let time = parse_time(time_part, offset_in(s, time_part))?;
     DateTime::new(date, time)
         .map(Edtf::DateTime)
         .map_err(|e| at(e, 0))
@@ -444,231 +384,211 @@ fn parse_datetime(s: &str) -> Result<Edtf, ParseError> {
 /// Date-times exist only at level 0: a plain, complete, unqualified
 /// YYYY-MM-DD (Annex A.4.3).
 fn parse_plain_complete_date(s: &str) -> Result<Date, ParseError> {
-    let b = s.as_bytes();
-    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+    let [y1, y2, y3, y4, b'-', m1, m2, b'-', d1, d2] = *s.as_bytes() else {
         return Err(err(0, "date-times require a complete YYYY-MM-DD date"));
-    }
-    let digit = |i: usize| -> Result<Option<u8>, ParseError> {
-        match b[i] {
-            d @ b'0'..=b'9' => Ok(Some(d - b'0')),
-            _ => Err(err(i, "date-times require a plain all-digit date")),
-        }
     };
-    let digits = [digit(0)?, digit(1)?, digit(2)?, digit(3)?];
+    // `None` would be an unspecified digit, so no other byte may pass as one.
+    let digit = |offset: usize, byte: u8| {
+        digit_value(byte)
+            .map(Some)
+            .ok_or_else(|| err(offset, "date-times require a plain all-digit date"))
+    };
+    let digits = [digit(0, y1)?, digit(1, y2)?, digit(2, y3)?, digit(3, y4)?];
     let year = Year::new(YearKind::Standard {
         negative: false,
         digits,
     })
     .map_err(|e| at(e, 0))?;
-    let month = field([digit(5)?, digit(6)?], Qualifier::default(), 5)?;
-    let day = field([digit(8)?, digit(9)?], Qualifier::default(), 8)?;
+    let month = field([digit(5, m1)?, digit(6, m2)?], Qualifier::default(), 5)?;
+    let day = field([digit(8, d1)?, digit(9, d2)?], Qualifier::default(), 8)?;
     finish_date(year, Some(month), Some(day), 5, 8)
 }
 
 /// Parse the time half of a date-time.
 fn parse_time(s: &str, base: usize) -> Result<Time, ParseError> {
-    let b = s.as_bytes();
-    if b.len() < 8 || b[2] != b':' || b[5] != b':' {
+    if !matches!(s.as_bytes(), [_, _, b':', _, _, b':', _, _, ..]) {
         return Err(err(base, "time must be hh:mm:ss"));
     }
-    let two = |i: usize| -> Result<u8, ParseError> {
-        match (b[i], b[i + 1]) {
-            (t @ b'0'..=b'9', o @ b'0'..=b'9') => Ok((t - b'0') * 10 + (o - b'0')),
-            _ => Err(err(base + i, "time components must be two digits")),
-        }
-    };
-    let hour = two(0)?;
-    let minute = two(3)?;
-    let second = two(6)?;
+    let digits = "time components must be two digits";
+    let mut c = Cur::new(s, base);
+    let hour = c.take_pair(digits)?;
+    c.eat(b':');
+    let minute_off = c.pos;
+    let minute = c.take_pair(digits)?;
+    c.eat(b':');
+    let second_off = c.pos;
+    let second = c.take_pair(digits)?;
     let time = Time::new(hour, minute, second, None).map_err(|e| {
         let component = if e.message() == ValueError::MINUTE {
-            3
+            minute_off
         } else if e.message() == ValueError::SECOND {
-            6
+            second_off
         } else {
-            0
+            base
         };
-        at(e, base + component)
+        at(e, component)
     })?;
-    let rest = &s[8..];
-    let shift = if rest.is_empty() {
-        None
-    } else if rest == "Z" {
-        Some(TimeShift::UTC)
-    } else {
-        Some(parse_shift(rest, base + 8)?)
+    let shift = match *c.rest {
+        [] => None,
+        [b'Z'] => Some(TimeShift::UTC),
+        _ => Some(parse_shift(c)?),
     };
     Ok(time.with_shift(shift))
 }
 
-/// Parse a UTC designator or numeric time-zone shift.
-fn parse_shift(s: &str, base: usize) -> Result<TimeShift, ParseError> {
-    let b = s.as_bytes();
-    let negative = match b[0] {
-        b'+' => false,
-        b'-' => true,
-        _ => return Err(err(base, "time shift must be Z, +hh, +hh:mm or negative")),
+/// Parse the numeric time-zone shift that is the rest of `c`.
+fn parse_shift(mut c: Cur<'_>) -> Result<TimeShift, ParseError> {
+    let sign_off = c.pos;
+    let negative = c.eat(b'-');
+    if !negative && !c.eat(b'+') {
+        return Err(err(
+            sign_off,
+            "time shift must be Z, +hh, +hh:mm or negative",
+        ));
+    }
+    let hours_only = match *c.rest {
+        [_, _] => true,
+        [_, _, b':', _, _] => false,
+        _ => return Err(err(sign_off, "time shift must be \u{b1}hh or \u{b1}hh:mm")),
     };
-    let (hours, minutes, hours_only) = match b.len() {
-        3 => {
-            let h = shift_two(b, 1, base)?;
-            (h, 0, true)
-        }
-        6 if b[3] == b':' => {
-            let h = shift_two(b, 1, base)?;
-            let m = shift_two(b, 4, base)?;
-            (h, m, false)
-        }
-        _ => return Err(err(base, "time shift must be \u{b1}hh or \u{b1}hh:mm")),
-    };
+    let digits = "time shift components must be two digits";
+    let hours = c.take_pair(digits)?;
+    c.eat(b':');
+    let minutes_off = c.pos;
+    let minutes = if hours_only { 0 } else { c.take_pair(digits)? };
     if minutes > 59 {
-        return Err(err(base + 4, "shift minutes must be 00-59"));
+        return Err(err(minutes_off, "shift minutes must be 00-59"));
     }
-    let total = i16::from(hours) * 60 + i16::from(minutes);
-    if negative && total == 0 {
-        return Err(err(base, "negative zero time shift is not allowed"));
+    if negative && hours == 0 && minutes == 0 {
+        return Err(err(sign_off, "negative zero time shift is not allowed"));
     }
-    TimeShift::offset(if negative { -total } else { total }, hours_only).map_err(|e| at(e, base))
-}
-
-/// Read a two-digit shift component at `i`.
-const fn shift_two(b: &[u8], i: usize, base: usize) -> Result<u8, ParseError> {
-    match (b[i], b[i + 1]) {
-        (t @ b'0'..=b'9', o @ b'0'..=b'9') => Ok((t - b'0') * 10 + (o - b'0')),
-        _ => Err(err(base + i, "time shift components must be two digits")),
-    }
+    let sign = if negative { -1 } else { 1 };
+    let total = i16::from(hours)
+        .checked_mul(60)
+        .and_then(|total| total.checked_add(i16::from(minutes)))
+        .and_then(|total| total.checked_mul(sign))
+        .ok_or_else(|| err(sign_off, ValueError::SHIFT_RANGE))?;
+    TimeShift::offset(total, hours_only).map_err(|e| at(e, sign_off))
 }
 
 // ---------------------------------------------------------------- intervals
 
 /// Parse an interval expression.
 fn parse_interval(s: &str) -> Result<Edtf, ParseError> {
-    let mut parts = s.splitn(3, '/');
-    let start_str = parts.next().unwrap_or("");
-    let end_str = parts
-        .next()
-        .ok_or_else(|| err(s.len(), "interval requires '/'"))?;
-    if parts.next().is_some() {
+    let Some((start_str, end_str)) = s.split_once('/') else {
+        return Err(err(s.len(), "interval requires '/'"));
+    };
+    if let Some(extra) = end_str.matches('/').next() {
         return Err(err(
-            offset_in(s, end_str) + end_str.len(),
+            offset_in(s, extra),
             "interval must contain exactly one '/'",
         ));
     }
-    let start = parse_endpoint(start_str, offset_in(s, start_str), true)?;
-    let end = parse_endpoint(end_str, offset_in(s, end_str), false)?;
+    let end_off = offset_in(s, end_str);
+    let start = parse_endpoint(s, start_str, true)?;
+    let end = parse_endpoint(s, end_str, false)?;
     Interval::new(start, end).map(Edtf::Interval).map_err(|e| {
-        at(
-            e,
-            if e.message() == ValueError::INTERVAL_ORDER {
-                offset_in(s, end_str)
-            } else {
-                0
-            },
-        )
+        let misordered = e.message() == ValueError::INTERVAL_ORDER;
+        at(e, if misordered { end_off } else { 0 })
     })
 }
 
-/// Parse one interval endpoint. A `..` on the wrong side is refused here,
-/// at its text, before the date beside it is read.
-fn parse_endpoint(s: &str, base: usize, is_start: bool) -> Result<IntervalEndpoint, ParseError> {
+/// Parse one endpoint of the interval `whole`. A `..` on the wrong side is
+/// refused here, at its text, before the date beside it is read.
+fn parse_endpoint(whole: &str, s: &str, is_start: bool) -> Result<IntervalEndpoint, ParseError> {
     if s.is_empty() {
         return Ok(IntervalEndpoint::Unknown);
     }
     if s == ".." {
         return Ok(IntervalEndpoint::Open);
     }
-    if let Some(rest) = s.strip_prefix("..") {
+    if let Some(date) = s.strip_prefix("..") {
         if !is_start {
-            return Err(err(base, ValueError::END_ON_OR_BEFORE));
+            return Err(err(offset_in(whole, s), ValueError::END_ON_OR_BEFORE));
         }
-        return Ok(IntervalEndpoint::OnOrBefore(parse_date_at(rest, base + 2)?));
+        return parse_date_at(date, offset_in(whole, date)).map(IntervalEndpoint::OnOrBefore);
     }
-    if let Some(rest) = s.strip_suffix("..") {
+    if let Some(date) = s.strip_suffix("..") {
         if is_start {
-            return Err(err(base + rest.len(), ValueError::START_ON_OR_AFTER));
+            // A start opens the interval, so its length is an offset in it.
+            return Err(err(date.len(), ValueError::START_ON_OR_AFTER));
         }
-        return Ok(IntervalEndpoint::OnOrAfter(parse_date_at(rest, base)?));
+        return parse_date_at(date, offset_in(whole, date)).map(IntervalEndpoint::OnOrAfter);
     }
-    Ok(IntervalEndpoint::Date(parse_date_at(s, base)?))
+    parse_date_at(s, offset_in(whole, s)).map(IntervalEndpoint::Date)
 }
 
 // ---------------------------------------------------------------- sets
 
 /// Parse a set expression.
 fn parse_set(s: &str) -> Result<Edtf, ParseError> {
-    let b = s.as_bytes();
-    let (kind, close) = match b[0] {
-        b'{' => (SetKind::AllMembers, b'}'),
-        _ => (SetKind::OneMember, b']'),
+    let (kind, close) = if s.starts_with('{') {
+        (SetKind::AllMembers, '}')
+    } else {
+        (SetKind::OneMember, ']')
     };
-    if b.len() < 2 || b[b.len() - 1] != close {
+    let Some(inner) = s
+        .strip_prefix(['{', '['])
+        .and_then(|rest| rest.strip_suffix(close))
+    else {
         return Err(err(s.len().saturating_sub(1), "unterminated set"));
-    }
-    let inner = &s[1..s.len() - 1];
+    };
     if inner.is_empty() {
         return Err(err(1, ValueError::SET_EMPTY));
     }
-    if let Some(pos) = inner
-        .bytes()
-        .position(|c| matches!(c, b'{' | b'}' | b'[' | b']'))
-    {
-        return Err(err(1 + pos, "sets cannot nest"));
+    if let Some(bracket) = inner.matches(['{', '}', '[', ']']).next() {
+        return Err(err(offset_in(s, bracket), "sets cannot nest"));
     }
     let mut elements = Vec::new();
     for part in inner.split(',') {
-        let part_off = offset_in(s, part);
         if part.is_empty() {
-            return Err(err(part_off, "empty set element"));
+            return Err(err(offset_in(s, part), "empty set element"));
         }
-        elements.push(parse_set_element(part, part_off)?);
+        elements.push(parse_set_element(s, part)?);
     }
     Set::new(kind, elements)
         .map(Edtf::Set)
         .map_err(|e| at(e, 1))
 }
 
-/// Parse one set element, which may itself be a range.
-fn parse_set_element(p: &str, base: usize) -> Result<SetElement, ParseError> {
-    if p == ".." {
+/// Parse one element of the set `whole`, which may itself be a range.
+fn parse_set_element(whole: &str, element: &str) -> Result<SetElement, ParseError> {
+    let base = offset_in(whole, element);
+    if element == ".." {
         return Err(err(base, "'..' alone is not a set element"));
     }
-    if let Some(rest) = p.strip_prefix("..") {
-        return Ok(SetElement::OnOrBefore(parse_date_at(rest, base + 2)?));
+    if let Some(date) = element.strip_prefix("..") {
+        return parse_date_at(date, offset_in(whole, date)).map(SetElement::OnOrBefore);
     }
-    if let Some(rest) = p.strip_suffix("..") {
-        return Ok(SetElement::OnOrAfter(parse_date_at(rest, base)?));
+    if let Some(date) = element.strip_suffix("..") {
+        return parse_date_at(date, base).map(SetElement::OnOrAfter);
     }
-    if let Some(idx) = p.find("..") {
-        let (a, b) = (&p[..idx], &p[idx + 2..]);
-        let end_off = base + idx + 2;
-        if b.contains("..") {
-            return Err(err(end_off, "set element cannot contain multiple '..'"));
-        }
-        let from = parse_date_at(a, base)?;
-        let to = parse_date_at(b, end_off)?;
-        // A range of the start alone breaks only the start's own rules
-        // (D27), so asking it first places those errors at the start.
-        SetRange::new(from, from).map_err(|e| at(e, base))?;
-        return SetRange::new(from, to)
-            .map(SetElement::Range)
-            .map_err(|e| at(e, end_off));
+    let Some((start, end)) = element.split_once("..") else {
+        return parse_date_at(element, base).map(SetElement::Date);
+    };
+    let end_off = offset_in(whole, end);
+    if end.contains("..") {
+        return Err(err(end_off, "set element cannot contain multiple '..'"));
     }
-    Ok(SetElement::Date(parse_date_at(p, base)?))
+    let from = parse_date_at(start, base)?;
+    let to = parse_date_at(end, end_off)?;
+    // A range of the start alone breaks only the start's own rules (D27), so
+    // asking it first places those errors at the start.
+    SetRange::new(from, from).map_err(|e| at(e, base))?;
+    SetRange::new(from, to)
+        .map(SetElement::Range)
+        .map_err(|e| at(e, end_off))
 }
 
 // ------------------------------------------------------------ guard tests
 //
 // The parser's own callers already exclude the inputs below, so these
 // defensive arms are unreachable through `parse`. They are the contract for
-// misuse of the private/`pub(crate)` entry points — a positioned error or a
-// panic, never a silent wrong answer — and only a white-box test can pin it.
+// misuse of the private entry points — a positioned error, never a silent
+// wrong answer — and only a white-box test can pin it.
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::unwrap_used,
-        reason = "test code: a panic here is the failure signal, not a crash path"
-    )]
 
     use super::*;
 
@@ -676,7 +596,7 @@ mod tests {
     /// positioned error rather than an index panic on the first byte.
     #[test]
     fn empty_date_slice_errors_at_its_base_offset() {
-        let e = parse_date_at("", 7).unwrap_err();
+        let e = parse_date_at("", 7).expect_err("the input is refused");
         assert_eq!(e.message, "empty date");
         assert_eq!(e.offset, 7);
     }
@@ -708,7 +628,7 @@ mod tests {
     /// missing second half is reported at end of input.
     #[test]
     fn interval_without_a_slash_errors_at_end_of_input() {
-        let e = parse_interval("1985").unwrap_err();
+        let e = parse_interval("1985").expect_err("the input is refused");
         assert_eq!(e.message, "interval requires '/'");
         assert_eq!(e.offset, 4);
     }
@@ -717,7 +637,7 @@ mod tests {
     /// split fails and the error must say so.
     #[test]
     fn datetime_without_t_errors() {
-        let e = parse_datetime("1985-04-12").unwrap_err();
+        let e = parse_datetime("1985-04-12").expect_err("the input is refused");
         assert_eq!(e.message, "datetime requires 'T'");
         assert_eq!(e.offset, 0);
     }
@@ -738,7 +658,7 @@ mod tests {
 
     /// Assert `input` fails with exactly this message at exactly this offset.
     fn assert_err(input: &str, message: &str, offset: usize) {
-        let e = parse(input).unwrap_err();
+        let e = parse(input).expect_err(input);
         assert_eq!((e.message, e.offset), (message, offset), "{input:?}");
     }
 
@@ -772,7 +692,7 @@ mod tests {
     fn masked_digits_admit_only_matching_completions() {
         assert_err("1985-X4-31", ValueError::DAY_RANGE, 8);
         assert_err("XXX1-02-29", ValueError::DAY_RANGE, 8);
-        parse("XXX4-02-29").unwrap();
+        parse("XXX4-02-29").expect("a year ending in 4 can be leap");
     }
 
     /// The S-digit count must be at least 1 and within the digit count, and
@@ -839,7 +759,7 @@ mod tests {
     /// before the start is out of order.
     #[test]
     fn a_one_day_interval_is_in_order() {
-        parse("1985-01-01/1985-01-01").unwrap();
+        parse("1985-01-01/1985-01-01").expect("one day is in order");
     }
 
     /// `{}` is a terminated set with nothing in it, not an unterminated one.

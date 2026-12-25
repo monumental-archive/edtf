@@ -22,38 +22,8 @@
 //! - Open interval ends (`..`) are infinite; unknown ends (empty) are
 //!   [`Bound::Unknown`].
 
-#![expect(
-    clippy::arithmetic_side_effects,
-    reason = "every flagged operation is bounded where it stands: slice indices by a length guard on the line above, digit values to 0-9 by the match arm that binds them, and the JDN forms by being computed in i128 so any i64 year fits. The operations that genuinely could leave range already use checked_/saturating_ and return an error rather than wrapping"
-)]
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "pub(crate) states the intended visibility even where the module tree makes it redundant today"
-)]
-#![expect(
-    clippy::absolute_paths,
-    reason = "a one-use std path written in full at the call site is clearer than an import that only appears once"
-)]
-#![expect(
-    clippy::as_conversions,
-    reason = "the operands are proven in range by the guard or type immediately above each cast, and try_from at these sites would add an unreachable error path"
-)]
-#![expect(
-    clippy::indexing_slicing,
-    reason = "each index is preceded by the bounds check that justifies it, or indexes a fixed-size array whose length is in its type"
-)]
-#![expect(
-    clippy::unreachable,
-    reason = "an unreachable! whose comment names the caller-side check that makes it unreachable — a deliberate assertion of an invariant, not an unhandled case"
-)]
-#![expect(
-    clippy::exhaustive_structs,
-    reason = "these types are the public data model of an ISO 8601-2 value; the spec fixes their fields, so a non_exhaustive that promised future additions would be a promise this format cannot make"
-)]
-#![expect(
-    clippy::exhaustive_enums,
-    reason = "these enums enumerate what ISO 8601-2 defines; the spec fixes the variants, so non_exhaustive would promise additions the format cannot make"
-)]
+use alloc::{vec, vec::Vec};
+use core::fmt;
 
 use crate::types::{
     Date, DateField, Edtf, Interval, IntervalEndpoint, Set, SetElement, ValueError, YearKind,
@@ -130,17 +100,19 @@ impl BoundDate {
     /// (Fliegel–Van Flandern / Richards), so every `i64` year is safe.
     #[must_use]
     #[expect(
-        clippy::shadow_reuse,
-        reason = "the JDN form rebinds y and m as the published derivation does, step by step; renaming each step would break the correspondence to the source"
+        clippy::arithmetic_side_effects,
+        reason = "each operand is widened to i128 from an i64 or a u8 in this function, and the largest term is 365 times the year, so no step can leave i128"
     )]
     pub const fn julian_day_number(self) -> i128 {
-        let y = self.year as i128;
-        let m = self.month as i128;
-        let d = self.day as i128;
-        let a = (14 - m).div_euclid(12);
-        let y = y + 4800 - a;
-        let m = m + 12 * a - 3;
-        d + (153 * m + 2).div_euclid(5) + 365 * y + y.div_euclid(4) - y.div_euclid(100)
+        let month = self.month as i128;
+        // The published form counts years from 1 March 4801 BC, so that a
+        // leap day ends its year: January and February are months 10 and 11
+        // of the year before.
+        let borrow = (14 - month).div_euclid(12);
+        let y = self.year as i128 + 4800 - borrow;
+        let m = month + 12 * borrow - 3;
+        self.day as i128 + (153 * m + 2).div_euclid(5) + 365 * y + y.div_euclid(4)
+            - y.div_euclid(100)
             + y.div_euclid(400)
             - 32045
     }
@@ -158,13 +130,13 @@ impl BoundDate {
     pub fn next_day(self) -> Option<Self> {
         if self.day < last_day(self.month, is_leap(self.year)) {
             Some(Self {
-                day: self.day + 1,
+                day: self.day.checked_add(1)?,
                 ..self
             })
         } else if self.month < 12 {
             Some(Self {
                 year: self.year,
-                month: self.month + 1,
+                month: self.month.checked_add(1)?,
                 day: 1,
             })
         } else {
@@ -189,11 +161,11 @@ impl BoundDate {
     pub fn previous_day(self) -> Option<Self> {
         if self.day > 1 {
             Some(Self {
-                day: self.day - 1,
+                day: self.day.checked_sub(1)?,
                 ..self
             })
         } else if self.month > 1 {
-            let month = self.month - 1;
+            let month = self.month.checked_sub(1)?;
             Some(Self {
                 year: self.year,
                 month,
@@ -227,8 +199,8 @@ impl BoundDate {
     }
 }
 
-impl core::fmt::Display for BoundDate {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl fmt::Display for BoundDate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.year < 0 {
             write!(
                 f,
@@ -245,6 +217,10 @@ impl core::fmt::Display for BoundDate {
 
 /// One side of a [`Bounds`] result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "ISO 8601-2:2019 10.2 gives an interval end three forms, a date, open and unknown, and an open end is one infinity at the start and the other at the end"
+)]
 pub enum Bound {
     /// Unbounded in the past (open interval start, `..date` endpoints).
     NegativeInfinity,
@@ -259,6 +235,7 @@ pub enum Bound {
 
 /// The earliest and latest calendar day an expression touches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Bounds {
     /// Earliest calendar day (inclusive).
     pub earliest: Bound,
@@ -410,7 +387,7 @@ fn extremum_in_year(d: &Date, y: i64, ascending: bool) -> Option<BoundDate> {
                 day: 1,
             });
         }
-        let year = if wraps { y + 1 } else { y };
+        let year = if wraps { y.checked_add(1)? } else { y };
         return Some(BoundDate {
             year,
             month: last,
@@ -450,19 +427,19 @@ fn extremum_in_year(d: &Date, y: i64, ascending: bool) -> Option<BoundDate> {
 
 /// Every month value a (possibly masked) month field admits: its own value
 /// when specified, else the calendar months 01–12 its digits match (D14).
-pub(crate) fn month_candidates_of(f: DateField) -> alloc::vec::Vec<u8> {
+pub(crate) fn month_candidates_of(f: DateField) -> Vec<u8> {
     f.value().map_or_else(
         || (1..=12).filter(|v| field_matches(f, *v)).collect(),
-        |v| alloc::vec![v],
+        |v| vec![v],
     )
 }
 
 /// Every day value a (possibly masked) day field admits: its own value when
 /// it is 1–31, else the days 1–31 its digits match.
-pub(crate) fn day_candidates_of(f: DateField) -> alloc::vec::Vec<u8> {
+pub(crate) fn day_candidates_of(f: DateField) -> Vec<u8> {
     match f.value() {
-        Some(v) if (1..=31).contains(&v) => alloc::vec![v],
-        Some(_) => alloc::vec::Vec::new(),
+        Some(v) if (1..=31).contains(&v) => vec![v],
+        Some(_) => Vec::new(),
         None => (1..=31).filter(|v| field_matches(f, *v)).collect(),
     }
 }
@@ -543,10 +520,6 @@ fn set_bounds(s: &Set) -> Bounds {
 /// by calling the private function a caller would have to misuse.
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::let_underscore_untyped,
-        reason = "the discarded value's type is fixed by the call it comes from"
-    )]
     use super::{BoundDate, last_day, season_months, significant_range};
 
     // The sign split sits exactly at zero: year 0 sweeps upward like any
