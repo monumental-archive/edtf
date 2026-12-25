@@ -306,11 +306,7 @@ fn completion_span(d: &Date) -> Option<(BoundDate, BoundDate)> {
 /// over a `width`-digit form (ISO 8601-2 §4.4.3): keep the leading
 /// `precision` digits, sweep the rest 0..9. A year has at most 18 digits
 /// (decision D30), so the sweep tops out at `10^18 - 1` and fits `i64`.
-pub(crate) const fn significant_range(
-    value: i64,
-    precision: Option<u32>,
-    width: u32,
-) -> (i64, i64) {
+const fn significant_range(value: i64, precision: Option<u32>, width: u32) -> (i64, i64) {
     let Some(p) = precision else {
         return (value, value);
     };
