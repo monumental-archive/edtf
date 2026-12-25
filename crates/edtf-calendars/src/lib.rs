@@ -147,33 +147,16 @@ pub const fn is_julian_leap(year: i64) -> bool {
     year.rem_euclid(4) == 0
 }
 
-/// Days in `month` (1–12) under the given February length.
-fn last_day(month: u8, leap: bool) -> u8 {
+/// Days in `month` under the given leap rule's answer for its year; `None`
+/// for a month outside 1–12.
+const fn last_day(month: u8, leap: bool) -> Option<u8> {
     match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if leap {
-                29
-            } else {
-                28
-            }
-        }
-        _ => unreachable!("caller validated month"),
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => Some(31),
+        4 | 6 | 9 | 11 => Some(30),
+        2 if leap => Some(29),
+        2 => Some(28),
+        _ => None,
     }
-}
-
-/// Validate a month/day pair against the given leap-year flag.
-///
-/// # Errors
-///
-/// [`CalendarError::InvalidDate`] when the month is outside 1..=12 or the
-/// day is outside `1..=last_day` for that month.
-fn check(month: u8, day: u8, leap: bool) -> Result<(), CalendarError> {
-    if !(1..=12).contains(&month) || day == 0 || day > last_day(month, leap) {
-        return Err(CalendarError::InvalidDate);
-    }
-    Ok(())
 }
 
 // Julian Day Number arithmetic: the civil-from-days algorithm (Fliegel–Van
@@ -262,7 +245,11 @@ fn jdn_to_julian(jdn: i128) -> Option<JulianDate> {
 /// calendar day; [`CalendarError::OutOfRange`] when the converted year
 /// exceeds the numeric range this library computes with.
 pub fn julian_to_gregorian(date: JulianDate) -> Result<BoundDate, CalendarError> {
-    check(date.month, date.day, is_julian_leap(date.year))?;
+    let is_real_day = last_day(date.month, is_julian_leap(date.year))
+        .is_some_and(|last| (1..=last).contains(&date.day));
+    if !is_real_day {
+        return Err(CalendarError::InvalidDate);
+    }
     julian_to_jdn(date)
         .and_then(jdn_to_gregorian)
         .ok_or(CalendarError::OutOfRange)
@@ -403,12 +390,11 @@ pub fn convert(year: i64, month: Option<u8>, day: Option<u8>) -> Result<Edtf, Ca
             return convert_day(year, of_month, of_day).map(Edtf::Date);
         }
         (Some(of_month), None) => {
-            if !(1..=12).contains(&of_month) {
-                return Err(CalendarError::InvalidDate);
-            }
+            let last =
+                last_day(of_month, is_julian_leap(year)).ok_or(CalendarError::InvalidDate)?;
             (
                 convert_day(year, of_month, 1)?,
-                convert_day(year, of_month, last_day(of_month, is_julian_leap(year)))?,
+                convert_day(year, of_month, last)?,
             )
         }
         (None, None) => (convert_day(year, 1, 1)?, convert_day(year, 12, 31)?),
@@ -423,22 +409,17 @@ pub fn convert(year: i64, month: Option<u8>, day: Option<u8>) -> Result<Edtf, Ca
 mod tests {
     use super::*;
 
-    // `last_day` is deliberately partial: every caller range-checks the
-    // month first (`check` before the comparison, `convert` before the
-    // month-span branch), so an out-of-range month is a caller bug, not a
-    // calendar fact. These pin the guard's contract — misuse panics rather
-    // than silently answering with some plausible-looking day count.
+    // A month no calendar has gets no length, rather than some
+    // plausible-looking day count: one test for each side of 1–12.
 
     #[test]
-    #[should_panic(expected = "caller validated month")]
-    fn last_day_below_range_panics() {
-        let _ = last_day(0, false);
+    fn last_day_below_range_is_none() {
+        assert_eq!(last_day(0, false), None);
     }
 
     #[test]
-    #[should_panic(expected = "caller validated month")]
-    fn last_day_above_range_panics() {
-        let _ = last_day(13, true);
+    fn last_day_above_range_is_none() {
+        assert_eq!(last_day(13, true), None);
     }
 
     /// The month-length table itself, direct: February is the only month the
@@ -448,14 +429,14 @@ mod tests {
     #[test]
     fn last_day_table() {
         for month in [1, 3, 5, 7, 8, 10, 12] {
-            assert_eq!(last_day(month, false), 31);
-            assert_eq!(last_day(month, true), 31);
+            assert_eq!(last_day(month, false), Some(31));
+            assert_eq!(last_day(month, true), Some(31));
         }
         for month in [4, 6, 9, 11] {
-            assert_eq!(last_day(month, false), 30);
-            assert_eq!(last_day(month, true), 30);
+            assert_eq!(last_day(month, false), Some(30));
+            assert_eq!(last_day(month, true), Some(30));
         }
-        assert_eq!(last_day(2, false), 28);
-        assert_eq!(last_day(2, true), 29);
+        assert_eq!(last_day(2, false), Some(28));
+        assert_eq!(last_day(2, true), Some(29));
     }
 }
