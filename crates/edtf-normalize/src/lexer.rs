@@ -797,13 +797,42 @@ fn phrase_at(tokens: &[Token<'_>], lang: &Lang) -> Option<(&'static [&'static st
         .open_phrases
         .iter()
         .map(|&(row, _)| (row, Stops::EndIgnored));
+    let postfixes = lang
+        .open_postfixes
+        .iter()
+        .map(|&(row, _)| (row, Stops::EndIgnored))
+        .filter(|&(row, stops)| ends_alternative(tokens, row, stops, lang));
     let undated = lang.explicit_no_date.iter().map(|&row| (row, Stops::Kept));
     eras.chain(modifiers)
         .chain(opens)
+        .chain(postfixes)
         .chain(undated)
         .filter(|(row, _)| row.len() > 1)
         .filter_map(|(row, stops)| Some((row, row_length(tokens, row, stops)?)))
         .max_by_key(|(row, _)| row.len())
+}
+
+/// Whether `tokens` start with `row` and nothing of the same alternative
+/// follows it: an "or" word is next, or the expression ends there (N8). A
+/// comma separates words as a space does, and a trailing qualifier comes
+/// after the expression (N10).
+///
+/// In "1985 or later than 1990" the words "or later" are no phrase, so that
+/// "or" separates two alternatives.
+fn ends_alternative(tokens: &[Token<'_>], row: &[&str], stops: Stops, lang: &Lang) -> bool {
+    row_length(tokens, row, stops)
+        .and_then(|len| tokens.get(len..))
+        .is_some_and(|after_row| {
+            after_row
+                .iter()
+                .find(|token| {
+                    !token.is_blank()
+                        && !matches!(token.kind, Kind::Symbol(_))
+                        && !lang.approx_trailing.contains(&token.word())
+                        && !lang.uncertain_trailing.contains(&token.word())
+                })
+                .is_none_or(|next| lang.or_words.iter().any(|word| next.is(word, Stops::Kept)))
+        })
 }
 
 /// How many tokens `row` takes where `tokens` start with its words, each a

@@ -32,18 +32,19 @@ pub(crate) enum Span {
 }
 
 /// What a before/after phrase means (N8). Each row of a language's
-/// `open_phrases` carries one.
+/// `open_phrases` and `open_postfixes` carries one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Open {
     /// "before", "earlier than", "до": strictly before, `[..pred(lo)]`.
     Before,
-    /// "no later than", "by", "не позднее": on or before, `[..hi]`.
+    /// "no later than", "by", "or earlier", "не позднее": on or before,
+    /// `[..hi]`.
     OnOrBefore,
     /// "until": a period ending, `../X`.
     Until,
     /// "after", "later than", "после": strictly after, `[succ(hi)..]`.
     After,
-    /// "no earlier than", "не ранее": on or after, `[lo..]`.
+    /// "no earlier than", "or later", "не ранее": on or after, `[lo..]`.
     OnOrAfter,
     /// "since", "начиная с", "с": a period starting, `X/..`.
     Since,
@@ -83,8 +84,12 @@ pub(crate) struct Lang {
     pub decade_suffixes: &'static [&'static str],
     /// Part-of-century modifier phrases ("early", "первая половина").
     pub modifiers: &'static [(&'static [&'static str], Span)],
-    /// Before/after phrases and what each means, longest phrase first (N8).
+    /// Before/after phrases read before their operand and what each means,
+    /// longest phrase first (N8).
     pub open_phrases: &'static [(&'static [&'static str], Open)],
+    /// Before/after phrases read after their operand ("or later") and what
+    /// each means, longest phrase first (N8).
+    pub open_postfixes: &'static [(&'static [&'static str], Open)],
     /// Words splitting "X or Y" alternatives (N14).
     pub or_words: &'static [&'static str],
     /// Range phrase pairs: optional leading marker + separator word
@@ -258,6 +263,8 @@ static EN: Lang = Lang {
         (&["late"], Span::Late),
     ],
     open_phrases: &[
+        (&["on", "or", "before"], Open::OnOrBefore),
+        (&["on", "or", "after"], Open::OnOrAfter),
         (&["no", "later", "than"], Open::OnOrBefore),
         (&["not", "later", "than"], Open::OnOrBefore),
         (&["no", "earlier", "than"], Open::OnOrAfter),
@@ -272,6 +279,12 @@ static EN: Lang = Lang {
         (&["until"], Open::Until),
         (&["since"], Open::Since),
         (&["by"], Open::OnOrBefore),
+    ],
+    open_postfixes: &[
+        (&["at", "the", "earliest"], Open::OnOrAfter),
+        (&["at", "the", "latest"], Open::OnOrBefore),
+        (&["or", "later"], Open::OnOrAfter),
+        (&["or", "earlier"], Open::OnOrBefore),
     ],
     or_words: &["or"],
     range_pairs: &[
@@ -575,6 +588,36 @@ static RU: Lang = Lang {
             Open::After,
         ),
         (&["\u{441}"], Open::Since),
+    ],
+    open_postfixes: &[
+        (
+            &[
+                "\u{438}\u{43b}\u{438}",
+                "\u{43f}\u{43e}\u{437}\u{436}\u{435}",
+            ],
+            Open::OnOrAfter,
+        ),
+        (
+            &[
+                "\u{438}\u{43b}\u{438}",
+                "\u{43f}\u{43e}\u{437}\u{434}\u{43d}\u{435}\u{435}",
+            ],
+            Open::OnOrAfter,
+        ),
+        (
+            &[
+                "\u{438}\u{43b}\u{438}",
+                "\u{440}\u{430}\u{43d}\u{44c}\u{448}\u{435}",
+            ],
+            Open::OnOrBefore,
+        ),
+        (
+            &[
+                "\u{438}\u{43b}\u{438}",
+                "\u{440}\u{430}\u{43d}\u{435}\u{435}",
+            ],
+            Open::OnOrBefore,
+        ),
     ],
     or_words: &["\u{438}\u{43b}\u{438}"],
     range_pairs: &[
