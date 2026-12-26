@@ -52,8 +52,9 @@ it does not name is a letter of a word.
 
 | Character | Read as |
 | --- | --- |
-| `0` to `9` | a digit |
-| `-`, `–` (U+2013), `—` (U+2014) | the hyphen |
+| `0` to `9`, full-width `０` to `９` (U+FF10 to U+FF19) | a digit |
+| `-` (U+002D), `‐` (U+2010), `−` (U+2212), `‑` (U+2011), `﹣` (U+FE63), `－` (U+FF0D) | the hyphen |
+| `‒` (U+2012), `–` (U+2013), `—` (U+2014), `―` (U+2015) | a typographic dash: a range sign, a word of its own (N4) |
 | Unicode white space, the non-breaking space included | a space: separates words |
 | `,` | a comma: separates words, as a space does; inside a set it is EDTF's own (N18) |
 | `/` | the solidus of a numeric date (N5) or an interval |
@@ -62,8 +63,17 @@ it does not name is a letter of a word.
 | `'`, `’` (U+2019) | the apostrophe of a decade ("'80s", "1980's") |
 | `?`, `~`, `%` | a qualification symbol (N10) |
 
+The table is ISO's repertoire, extended by Unicode's own equivalences. ISO
+8601-1 §3.2.1 names the hyphen and the minus as date characters and maps
+both onto the hyphen-minus: U+2010, U+2212 and U+002D. Unicode gives U+2011,
+U+FE63 and U+FF0D a compatibility mapping to the hyphen or the hyphen-minus,
+and the full-width digits one to the ASCII digits. ISO 8601-1 §3.2.6 lists
+every separator, and no typographic dash is among them. The digits of any
+other script are letters here, because neither language writes dates with
+them.
+
 Letters are compared in lower case. Text is given to core as typed, its
-hyphens apart, and then with its letters folded (N18).
+hyphens and digits in ASCII, and then with its letters folded (N18).
 
 ## 3. Decisions
 
@@ -154,30 +164,22 @@ hyphens apart, and then with its letters folded (N18).
   "XXXX-01 - 1985", notes included. ISO's `--`
   interval separator is not adopted ("by mutual agreement" only, and
   EDTF does not use it): "1985-04-12--1986" is refused.
-  **Which characters these are is ISO's repertoire, extended by
-  Unicode's own equivalences.** ISO 8601-1 §3.2.1 names the hyphen
-  (U+2010) and the minus (U+2212) as date characters and maps both onto
-  the hyphen-minus (U+002D); Unicode gives U+2011, U+FE63 and U+FF0D a
-  compatibility mapping to the hyphen or the hyphen-minus. Each of the
-  six reads exactly as U+002D does, inside a date and between two:
-  "1985‐04" → `1985-04`, "−1000" → `-1000`. The full-width digits U+FF10
-  to U+FF19 have the same kind of mapping and read as ASCII digits; the
-  digits of any other script are refused, because neither language writes
-  dates with them. ISO 8601-1 §3.2.6 lists every separator, and no
-  typographic dash is among them, so the figure dash, en dash, em dash
-  and horizontal bar (U+2012 to U+2015) are range signs and never part of
-  a date: "1000–12 january 1914" → `1000/1914-01-12`. The rule that
-  decides every case: **a typographic dash gives exactly what the spaced
-  hyphen " - " gives in its place.** So "1914–18" is `1914/1918`, and
-  "1914–21" keeps both readings N13 gives "1914 - 21". A dash is refused
-  as a date's own separator ("1985–04", "1985–04–12"), as a minus
-  ("–1000"), as a joiner ("9–1989", "mid–1930s") and before a Russian
-  number suffix ("1980–е"); "1930–1940-е", whose suffix has its own
-  hyphen, is `1930/194X`. Recorded so it is not re-proposed: an en
-  dash read as a hyphen when the result parses would make a character's
-  meaning depend on what follows it, and would report as valid EDTF an
-  input that was not; "1985–04" read as April with a note would pick
-  between that and a mistyped range.
+  Each hyphen of the repertoire (section 2) reads exactly as U+002D does,
+  inside a date and between two: "1985‐04" → `1985-04`, "−1000" →
+  `-1000`. A typographic dash is no ISO character, so it is a range sign
+  and never part of a date: "1000–12 january 1914" → `1000/1914-01-12`.
+  The rule that decides every case: **a typographic dash gives exactly
+  what the spaced hyphen " - " gives in its place.** So "1914–18" is
+  `1914/1918`, and "1914–21" keeps both readings N13 gives "1914 - 21". A
+  dash is refused as a date's own separator ("1985–04", "1985–04–12"), as
+  a minus ("–1000"), as a joiner ("9–1989", "mid–1930s") and before a
+  Russian number suffix ("1980–е"); "1930–1940-е", whose suffix has its
+  own hyphen, is `1930/194X`. Nor does a dash make a suffix of the letter
+  after it: "5–х век" is the range `04XX/09XX`, as "5 - х век" is.
+  Recorded so it is not re-proposed: an en dash read as a hyphen when the
+  result parses would make a character's meaning depend on what follows
+  it, and would report as valid EDTF an input that was not; "1985–04" read
+  as April with a note would pick between that and a mistyped range.
 
 - **N5 — all-numeric dates:** "12/04/1985" is DD/MM or MM/DD; without context
   the order is *unknowable* and the result is `Ambiguous` with both readings
