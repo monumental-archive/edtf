@@ -90,7 +90,7 @@ pub enum NormalizeSummary {
     },
     /// No answer; `reason` is the triage discriminator:
     /// `"outOfGrammar"` (N11) | `"explicitNoDate"` (N12) |
-    /// `"impossibleDate"` (N14).
+    /// `"impossibleDate"` (N14) | `"tooManyReadings"` (N19).
     #[serde(rename_all = "camelCase")]
     NoMatch {
         /// Why nothing was produced.
@@ -356,6 +356,15 @@ mod tests {
         assert!(
             impossible.contains("\"reason\":\"impossibleDate\""),
             "{impossible}"
+        );
+    }
+
+    #[test]
+    fn normalize_names_too_many_readings() {
+        let seven = ["01/02/1985"; 7].join(" or ");
+        assert_eq!(
+            normalize(&seven, None).as_deref(),
+            Some("{\"kind\":\"noMatch\",\"reason\":\"tooManyReadings\",\"decision\":\"N19\"}")
         );
     }
 

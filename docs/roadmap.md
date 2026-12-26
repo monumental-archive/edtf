@@ -16,8 +16,9 @@ not a promise; when it changes, this file changes with it.
   Russian table in particular tracks an active research corpus. New
   language tables are welcome — from anyone with a corpus to normalise —
   under the same contract every addition keeps: ambiguous input returns
-  every reading, never a guess, and every judgement call lands as a
-  numbered N-decision in [normalize-notes.md](normalize-notes.md).
+  every reading or, when they are too many to list, a refusal that says
+  so, never a guess, and every judgement call lands as a numbered
+  N-decision in [normalize-notes.md](normalize-notes.md).
 - **Keep the deployment shapes first-class.** The Postgres extension
   (pg15–19, amd64+arm64 tarballs and the OCI image), the npm WebAssembly
   package, and the prebuilt CLI binaries all publish from the same

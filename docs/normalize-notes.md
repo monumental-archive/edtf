@@ -26,8 +26,8 @@ against the N-number.
   `Ambiguous { interpretations }`, or `NoMatch { reason }`. Nothing ever
   guesses silently; every non-obvious mapping carries a `Note` citing its
   N-decision, and `NoMatchReason` discriminates out-of-grammar (N11),
-  explicitly-undated (N12), and impossible-date (N14) failures so a
-  bulk-import triage step can route them differently.
+  explicitly-undated (N12), impossible-date (N14) and too-many-readings
+  (N19) failures so a bulk-import triage step can route them differently.
 - Pattern tables are per-language (`Language::English`, `Language::Russian`).
   The grammar in `engine.rs` is language-neutral; a locale is one `Lang`
   const in `tables.rs` (word tables, era phrases, modifier phrases, range
@@ -297,7 +297,8 @@ against the N-number.
   (N16) and qualifiers apply before the set is built ("circa 1863 or
   1864" → `[1863~,1864~]`).
   An alternative with several readings gives one set per combination
-  ("1863 or 1900s" → `[1863,190X]` or `[1863,19XX]`). When any alternative
+  ("1863 or 1900s" → `[1863,190X]` or `[1863,19XX]`), up to the 64
+  combinations N19 lists. When any alternative
   is a period (an interval), a datetime or an all-members set, no single
   expression exists and each alternative is reported as a reading:
   "from 1914 to 1918 or 1920" is `1914/1918` or `1920`. "or" always
@@ -376,12 +377,39 @@ against the N-number.
   when the fold (of case or script) changed the text, and
   `AlreadyValidEdtf` only when the EDTF token is the whole input.
 
+- **N19 — more readings than can be listed are refused:** a construct
+  built from ambiguous parts has a reading for each combination of the
+  parts' readings (N14), so their number doubles with each two-way part.
+  Readings are for a person or a form to choose among: a range ambiguous
+  on both sides has 4, and three ambiguous dates in a list have 8. The
+  most combined is 64, six independent two-way ambiguities ("01/02/1910
+  or 01/02/1911 or …", six dates). Above it nothing is built and the
+  whole input is refused with `NoMatchReason::TooManyReadings`; no other
+  reading of it is tried. A part's readings of one value count once, so
+  "no earlier than winter 1941-42", which starts in one winter under both
+  of N17's readings, adds no combination. The count comes before the
+  calendar check and year inheritance: seven ambiguous dates beside
+  "30 February 1985" are too many readings, not an impossible date, while
+  a list with an alternative outside the grammar stays out of grammar
+  (N11). What is counted is the combinations, not the distinct answers
+  among them: seven copies of "01/02/1985" are refused. A list that holds
+  a period reports each alternative as a reading (N14), so its readings
+  add up and are not held by the bound: 65 periods give 65 readings, each
+  one written by the author. An option that
+  settles the ambiguity (N5, N6) leaves one combination, and the input
+  reads. Recorded so it is not re-proposed: producing readings lazily
+  still needs every combination to know whether one fails (N14); one
+  answer per kind of ambiguity assumes the writer keeps one numeric
+  order; a limit the caller sets gives one input two answers; and the
+  first 64 alone would drop readings without saying so.
+
 ## 3. Test ceremony
 
 - `tests/traps.rs` / `tests/traps_ru.rs` — the acceptance trap lists; every
   expected output is re-parsed in core and its level asserted.
 - `src/properties.rs` — the composition rules, each asserted once
-  (#368): range forms agree; "A or B" is the one-of set of A and B (N14);
+  (#368): range forms agree; "A or B" is the one-of set of A and B (N14), or
+  is refused exactly when its readings are too many to list (N19);
   before and after compose (N8); case and whitespace never change an
   answer (N18); every emitted string re-reads as itself (N13); an option
   changes only what it resolves (N5, N6); no `XXXX` beside a stated year

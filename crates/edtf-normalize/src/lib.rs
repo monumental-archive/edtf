@@ -10,7 +10,8 @@
 //! canonical `Display`, so every output is valid, canonical EDTF by
 //! construction. Anything outside the grammar is [`Outcome::NoMatch`] — never
 //! a silent guess. Genuinely ambiguous inputs ("12/04/1985") report every
-//! reading instead of picking one.
+//! reading instead of picking one, and an input with more readings than can
+//! be listed is refused as [`NoMatchReason::TooManyReadings`].
 //!
 //! Pattern tables are per-language ([`Language::English`] and
 //! [`Language::Russian`] today); adding a locale means adding one table
@@ -317,6 +318,9 @@ pub enum NoMatchReason {
     /// contradictory date (February 30, a reversed range, an impossible
     /// "or" alternative). A prose error: escalate, never guess (N14).
     ImpossibleDate,
+    /// The prose matched, but its ambiguous parts combine into more than 64
+    /// readings, too many to list for anyone to choose among (N19).
+    TooManyReadings,
 }
 
 impl NoMatchReason {
@@ -327,17 +331,19 @@ impl NoMatchReason {
             Self::OutOfGrammar => "N11",
             Self::ExplicitNoDate => "N12",
             Self::ImpossibleDate => "N14",
+            Self::TooManyReadings => "N19",
         }
     }
 
     /// The reason's name on the JSON surface: `"outOfGrammar"`,
-    /// `"explicitNoDate"` or `"impossibleDate"`.
+    /// `"explicitNoDate"`, `"impossibleDate"` or `"tooManyReadings"`.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Self::OutOfGrammar => "outOfGrammar",
             Self::ExplicitNoDate => "explicitNoDate",
             Self::ImpossibleDate => "impossibleDate",
+            Self::TooManyReadings => "tooManyReadings",
         }
     }
 }
