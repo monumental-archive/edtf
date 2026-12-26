@@ -17,6 +17,11 @@
 //! - `edtf_relation(text, text) → text[]` — three-valued temporal relation: one
 //!   entry per non-impossible relation, `definitely_<r>` when it holds for
 //!   every completion, `possibly_<r>` otherwise.
+//!
+//! What a function returns for an input an earlier release accepted is
+//! public API: changing one is a major version ([Stability]).
+//!
+//! [Stability]: https://github.com/monumental-archive/edtf#stability
 
 // Every suppression in this crate is an item-level `#[expect]`, never an
 // inner one at the top of a module: an inner attribute does not survive
@@ -131,13 +136,18 @@ fn edtf_relation(a: &str, b: &str) -> Option<Vec<String>> {
 mod tests {
     use pgrx::{Spi, pg_test};
 
-    /// The shared conformance corpus (`tests/corpus.sql`).
+    /// The shared conformance corpus (`tests/corpus.sql`), then the outputs
+    /// record (`tests/outputs.sql`).
     ///
-    /// The prebuilt-tarball smoke test also runs it with `psql -f` against a
+    /// The prebuilt-tarball smoke test also runs the corpus with `psql -f` against a
     /// real install. Running it from here too is what keeps the binary held
     /// to the same standard as the source: one set of assertions, two
     /// callers, nothing to drift. Each check is a plpgsql `ASSERT`, so a
     /// failure surfaces as an SPI error carrying the message.
+    ///
+    /// The record is generated from core's outputs by
+    /// `crates/edtf-core/tests/outputs.rs`: the extension returns what core
+    /// does for every EDTF string the fixtures define.
     ///
     /// A new SQL assertion goes in `corpus.sql`, never in a new pgrx test.
     #[pg_test]
@@ -147,5 +157,6 @@ mod tests {
     )]
     fn shared_corpus() {
         Spi::run(include_str!("../tests/corpus.sql")).expect("shared corpus");
+        Spi::run(include_str!("../tests/outputs.sql")).expect("outputs record");
     }
 }

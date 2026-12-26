@@ -17,6 +17,7 @@ workspace = true
 serde = { workspace = true, features = ["alloc"], optional = true }
 
 [dev-dependencies]
+serde = { workspace = true }
 serde_json = { workspace = true }
 proptest = { workspace = true }
 # Bench-only; default features off to keep plotters/rayon out of the tree.

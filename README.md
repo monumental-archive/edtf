@@ -265,6 +265,32 @@ JSON.parse(parse("1985-04-12/.."));// { kind: "interval", earliest: "1985-04-12"
 JSON.parse(normalize("circa 1920"));// { kind: "normalized", edtf: "1920~", … }
 ```
 
+## Stability
+
+What a function returns is public API, as much as its name is. This holds
+for every function that returns a value, on every surface: `edtf-core`,
+`edtf-normalize`, `edtf-calendars`, `edtf-wasm`, `edtf-postgres` and the
+`edtf` command. An archive may store a canonical form, hash it, or keep the
+bounds in a generated column, and an update must not change them unseen.
+
+- **A changed output is a major version.** If a release returns something
+  else for an input an earlier release accepted, it is a major, and the
+  changelog lists it under Breaking with the input and the output before
+  and after.
+- **A wrong output is still fixed**, in the same way: never silently.
+- **A refused input is not promised.** An input that was refused and is now
+  read is not a break, and neither is a reworded error.
+- **A normaliser note's code is promised, its wording is not.** Match on
+  the note's `name` and `decision`; its `message` may be reworded in any
+  release.
+
+`tests/fixtures/outputs/` records the outputs of parsing, bounds, relations
+and normalising, one JSON object a line, for a set of inputs taken from the
+test fixtures. The promise covers every input, recorded or not. A changed
+line of a `*.snapshot.jsonl` file there is a broken promise. The
+`*-refused.jsonl` files beside them record the refusals, and promise
+nothing.
+
 ## Development
 
 Toolchain and every linter are pinned via [mise](https://mise.jdx.dev) with a

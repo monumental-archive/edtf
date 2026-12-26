@@ -30,5 +30,9 @@ $ cut -f3 dates.tsv | edtf normalize --lang=ru
 
 A `--` before the first input ends the options.
 
+What a command prints for an input an earlier release accepted is
+public API: changing one is a major version
+([Stability](https://github.com/monumental-archive/edtf#stability)).
+
 Run `edtf --help` for usage. Part of the
 [`edtf`](https://github.com/monumental-archive/edtf) crate family.

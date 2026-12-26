@@ -65,6 +65,11 @@
 //! hazard the caller must resolve to an astronomical year *before* calling
 //! this crate; and guessing which calendar a source used, which is the
 //! application's vocabulary-backed qualifier, not arithmetic.
+//!
+//! What a function returns for an input an earlier release accepted is
+//! public API: changing one is a major version ([Stability]).
+//!
+//! [Stability]: https://github.com/monumental-archive/edtf#stability
 #![no_std]
 
 use core::{error::Error, fmt};

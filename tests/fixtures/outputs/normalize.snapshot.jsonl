@@ -1,0 +1,114 @@
+{"lang":"en","input":"1 AD","out":[{"edtf":"0001","level":0,"notes":[]}]}
+{"lang":"en","input":"10/7/2008","out":[{"edtf":"2008-07-10","level":0,"reading":"day-month-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5"}]},{"edtf":"2008-10-07","level":0,"reading":"month-day-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5"}]}]}
+{"lang":"en","input":"10c","out":[{"edtf":"09XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"en","input":"127 CE","out":[{"edtf":"0127","level":0,"notes":[]}]}
+{"lang":"en","input":"1270 CE","out":[{"edtf":"1270","level":0,"notes":[]}]}
+{"lang":"en","input":"15c.","out":[{"edtf":"14XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"en","input":"17 CE","out":[{"edtf":"0017","level":0,"notes":[]}]}
+{"lang":"en","input":"1800s","out":[{"edtf":"180X","level":1,"reading":"decade (180X)","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"18XX","level":1,"reading":"century (18XX)","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
+{"lang":"en","input":"1851-1852","out":[{"edtf":"1851/1852","level":0,"notes":[]}]}
+{"lang":"en","input":"1851-52","out":[{"edtf":"1851/1852","level":0,"notes":[{"name":"elidedEndYear","decision":"N4"}]}]}
+{"lang":"en","input":"1852 - 1860","out":[{"edtf":"1852/1860","level":0,"notes":[]}]}
+{"lang":"en","input":"1856-ca. 1865","out":[{"edtf":"1856/1865~","level":1,"notes":[]}]}
+{"lang":"en","input":"1857-mid 1860s","out":[{"edtf":"1857/186X","level":2,"notes":[{"name":"modifierDropped","decision":"N1"}]}]}
+{"lang":"en","input":"1858/1860","out":[{"edtf":"1858/1860","level":0,"notes":[{"name":"alreadyValidEdtf","decision":null}]}]}
+{"lang":"en","input":"1860 approx","out":[{"edtf":"1860~","level":1,"notes":[]}]}
+{"lang":"en","input":"1860 approximately","out":[{"edtf":"1860~","level":1,"notes":[]}]}
+{"lang":"en","input":"1860","out":[{"edtf":"1860","level":0,"notes":[{"name":"alreadyValidEdtf","decision":null}]}]}
+{"lang":"en","input":"1860?","out":[{"edtf":"1860?","level":1,"notes":[{"name":"alreadyValidEdtf","decision":null}]}]}
+{"lang":"en","input":"1860s","out":[{"edtf":"186X","level":1,"notes":[]}]}
+{"lang":"en","input":"1860s-1870s","out":[{"edtf":"186X/187X","level":2,"notes":[]}]}
+{"lang":"en","input":"1861-67","out":[{"edtf":"1861/1867","level":0,"notes":[{"name":"elidedEndYear","decision":"N4"}]}]}
+{"lang":"en","input":"1862 guess","out":[{"edtf":"1862?","level":1,"notes":[]}]}
+{"lang":"en","input":"1862 maybe","out":[{"edtf":"1862?","level":1,"notes":[]}]}
+{"lang":"en","input":"1863 or 1864","out":[{"edtf":"[1863,1864]","level":2,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
+{"lang":"en","input":"1864 or 1866","out":[{"edtf":"[1864,1866]","level":2,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
+{"lang":"en","input":"1868-1871?","out":[{"edtf":"1868?/1871?","level":1,"notes":[{"name":"qualifierDistributed","decision":"N10"}]}]}
+{"lang":"en","input":"1869-70","out":[{"edtf":"1869/1870","level":0,"notes":[{"name":"elidedEndYear","decision":"N4"}]}]}
+{"lang":"en","input":"1910-30","out":[{"edtf":"1910-30","level":2,"reading":"sub-year code 30 (sub-year grouping)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1910/1930","level":0,"reading":"year range 1910/1930","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
+{"lang":"en","input":"1920s -early 1930s","out":[{"edtf":"192X/193X","level":2,"notes":[{"name":"modifierDropped","decision":"N1"}]}]}
+{"lang":"en","input":"19c","out":[{"edtf":"18XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"en","input":"19c?","out":[{"edtf":"18XX?","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"en","input":"19th century","out":[{"edtf":"18XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"en","input":"19th century?","out":[{"edtf":"18XX?","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"en","input":"1st century","out":[{"edtf":"00XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"en","input":"2000s","out":[{"edtf":"200X","level":1,"reading":"decade (200X)","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"20XX","level":1,"reading":"century (20XX)","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
+{"lang":"en","input":"2nd century ad","out":[{"edtf":"01XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"en","input":"2nd century bc","out":[{"edtf":"[-0199..-0100]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"bcCentury","decision":"N2"}]}]}
+{"lang":"en","input":"2nd century bce","out":[{"edtf":"[-0199..-0100]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"bcCentury","decision":"N2"}]}]}
+{"lang":"en","input":"2nd century ce","out":[{"edtf":"01XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"en","input":"7/2008","out":[{"edtf":"2008-07","level":0,"notes":[]}]}
+{"lang":"en","input":"Autumn 1872","out":[{"edtf":"1872-23","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"en","input":"Circa 1840s","out":[{"edtf":"184X~","level":1,"notes":[]}]}
+{"lang":"en","input":"Fall 1872","out":[{"edtf":"1872-23","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"en","input":"Feb 1812 approx","out":[{"edtf":"1812-02~","level":1,"notes":[]}]}
+{"lang":"en","input":"January 12","out":[{"edtf":"XXXX-01-12","level":2,"notes":[{"name":"missingYearMasked","decision":"N9"}]}]}
+{"lang":"en","input":"January 12, 1940","out":[{"edtf":"1940-01-12","level":0,"notes":[]}]}
+{"lang":"en","input":"January 2008","out":[{"edtf":"2008-01","level":0,"notes":[]}]}
+{"lang":"en","input":"January","out":[{"edtf":"XXXX-01","level":2,"notes":[{"name":"missingYearMasked","decision":"N9"}]}]}
+{"lang":"en","input":"Spring 1872","out":[{"edtf":"1872-21","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"en","input":"Summer 1872","out":[{"edtf":"1872-22","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"en","input":"Winter 1872","out":[{"edtf":"1872-24","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"en","input":"about 1860","out":[{"edtf":"1860~","level":1,"notes":[]}]}
+{"lang":"en","input":"about 19c","out":[{"edtf":"18XX~","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"en","input":"about Spring 1849","out":[{"edtf":"1849-21~","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"en","input":"active 17-19th Centuries","out":[{"edtf":"16XX/18XX","level":2,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"en","input":"active 1910-30","out":[{"edtf":"1910-30","level":2,"reading":"sub-year code 30 (sub-year grouping)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1910/1930","level":0,"reading":"year range 1910/1930","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
+{"lang":"en","input":"after 1928","out":[{"edtf":"[1929..]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"after about the 1920s","out":[{"edtf":"[1930~..]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"after approx January 1928","out":[{"edtf":"[1928-02~..]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"approx 1860","out":[{"edtf":"1860~","level":1,"notes":[]}]}
+{"lang":"en","input":"approximately 1860","out":[{"edtf":"1860~","level":1,"notes":[]}]}
+{"lang":"en","input":"before 18 January 1928","out":[{"edtf":"[..1928-01-17]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"before 1928","out":[{"edtf":"[..1927]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"before 19th century","out":[{"edtf":"[..1799]","level":2,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"before January 1928","out":[{"edtf":"[..1927-12]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"before about the 1900s","out":[{"edtf":"[..1899~]","level":2,"notes":[{"name":"decadeAmbiguity","decision":"N6"},{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"before approx January 18 1928","out":[{"edtf":"[..1928-01-17~]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"before approx January 1928","out":[{"edtf":"[..1927-12~]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"before the 1900s","out":[{"edtf":"[..1899]","level":2,"notes":[{"name":"decadeAmbiguity","decision":"N6"},{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"c 1860","out":[{"edtf":"1860~","level":1,"notes":[]}]}
+{"lang":"en","input":"c. 1860","out":[{"edtf":"1860~","level":1,"notes":[]}]}
+{"lang":"en","input":"c. 1860s","out":[{"edtf":"186X~","level":1,"notes":[]}]}
+{"lang":"en","input":"c.1860","out":[{"edtf":"1860~","level":1,"notes":[]}]}
+{"lang":"en","input":"c.19c?","out":[{"edtf":"18XX%","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"en","input":"c1 AD","out":[{"edtf":"0001~","level":1,"notes":[]}]}
+{"lang":"en","input":"c127 CE","out":[{"edtf":"0127~","level":1,"notes":[]}]}
+{"lang":"en","input":"c1270 CE","out":[{"edtf":"1270~","level":1,"notes":[]}]}
+{"lang":"en","input":"c17 CE","out":[{"edtf":"0017~","level":1,"notes":[]}]}
+{"lang":"en","input":"c1800s?","out":[{"edtf":"180X%","level":1,"reading":"decade (180X)","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"18XX%","level":1,"reading":"century (18XX)","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
+{"lang":"en","input":"c1860","out":[{"edtf":"1860~","level":1,"notes":[]}]}
+{"lang":"en","input":"c1900s","out":[{"edtf":"190X~","level":1,"reading":"decade (190X)","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"19XX~","level":1,"reading":"century (19XX)","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
+{"lang":"en","input":"c64 BCE","out":[{"edtf":"-0063~","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
+{"lang":"en","input":"ca. 1860","out":[{"edtf":"1860~","level":1,"notes":[]}]}
+{"lang":"en","input":"ca. 1860s","out":[{"edtf":"186X~","level":1,"notes":[]}]}
+{"lang":"en","input":"ca. 1860s?","out":[{"edtf":"186X%","level":1,"notes":[]}]}
+{"lang":"en","input":"ca. 19c","out":[{"edtf":"18XX~","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"en","input":"ca.1860","out":[{"edtf":"1860~","level":1,"notes":[]}]}
+{"lang":"en","input":"ca1860","out":[{"edtf":"1860~","level":1,"notes":[]}]}
+{"lang":"en","input":"circa 1840s","out":[{"edtf":"184X~","level":1,"notes":[]}]}
+{"lang":"en","input":"circa Feb 1812","out":[{"edtf":"1812-02~","level":1,"notes":[]}]}
+{"lang":"en","input":"earlier than 1928","out":[{"edtf":"[..1927]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"later than 1928","out":[{"edtf":"[1929..]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"maybe 1862","out":[{"edtf":"1862?","level":1,"notes":[]}]}
+{"lang":"en","input":"the year 1800","out":[{"edtf":"1800","level":0,"notes":[]}]}
+{"lang":"en","input":"the year 1897","out":[{"edtf":"1897","level":0,"notes":[]}]}
+{"lang":"en","input":"uncertain: 1862","out":[{"edtf":"1862?","level":1,"notes":[]}]}
+{"lang":"en","input":"uncertain: Jan 18 1862","out":[{"edtf":"1862-01-18?","level":1,"notes":[]}]}
+{"lang":"en","input":"uncertain: approx 1862","out":[{"edtf":"1862%","level":1,"notes":[]}]}
+{"lang":"en","input":"year in about the 1800s","out":[{"edtf":"180X~","level":1,"reading":"decade (180X)","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"18XX~","level":1,"reading":"century (18XX)","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
+{"lang":"en","input":"year in the 1860s","out":[{"edtf":"186X","level":1,"notes":[]}]}
+{"lang":"en","input":"~ Feb 1812","out":[{"edtf":"1812-02~","level":1,"notes":[]}]}
+{"lang":"en","input":"~19c","out":[{"edtf":"18XX~","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"ru","input":"10/7/2008","out":[{"edtf":"2008-07-10","level":0,"notes":[{"name":"numericResolvedByLocale","decision":"N5"}]}]}
+{"lang":"ru","input":"1851-1852","out":[{"edtf":"1851/1852","level":0,"notes":[]}]}
+{"lang":"ru","input":"1851-52","out":[{"edtf":"1851/1852","level":0,"notes":[{"name":"elidedEndYear","decision":"N4"}]}]}
+{"lang":"ru","input":"1852 - 1860","out":[{"edtf":"1852/1860","level":0,"notes":[]}]}
+{"lang":"ru","input":"1858/1860","out":[{"edtf":"1858/1860","level":0,"notes":[{"name":"alreadyValidEdtf","decision":null}]}]}
+{"lang":"ru","input":"1860","out":[{"edtf":"1860","level":0,"notes":[{"name":"alreadyValidEdtf","decision":null}]}]}
+{"lang":"ru","input":"1860?","out":[{"edtf":"1860?","level":1,"notes":[{"name":"alreadyValidEdtf","decision":null}]}]}
+{"lang":"ru","input":"1861-67","out":[{"edtf":"1861/1867","level":0,"notes":[{"name":"elidedEndYear","decision":"N4"}]}]}
+{"lang":"ru","input":"1868-1871?","out":[{"edtf":"1868?/1871?","level":1,"notes":[{"name":"qualifierDistributed","decision":"N10"}]}]}
+{"lang":"ru","input":"1869-70","out":[{"edtf":"1869/1870","level":0,"notes":[{"name":"elidedEndYear","decision":"N4"}]}]}
+{"lang":"ru","input":"1910-30","out":[{"edtf":"1910-30","level":2,"reading":"sub-year code 30 (sub-year grouping)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1910/1930","level":0,"reading":"year range 1910/1930","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
+{"lang":"ru","input":"7/2008","out":[{"edtf":"2008-07","level":0,"notes":[]}]}

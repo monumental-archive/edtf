@@ -25,6 +25,11 @@
 //! takes options, before its first input: `--lang=en|ru`,
 //! `--order=day-first|month-first` and `--century=<FIRST YEAR>`. There a
 //! leading `--` ends the options.
+//!
+//! What a command prints for an input an earlier release accepted is
+//! public API: changing one is a major version ([Stability]).
+//!
+//! [Stability]: https://github.com/monumental-archive/edtf#stability
 
 use core::fmt::Arguments;
 use std::{

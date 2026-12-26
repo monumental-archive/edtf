@@ -26,6 +26,10 @@ assert_eq!(d.to_string(), "1985-04-XX");
 # Ok::<(), edtf_core::ParseError>(())
 ```
 
+What a function returns for an input an earlier release accepted is
+public API: changing one is a major version
+([Stability](https://github.com/monumental-archive/edtf#stability)).
+
 This is the core of a small family — CLI (`edtf-cli`), WebAssembly/npm
 (`edtf-wasm`), Postgres extension (`edtf-postgres`) and Julian-calendar
 ingest conversion (`edtf-calendars`) — all compiled from this one

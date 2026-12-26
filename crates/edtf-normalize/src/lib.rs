@@ -22,6 +22,11 @@
 //! [`Outcome::summary`] is what the CLI and the WebAssembly binding print
 //! for a result; it serialises to JSON behind the optional `serde` feature.
 //!
+//! What the normaliser returns for prose an earlier release read is
+//! public API: changing one is a major version ([Stability]).
+//!
+//! [Stability]: https://github.com/monumental-archive/edtf#stability
+//!
 //! ```
 //! use edtf_normalize::{Outcome, normalize};
 //!
@@ -220,7 +225,41 @@ impl Note {
         }
     }
 
-    /// A short human-readable explanation of the note.
+    /// The note's name on the JSON surface, the code a caller matches on:
+    /// the variant in camelCase, `"numericOrderAmbiguous"`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::AlreadyValidEdtf => "alreadyValidEdtf",
+            Self::CenturyPart => "centuryPart",
+            Self::ModifierDropped => "modifierDropped",
+            Self::CenturyMask => "centuryMask",
+            Self::BcCentury => "bcCentury",
+            Self::AstronomicalYear => "astronomicalYear",
+            Self::ElidedEndYear => "elidedEndYear",
+            Self::NumericUnambiguous => "numericUnambiguous",
+            Self::NumericResolvedByOption => "numericResolvedByOption",
+            Self::NumericResolvedByLocale => "numericResolvedByLocale",
+            Self::NumericOrderIrrelevant => "numericOrderIrrelevant",
+            Self::NumericOrderAmbiguous => "numericOrderAmbiguous",
+            Self::DecadeAmbiguity => "decadeAmbiguity",
+            Self::DefaultCenturyApplied => "defaultCenturyApplied",
+            Self::SeasonCode => "seasonCode",
+            Self::BeforeAfter => "beforeAfter",
+            Self::MissingYearMasked => "missingYearMasked",
+            Self::QualifierDistributed => "qualifierDistributed",
+            Self::OrAlternatives => "orAlternatives",
+            Self::SeasonRangeCollision => "seasonRangeCollision",
+            Self::RomanCentury => "romanCentury",
+            Self::DecadeOfCentury => "decadeOfCentury",
+            Self::EndpointYearDistributed => "endpointYearDistributed",
+            Self::CrossYearSeason => "crossYearSeason",
+            Self::EdtfLettersNormalized => "edtfLettersNormalized",
+        }
+    }
+
+    /// A short human-readable explanation of the note, which any release may
+    /// reword: match on [`Note::name`] instead.
     #[must_use]
     pub const fn message(self) -> &'static str {
         match self {
@@ -455,6 +494,20 @@ mod tests {
             | Note::EndpointYearDistributed
             | Note::CrossYearSeason
             | Note::EdtfLettersNormalized => {}
+        }
+    }
+
+    #[test]
+    fn every_note_name_is_distinct_and_its_variant_in_camel_case() {
+        let mut names = BTreeSet::new();
+        for &note in ALL_NOTES {
+            let name = note.name();
+            let (initial, rest) = name.split_at(1);
+            assert_eq!(
+                format!("{}{rest}", initial.to_ascii_uppercase()),
+                format!("{note:?}")
+            );
+            assert!(names.insert(name), "{note:?} shares its name");
         }
     }
 
