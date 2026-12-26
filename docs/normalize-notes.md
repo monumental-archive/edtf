@@ -352,10 +352,11 @@ hyphens apart, and then with its letters folded (N18).
   "from 1914 to 1918 or 1920" is `1914/1918` or `1920`. "or"
   separates whole alternatives, except inside a before/after phrase of
   N8's table, where no date follows the "or". It never binds inside a
-  range, and any number of alternatives is read. When any reading of an input dies at
-  the calendar check ("31 June 1940 or 1 July 1940", a reversed masked
-  range like "1910s to 1900s"), or has no form, the whole input fails
-  closed — promoting the survivor would fake certainty the prose never had.
+  range, and any number of alternatives is read. When any reading of an
+  input dies at the calendar check ("31 June 1940 or 1 July 1940", a
+  reversed masked range like "1910s to 1900s"), or has no form, the whole
+  input fails closed — promoting the survivor would fake certainty the
+  prose never had.
   Recorded so it is not re-proposed: the set was first rejected here as "a
   different claim" from two plain readings; ISO 8601-2 6.2 and 6.3 make it
   the claim.
