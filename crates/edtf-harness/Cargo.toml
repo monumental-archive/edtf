@@ -1,0 +1,25 @@
+[package]
+name = "edtf-harness"
+version.workspace = true
+description = "Compares the speed of the edtf command line with the last release's. Test tooling: never published."
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "compare-speed"
+path = "src/main.rs"
+
+[dependencies]
+edtf-core = { workspace = true }
+edtf-calendars = { workspace = true }
+serde_json = { workspace = true }
+# Reads the last release's mise.toml, for the Rust it pins.
+toml = { version = "1", default-features = false, features = [
+  "parse",
+  "serde",
+  "std",
+] }
