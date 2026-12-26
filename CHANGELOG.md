@@ -6,6 +6,45 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 over the public APIs of the crates this repository publishes.
 
+## [3.0.0](https://github.com/monumental-archive/edtf/compare/v2.0.4...v3.0.0) - 2026-12-26
+
+### Breaking
+
+- these types are `#[non_exhaustive]`. In edtf-core: `Bounds`, `ParseError`, `Precision`, `SetElement` and `Unenumerable`. In ([#494](https://github.com/monumental-archive/edtf/pull/494))
+- **cli:** `edtf-wasm` no longer exports the Rust types `NormalizeSummary`, `InterpretationJson` and `NoteJson`. Use `Summary`, `InterpretationSummary` and `NoteSummary` from `edtf-normalize`; `normalize_summary` now returns that `Summary`. The JSON that `normalize` returns does not change. ([#516](https://github.com/monumental-archive/edtf/pull/516))
+- **normalize:** `normalize` refuses an input whose ambiguous parts combine in more than 64 ways, where it used to list every combination or not return. Seven ambiguous dates joined by "or" ("01/02/1910 or 01/02/1911 or …") gave `Ambiguous` with 128 readings and now give `NoMatch` with the new reason `NoMatchReason::TooManyReadings`; in edtf-wasm, `{"kind":"noMatch","reason":"tooManyReadings","decision":"N19"}`. Six such dates still give their 64 readings. Setting `numeric_order` or `default_century` settles the ambiguity, and the input then reads. ([#514](https://github.com/monumental-archive/edtf/pull/514))
+- **normalize:** two answers of the normaliser change. The note `EdtfLettersNormalized` is given only when letters were changed. "until 198X," gave `../198X` with `EdtfLettersNormalized` and `BeforeAfter`, and now gives `../198X` with `BeforeAfter` alone. A Russian number with the suffix "-х" is one number and never the start of a range. "5-х век" gave `04XX/09XX` and is now refused as out of grammar; write "5 - х век" for the range. ([#520](https://github.com/monumental-archive/edtf/pull/520))
+
+### Added
+
+- **cli:** `edtf normalize` turns prose dates into EDTF, from arguments or stdin, one JSON object per input. `edtf normalize "circa 1920"` prints `{"edtf":"1920~","input":"circa 1920", "kind":"normalized","level":1,"notes":[]}`; before, it was an unknown command. `--lang=ru`, `--order=day-first` and `--century=1900` go before the first input. It exits non-zero when any input is a `noMatch`. ([#516](https://github.com/monumental-archive/edtf/pull/516))
+
+### Changed
+
+- answer the lints file-wide expectations hid ([#494](https://github.com/monumental-archive/edtf/pull/494))
+
+### Fixed
+
+- **cli:** `edtf` reports an argument that is not valid UTF-8 and reads the rest, instead of crashing. For `edtf validate $'\xff' 1985`, before: a Rust panic and exit 101. After: `�: not valid UTF-8` on stderr, `1985: ok (level 0)` on stdout, and exit 1. ([#510](https://github.com/monumental-archive/edtf/pull/510))
+- **normalize:** the normaliser reads more spellings of before and after. "not before 1985" and "not earlier than 1985" give `[1985..]`, "not after 1985" and "not later than 1985" give `[..1985]`, and "prior to 1985" gives `[..1984]`. In Russian, "не позже 1985" gives `[..1985]`, "не раньше 1985" gives `[1985..]`, "раньше 1985" gives `[..1984]`, and "позже 1985" and "позднее 1985" give `[1986..]`. All were refused. ([#506](https://github.com/monumental-archive/edtf/pull/506))
+- **normalize:** refuse more readings than can be listed ([#514](https://github.com/monumental-archive/edtf/pull/514))
+- **normalize:** a before/after phrase inside another, such as "before before 31 February 1900", is refused as out of grammar, where it was refused as an impossible date; so is "80-х веков". Long inputs are read in time that grows with their length: 1,024 years joined by "or" took 14 seconds, and 4,096 now take a twentieth of one. Thousands of repeated "before" no longer abort the process. ([#520](https://github.com/monumental-archive/edtf/pull/520))
+
+### Documentation
+
+- rewrite the changelog by part and declare the parts ([#513](https://github.com/monumental-archive/edtf/pull/513))
+- **normalize:** write down three readings no decision states ([#503](https://github.com/monumental-archive/edtf/pull/503))
+
+### Build
+
+- keep each licence text in one file ([#504](https://github.com/monumental-archive/edtf/pull/504))
+- allow cpufeatures' build script, drop ten stale entries ([#505](https://github.com/monumental-archive/edtf/pull/505))
+- move the workspace to edition 2024 and resolver 3 ([#509](https://github.com/monumental-archive/edtf/pull/509))
+
+### Dependencies
+
+- lock file maintenance ([#467](https://github.com/monumental-archive/edtf/pull/467))
+
 ## [2.0.4](https://github.com/monumental-archive/edtf/compare/v2.0.3...v2.0.4) - 2026-12-10
 
 ### Build
