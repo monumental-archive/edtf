@@ -287,6 +287,20 @@ fn everyday_spellings_read_as_their_meaning() {
 }
 
 #[test]
+fn phrases_holding_or_read_as_their_meaning() {
+    // N8: a postfix phrase follows its operand, and its "или" is no
+    // alternative (N14).
+    ok("1985 или позже", "[1985..]", 2);
+    ok("1985 или позднее", "[1985..]", 2);
+    ok("1985 или раньше", "[..1985]", 2);
+    ok("1985 или ранее", "[..1985]", 2);
+    ok("1985 г. или позже", "[1985..]", 2);
+    // Before a date the same words are an alternative and a prefix phrase.
+    ok("1985 или позже 1990", "[1985,1991..]", 2);
+    ok("1985 или раньше 1980", "[1985,..1979]", 2);
+}
+
+#[test]
 fn alternatives() {
     // N14: one one-of set (ISO 8601-2 6.2) when every alternative is a date
     // or a set; each alternative a reading when one is a period.
