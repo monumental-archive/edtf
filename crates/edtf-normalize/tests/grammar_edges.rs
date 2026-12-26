@@ -1145,6 +1145,73 @@ fn readings_that_are_equal_count_once() {
 }
 
 // ---------------------------------------------------------------------------
+// One lexer decides every boundary (#410)
+
+#[test]
+fn a_nested_before_after_phrase_is_outside_the_grammar() {
+    // The prose did not match, so what it names is never read (N8, N11),
+    // whether that date exists or not.
+    for nested in [
+        "before before 31 February 1900",
+        "after before 31 February 1900",
+        "before until 31 February 1900",
+        "until before 31 February 1900",
+        "before before 1900",
+    ] {
+        no_match_because(nested, Options::default(), NoMatchReason::OutOfGrammar);
+    }
+    for nested in ["до до 31 февраля 1900", "до до 1900"] {
+        no_match_because(nested, ru(), NoMatchReason::OutOfGrammar);
+    }
+    for (single, opts) in [
+        ("before 31 February 1900", Options::default()),
+        ("до 31 февраля 1900", ru()),
+    ] {
+        no_match_because(single, opts, NoMatchReason::ImpossibleDate);
+    }
+}
+
+#[test]
+fn a_folded_letter_is_noted_only_where_the_fold_changed_it() {
+    // N18: what stands beside an EDTF token never changes its note.
+    let folded = Note::EdtfLettersNormalized;
+    for (input, edtf, notes) in [
+        ("until 198X,", "../198X", vec![Note::BeforeAfter]),
+        ("until 198X", "../198X", vec![Note::BeforeAfter]),
+        ("c.198X", "198X~", vec![]),
+        ("circa 198X", "198X~", vec![]),
+        ("198X??", "198X?", vec![]),
+        ("198X,", "198X", vec![Note::AlreadyValidEdtf]),
+        ("1985-04~,", "1985-04~", vec![Note::AlreadyValidEdtf]),
+        ("198x", "198X", vec![folded]),
+        ("198x,", "198X", vec![folded]),
+        ("until 198x", "../198X", vec![folded, Note::BeforeAfter]),
+    ] {
+        ok(input, edtf);
+        assert_eq!(notes_of(input), Ok(notes), "{input}");
+    }
+}
+
+#[test]
+fn a_range_is_never_cut_inside_a_suffixed_number() {
+    // "-х" is a decade suffix, and Cyrillic х is Roman ten as well (N15):
+    // the hyphen binds the number before it (N4).
+    for suffixed in ["5-х век", "5–х век", "10-х века", "80-х веков"] {
+        no_match_because(suffixed, ru(), NoMatchReason::OutOfGrammar);
+    }
+    for range in ["5 - х век", "с 5 по х век", "V-х века", "5-X век"] {
+        assert_normalized(range, ru(), "04XX/09XX");
+    }
+    assert_normalized("5-й век", ru(), "04XX");
+    let decades = normalize_with("80-х", ru());
+    assert!(
+        matches!(&decades, Outcome::Ambiguous(a)
+            if a.interpretations.iter().map(|i| i.edtf.as_str()).eq(["188X", "198X"])),
+        "got {decades:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // Long inputs (#410)
 
 /// `input`'s outcome, read on a thread of its own with the default stack: an
