@@ -144,7 +144,10 @@ hyphens apart, and then with its letters folded (N18).
   unit end at a hyphen that opens one of the language's number suffixes
   (any `ordinal_suffixes` or `decade_suffixes` entry starting with `-`,
   read from the tables): that hyphen is part of the number's token, so
-  "1000-11-й век" is `1000/10XX`, not the month `1000-11`. A hyphen
+  "1000-11-й век" is `1000/10XX`, not the month `1000-11`. Cyrillic х is
+  Roman ten as well as the suffix `-х` (N15), so "5-х век" is refused and
+  not read as the 5th to the 10th century; a range with a separator of its
+  own still reads ("5 - х век" → `04XX/09XX`). A hyphen
   inside a word of the tables ("twenty-first") is part of that word. Every
   other hyphen is a token of its own, and each is a candidate; one that
   reads is the answer, and several that read give every split's readings,
@@ -248,7 +251,10 @@ hyphens apart, and then with its letters folded (N18).
   1900" is `[1901..]` and "no later than 1900 to xxxx" is refused, while
   "before 1900 to xxxx" is `[..1899]`. A partly masked year still reads
   ("before 19XX" → `[..1899]`). A set of several elements, a datetime and
-  an interval with an open or unknown end are refused as operands. An operand with
+  an interval with an open or unknown end are refused as operands. So is
+  another before/after phrase: "before before 1900" is outside the grammar,
+  and what it names is never read, so "before before 31 February 1900" is
+  out of grammar and not an impossible date. An operand with
   several readings gives one output per reading, and a reading with no
   form refuses the input (N14). Recorded so it is not re-proposed: the
   open interval `../1917` was chosen first for every row, as "a single
@@ -409,7 +415,9 @@ hyphens apart, and then with its letters folded (N18).
   text parses as EDTF, so prose is never rewritten; it records on the token
   whether the fold was needed. The note `EdtfLettersNormalized` is attached exactly
   when the fold (of case or script) changed the text, and
-  `AlreadyValidEdtf` only when the EDTF token is the whole input.
+  `AlreadyValidEdtf` only when the EDTF token is the whole input, noise
+  aside. What stands beside a token never changes its note: "until 198X,"
+  has the notes of "until 198X", and "198X," those of "198X".
 
 - **N19 — more readings than can be listed are refused:** a construct
   built from ambiguous parts has a reading for each combination of the
