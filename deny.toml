@@ -72,33 +72,26 @@ unused = "deny"
 # Every crate in the tree with a build script or compile-time execution,
 # enumerated from the lockfile (cargo metadata, 2026-07-26; extended
 # 2026-07-31 for the pgrx tree). New entries arrive via CI failure ->
-# review -> addition here. pgrx cannot work without build scripts:
-# pgrx-pg-sys runs bindgen against the local Postgres headers to generate
-# its FFI bindings, which is the entire mechanism. libfuzzer-sys compiles
-# the libFuzzer runtime every fuzz target links, so no harness exists
-# without it.
+# review -> addition here. An entry leaves when `lint:deny` reports it
+# unmatched, or its crate as having no build script. pgrx cannot work
+# without build scripts: pgrx-pg-sys runs bindgen against the local
+# Postgres headers to generate its FFI bindings, which is the entire
+# mechanism. libfuzzer-sys compiles the libFuzzer runtime every fuzz
+# target links, so no harness exists without it.
 allow-build-scripts = [
   "alloca",
-  "anyhow",
   "bindgen",
-  "camino",
   "cee-scape",
   "clang-sys",
-  "crunchy",
+  "cpufeatures",
   "eyre",
   "getrandom",
-  "icu_normalizer_data",
-  "icu_properties_data",
   "libc",
   "libfuzzer-sys",
   "num-traits",
-  "objc2",
-  "owo-colors",
-  "parking_lot_core",
   "pgrx-pg-sys",
   "proc-macro2",
   "quote",
-  "radium",
   "ring",
   "rustix",
   "rustversion",
@@ -108,7 +101,6 @@ allow-build-scripts = [
   "thiserror",
   "wasm-bindgen",
   "wasm-bindgen-shared",
-  "wit-bindgen",
   "zerocopy",
   "zmij",
 ]

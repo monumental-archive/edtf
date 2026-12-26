@@ -10,23 +10,33 @@
 //! edtf info <EXPR>...         print a JSON summary of each input
 //! edtf relation <A> <B>       three-valued temporal relation between A and B
 //! edtf from-julian <DATE>...  Julian (O.S.) date to proleptic-Gregorian EDTF
+//! edtf normalize <PROSE>...   print the EDTF of each prose date, as JSON
 //! ```
 //!
 //! Pass `-` (or pipe with no arguments) to read newline-separated
-//! expressions from stdin — handy for validating whole data files:
+//! inputs from stdin — handy for validating whole data files:
 //! `cut -f3 dates.tsv | edtf validate -`.
 //!
 //! A leading `--` after the command is skipped; inputs that begin with
 //! `-` need no `--`.
+//!
+//! `normalize` prints the object the wasm binding's `normalize` returns,
+//! with the input added, and fails if any input is a `noMatch`. It alone
+//! takes options, before its first input: `--lang=en|ru`,
+//! `--order=day-first|month-first` and `--century=<FIRST YEAR>`. There a
+//! leading `--` ends the options.
 
 use core::fmt::Arguments;
 use std::{
-    env::args,
+    env::args_os,
+    ffi::{OsStr, OsString},
     io::{BufRead, Write, stderr, stdin, stdout},
     process::ExitCode,
 };
 
 use edtf_core::Edtf;
+use edtf_normalize::{Century, Language, NumericOrder, Options, Outcome, normalize_with};
+use serde_json::{Value, json};
 
 /// The `--help` text, and the usage line every argument error prints.
 const USAGE: &str = "\
@@ -37,9 +47,11 @@ USAGE:
     edtf <COMMAND> -              read newline-separated inputs from stdin
     edtf <COMMAND>                (with piped stdin) same as '-'
     edtf relation <A> <B>         compare exactly two expressions
+    edtf normalize [OPTION]... [PROSE]...
+                                  options come before the first input
 
     a leading '--' after the command is skipped; inputs that begin with
-    '-' need no '--'.
+    '-' need no '--'. For normalize a leading '--' ends the options.
 
 COMMANDS:
     validate     check inputs; exit 0 only if every input is valid EDTF
@@ -53,14 +65,23 @@ COMMANDS:
         precision prints an interval, never a bare 'converted' year \u{2014}
         Julian 1917 is 1917-01-14/1918-01-13. A result outside the
         Gregorian years -9999 to 9999 has no EDTF spelling and is refused
+    normalize    read prose dates ('circa 1920'); print one JSON object
+        per input: normalized, ambiguous (every reading) or noMatch;
+        exit 0 only if no input is a noMatch
 
 OPTIONS:
     -h, --help       show this help
     -V, --version    show version
+
+NORMALIZE OPTIONS:
+    --lang=en|ru                    language of the prose (default en)
+    --order=day-first|month-first   how to read 12/04/1985
+    --century=<FIRST YEAR>          century of 'the 80s': a multiple of
+        100 from 0 to 9900, e.g. 1900
 ";
 
 fn main() -> ExitCode {
-    let arguments: Vec<String> = args().skip(1).collect();
+    let arguments: Vec<OsString> = args_os().skip(1).collect();
     run(
         &arguments,
         stdin().lock(),
@@ -74,7 +95,7 @@ fn main() -> ExitCode {
 ///
 /// `main` hands it the process's own; the tests hand it their own.
 fn run(
-    args: &[String],
+    args: &[OsString],
     stdin: impl BufRead,
     out: &mut impl Write,
     err: &mut impl Write,
@@ -84,13 +105,17 @@ fn run(
         Command::Version => writeln!(out, "edtf {}", env!("CARGO_PKG_VERSION")).is_ok(),
         Command::Unknown(other) => refuse(
             err,
-            format_args!("edtf: unknown command {other:?}\n\n{USAGE}"),
+            format_args!(
+                "edtf: unknown command {:?}\n\n{USAGE}",
+                other.to_string_lossy()
+            ),
         ),
+        Command::BadOption(error) => refuse(err, format_args!("edtf: {error}\n\n{USAGE}")),
         Command::Relation(rest) => relation(rest, out, err),
         Command::Each(each, Inputs::Arguments(inputs)) => {
             let mut ok = true;
-            for input in inputs {
-                ok &= each.apply(input, out, err);
+            for argument in inputs {
+                ok &= text(argument, err).is_some_and(|input| each.apply(input, out, err));
             }
             ok
         }
@@ -112,17 +137,20 @@ enum Command<'args> {
     /// A command applied to each input in turn.
     Each(Each, Inputs<'args>),
     /// `relation`, with every argument after the command.
-    Relation(&'args [String]),
+    Relation(&'args [OsString]),
+    /// `normalize` with an option it cannot take, and why.
+    BadOption(String),
     /// Anything else in the command's place.
-    Unknown(&'args str),
+    Unknown(&'args OsStr),
 }
 
 /// Where a per-input command finds its inputs.
 enum Inputs<'args> {
     /// Newline-separated lines of stdin; an empty line is skipped.
     Stdin,
-    /// The arguments, each an input verbatim; an empty one is an error.
-    Arguments(&'args [String]),
+    /// The arguments, each an input verbatim; an empty one is an error,
+    /// and so is one that is not UTF-8.
+    Arguments(&'args [OsString]),
 }
 
 /// The commands that handle each input on its own.
@@ -138,44 +166,156 @@ enum Each {
     Info,
     /// `from-julian`: convert each Julian date to Gregorian EDTF.
     FromJulian,
+    /// `normalize`: print each prose date's JSON summary.
+    Normalize(Options),
 }
 
 impl<'args> Command<'args> {
     /// Parse the arguments after the program name.
-    fn parse(args: &'args [String]) -> Self {
+    fn parse(args: &'args [OsString]) -> Self {
         let Some((command, after)) = args.split_first() else {
             return Self::Help;
         };
-        // Everything after the command is an input, verbatim, except one
-        // leading `--` end-of-options marker, which is dropped (#329). No
-        // other argument is an option: `-0500` and `-` (stdin) stay inputs.
-        let rest = match after {
-            [marker, tail @ ..] if marker == "--" => tail,
-            _ => after,
+        let each = match command.to_str() {
+            Some("-h" | "--help" | "help") => return Self::Help,
+            Some("-V" | "--version") => return Self::Version,
+            Some("relation") => return Self::Relation(operands(after)),
+            Some("validate") => Each::Validate,
+            Some("canonical") => Each::Canonical,
+            Some("level") => Each::Level,
+            Some("info") => Each::Info,
+            Some("from-julian") => Each::FromJulian,
+            Some("normalize") => {
+                return match leading_options(after) {
+                    Ok((options, rest)) => {
+                        Self::Each(Each::Normalize(options), Inputs::parse(rest))
+                    }
+                    Err(error) => Self::BadOption(error),
+                };
+            }
+            _ => return Self::Unknown(command),
         };
-        let each = match command.as_str() {
-            "-h" | "--help" | "help" => return Self::Help,
-            "-V" | "--version" => return Self::Version,
-            "relation" => return Self::Relation(rest),
-            "validate" => Each::Validate,
-            "canonical" => Each::Canonical,
-            "level" => Each::Level,
-            "info" => Each::Info,
-            "from-julian" => Each::FromJulian,
-            other => return Self::Unknown(other),
-        };
-        let inputs = match rest {
-            [] => Inputs::Stdin,
-            [dash] if dash == "-" => Inputs::Stdin,
-            _ => Inputs::Arguments(rest),
-        };
-        Self::Each(each, inputs)
+        Self::Each(each, Inputs::parse(after))
     }
+}
+
+impl<'args> Inputs<'args> {
+    /// Where the inputs are, from the arguments after the command and its
+    /// options.
+    fn parse(args: &'args [OsString]) -> Self {
+        match operands(args) {
+            [] => Self::Stdin,
+            [dash] if dash == "-" => Self::Stdin,
+            inputs => Self::Arguments(inputs),
+        }
+    }
+}
+
+/// The operands among the arguments after a command and its options.
+///
+/// Every one is an operand, verbatim, except one leading `--`
+/// end-of-options marker, which is dropped (#329). No other argument is an
+/// option: `-0500` and `-` (stdin) stay operands.
+fn operands(args: &[OsString]) -> &[OsString] {
+    match args {
+        [marker, tail @ ..] if marker == "--" => tail,
+        _ => args,
+    }
+}
+
+/// The options that lead `normalize`'s arguments, and the arguments after
+/// them. The first argument that is not one of the three names, with or
+/// without a `=`, ends them.
+///
+/// # Errors
+///
+/// An option with no value, with one it does not take, or given twice.
+fn leading_options(mut args: &[OsString]) -> Result<(Options, &[OsString]), String> {
+    let (mut language, mut numeric_order, mut century) = (None, None, None);
+    while let [first, rest @ ..] = args {
+        // An option that is not UTF-8 keeps its name here, and U+FFFD is in
+        // no value an option takes. An input is decoded by `text`.
+        let argument = first.to_string_lossy();
+        let (name, value) = match argument.split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (&*argument, None),
+        };
+        match name {
+            "--lang" => set(
+                &mut language,
+                value.and_then(read_language),
+                &argument,
+                "--lang=en|ru",
+            )?,
+            "--order" => set(
+                &mut numeric_order,
+                value.and_then(read_numeric_order),
+                &argument,
+                "--order=day-first|month-first",
+            )?,
+            "--century" => set(
+                &mut century,
+                value.and_then(read_century),
+                &argument,
+                "--century=<FIRST YEAR>, a multiple of 100 from 0 to 9900",
+            )?,
+            _ => break,
+        }
+        args = rest;
+    }
+    let mut options = Options::default();
+    options.language = language.unwrap_or_default();
+    options.numeric_order = numeric_order;
+    options.default_century = century;
+    Ok((options, args))
+}
+
+/// Set one option to the `value` read from its `argument`.
+///
+/// # Errors
+///
+/// There is no value, because the argument is not of the form `expected`;
+/// or the option is already set.
+fn set<T>(
+    option: &mut Option<T>,
+    value: Option<T>,
+    argument: &str,
+    expected: &str,
+) -> Result<(), String> {
+    let read = value.ok_or_else(|| format!("{argument}: expected {expected}"))?;
+    if option.replace(read).is_some() {
+        return Err(format!("{argument}: the option is given twice"));
+    }
+    Ok(())
+}
+
+/// The value of `--lang`.
+fn read_language(value: &str) -> Option<Language> {
+    match value {
+        "en" => Some(Language::English),
+        "ru" => Some(Language::Russian),
+        _ => None,
+    }
+}
+
+/// The value of `--order`.
+fn read_numeric_order(value: &str) -> Option<NumericOrder> {
+    match value {
+        "day-first" => Some(NumericOrder::DayFirst),
+        "month-first" => Some(NumericOrder::MonthFirst),
+        _ => None,
+    }
+}
+
+/// The value of `--century`.
+fn read_century(value: &str) -> Option<Century> {
+    Century::new(value.parse().ok()?)
 }
 
 impl Each {
     /// Handle one input: its line to `out`, or its diagnostic to `err`.
-    /// Returns false if the input was refused or its line not written.
+    /// Returns false if the input was refused, its line not written, or its
+    /// prose a `noMatch`.
     fn apply(self, input: &str, out: &mut impl Write, err: &mut impl Write) -> bool {
         let parse = || Edtf::parse(input).map_err(|error| error.to_string());
         let result = match self {
@@ -189,13 +329,26 @@ impl Each {
             }
             Self::Canonical => parse().map(|parsed| parsed.to_string()),
             Self::Level => parse().map(|parsed| parsed.level().to_string()),
-            Self::Info => parse().map(|parsed| info_json(input, &parsed)),
+            Self::Info => parse().map(|parsed| json_line(input, json!(parsed.summary()))),
+            Self::Normalize(options) => return normalize(input, options, out),
         };
         match result {
             Ok(line) => writeln!(out, "{line}").is_ok(),
             Err(error) => refuse(err, format_args!("{input}: {error}")),
         }
     }
+}
+
+/// The text of one argument, or its diagnostic to `err` if it is not UTF-8.
+fn text<'args>(argument: &'args OsStr, err: &mut impl Write) -> Option<&'args str> {
+    let decoded = argument.to_str();
+    if decoded.is_none() {
+        refuse(
+            err,
+            format_args!("{}: not valid UTF-8", argument.to_string_lossy()),
+        );
+    }
+    decoded
 }
 
 /// Apply `each` to every non-empty line of `stdin`. A read error (bytes
@@ -213,18 +366,21 @@ fn each_line(each: Each, stdin: impl BufRead, out: &mut impl Write, err: &mut im
 }
 
 /// `edtf relation <A> <B>`: print the three-valued temporal relation.
-fn relation(rest: &[String], out: &mut impl Write, err: &mut impl Write) -> bool {
+fn relation(rest: &[OsString], out: &mut impl Write, err: &mut impl Write) -> bool {
     let [first, second] = rest else {
         return refuse(
             err,
             format_args!("edtf: relation takes exactly two expressions\n\n{USAGE}"),
         );
     };
-    let mut parse = |text: &str| match Edtf::parse(text) {
-        Ok(parsed) => Some(parsed),
-        Err(error) => {
-            refuse(err, format_args!("{text}: {error}"));
-            None
+    let mut parse = |operand: &OsStr| {
+        let input = text(operand, err)?;
+        match Edtf::parse(input) {
+            Ok(parsed) => Some(parsed),
+            Err(error) => {
+                refuse(err, format_args!("{input}: {error}"));
+                None
+            }
         }
     };
     let (Some(earlier), Some(later)) = (parse(first), parse(second)) else {
@@ -242,14 +398,23 @@ fn refuse(err: &mut impl Write, message: Arguments<'_>) -> bool {
     false
 }
 
-/// The `info` command's JSON object for one parsed expression: core's
-/// [`edtf_core::Summary`] with the input added.
-fn info_json(input: &str, parsed: &Edtf) -> String {
-    let mut json = serde_json::json!(parsed.summary());
-    if let Some(object) = json.as_object_mut() {
+/// `edtf normalize`, for one input: print the normaliser's summary of it.
+///
+/// Returns false if the prose is a `noMatch`, which is an answer and so
+/// goes to `out`, or if the line is not written.
+fn normalize(input: &str, options: Options, out: &mut impl Write) -> bool {
+    let outcome = normalize_with(input, options);
+    let written = writeln!(out, "{}", json_line(input, json!(outcome.summary()))).is_ok();
+    written && !matches!(outcome, Outcome::NoMatch { reason: _ })
+}
+
+/// The JSON object a command prints for one input: its `summary`, which is
+/// an object, with the input added.
+fn json_line(input: &str, mut summary: Value) -> String {
+    if let Some(object) = summary.as_object_mut() {
         object.insert("input".into(), input.into());
     }
-    json.to_string()
+    summary.to_string()
 }
 
 #[cfg(test)]
@@ -262,18 +427,18 @@ mod tests {
 
     /// What one run of the program did.
     #[derive(Debug, PartialEq)]
-    struct Outcome {
+    struct Ran {
         success: bool,
         out: String,
         err: String,
     }
 
     /// Run the program on `args` with `stdin`, capturing both writers.
-    fn edtf(args: &[&str], stdin: &[u8]) -> Outcome {
-        let owned: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
+    fn edtf(args: &[impl AsRef<OsStr>], stdin: &[u8]) -> Ran {
+        let owned: Vec<OsString> = args.iter().map(|arg| arg.as_ref().to_owned()).collect();
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let code = run(&owned, stdin, &mut out, &mut err);
-        Outcome {
+        Ran {
             success: code == ExitCode::SUCCESS,
             out: String::from_utf8(out).expect("stdout is UTF-8"),
             err: String::from_utf8(err).expect("stderr is UTF-8"),
@@ -301,10 +466,17 @@ mod tests {
     }
 
     /// The commands that take each input on its own.
-    const EACH: [&str; 5] = ["validate", "canonical", "level", "info", "from-julian"];
+    const EACH: [&str; 6] = [
+        "validate",
+        "canonical",
+        "level",
+        "info",
+        "from-julian",
+        "normalize",
+    ];
 
     /// Inputs that exercise every command's success path, and a near miss.
-    const SAMPLES: [&str; 14] = [
+    const SAMPLES: [&str; 18] = [
         "1985",
         "1985-04-12",
         "-0500",
@@ -319,6 +491,10 @@ mod tests {
         "-0044-03-15",
         "+1917-10-25",
         "1985-02-30",
+        "circa 1920",
+        "12/04/1985",
+        "the 80s",
+        "около 1920 г.",
     ];
 
     fn command() -> impl Strategy<Value = &'static str> {
@@ -354,14 +530,81 @@ mod tests {
         })
     }
 
+    /// Whether `cmd` reads the first of `inputs` as an option: `normalize`
+    /// alone has any, and only before its first input.
+    fn leads_with_an_option(cmd: &str, inputs: &[String]) -> bool {
+        cmd == "normalize"
+            && inputs
+                .first()
+                .and_then(|first| first.split('=').next())
+                .is_some_and(|name| ["--lang", "--order", "--century"].contains(&name))
+    }
+
+    /// Each option of `normalize` or its absence, as the arguments that
+    /// spell them and as the wasm binding's options.
+    fn normalize_options() -> impl Strategy<Value = (Vec<String>, String)> {
+        let lang = prop::option::of(prop::sample::select(&["en", "ru"][..]));
+        let order = prop::option::of(prop::sample::select(
+            &[("day-first", "dayFirst"), ("month-first", "monthFirst")][..],
+        ));
+        let century = prop::option::of(prop::sample::select(
+            (0_u16..=9900).step_by(100).collect::<Vec<_>>(),
+        ));
+        (lang, order, century).prop_map(|(language, numeric_order, first_year)| {
+            let mut args = Vec::new();
+            let mut json = serde_json::Map::new();
+            if let Some(tag) = language {
+                args.push(format!("--lang={tag}"));
+                json.insert("language".into(), tag.into());
+            }
+            if let Some((word, name)) = numeric_order {
+                args.push(format!("--order={word}"));
+                json.insert("numericOrder".into(), name.into());
+            }
+            if let Some(year) = first_year {
+                args.push(format!("--century={year}"));
+                json.insert("defaultCentury".into(), year.into());
+            }
+            (args, Value::Object(json).to_string())
+        })
+    }
+
+    /// The JSON object on each line of `out`.
+    ///
+    /// # Errors
+    ///
+    /// A line is not JSON.
+    fn objects(out: &str) -> serde_json::Result<Vec<Value>> {
+        out.lines().map(serde_json::from_str).collect()
+    }
+
+    /// Whether a printed summary is a `noMatch`.
+    fn is_no_match(summary: &Value) -> bool {
+        summary.get("kind") == Some(&"noMatch".into())
+    }
+
     /// Julian text, well and badly formed.
     fn julian_input() -> impl Strategy<Value = String> {
         prop_oneof!["[-+]?[0-9]{1,6}(-[0-9]{1,2}){0,2}", "[^\n\r]{1,12}",]
     }
 
-    /// An argument list of any shape: command words, markers and any
-    /// text at all.
-    fn any_args() -> impl Strategy<Value = Vec<String>> {
+    /// Any argument the process can receive: on Unix, any bytes at all.
+    #[cfg(unix)]
+    fn any_arg() -> impl Strategy<Value = OsString> {
+        use std::os::unix::ffi::OsStringExt as _;
+
+        prop::collection::vec(any::<u8>(), 0..32).prop_map(OsString::from_vec)
+    }
+
+    /// Any argument that is text, where no other can be built from bytes.
+    #[cfg(not(unix))]
+    fn any_arg() -> impl Strategy<Value = OsString> {
+        any::<String>().prop_map(OsString::from)
+    }
+
+    /// An argument list of any shape: command words, markers, inputs and
+    /// anything else an argument can hold.
+    fn any_args() -> impl Strategy<Value = Vec<OsString>> {
         let word = prop_oneof![
             prop::sample::select(
                 &[
@@ -370,6 +613,12 @@ mod tests {
                     "level",
                     "info",
                     "from-julian",
+                    "normalize",
+                    "--lang=ru",
+                    "--lang",
+                    "--order=day-first",
+                    "--century=1900",
+                    "--century=1950",
                     "relation",
                     "help",
                     "-h",
@@ -380,9 +629,9 @@ mod tests {
                     "-",
                 ][..]
             )
-            .prop_map(str::to_owned),
-            input(),
-            any::<String>(),
+            .prop_map(OsString::from),
+            input().prop_map(OsString::from),
+            any_arg(),
         ];
         prop::collection::vec(word, 0..6)
     }
@@ -398,7 +647,9 @@ mod tests {
     }
 
     proptest! {
-        /// It returns, for any arguments and any stdin bytes.
+        /// It returns, for any arguments and any stdin bytes, and fails
+        /// exactly when it reports something on stderr or, for `normalize`
+        /// alone, prints a `noMatch`.
         #[test]
         fn returns_for_any_arguments_and_stdin(
             args in any_args(),
@@ -407,8 +658,10 @@ mod tests {
                 inputs().prop_map(|inputs| lines(&inputs)),
             ],
         ) {
-            let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
-            edtf(&borrowed, &stdin);
+            let run = edtf(&args, &stdin);
+            let no_match = args.first().is_some_and(|command| command == "normalize")
+                && objects(&run.out).expect("each line is JSON").iter().any(is_no_match);
+            prop_assert_eq!(run.success, run.err.is_empty() && !no_match, "{}", run.err);
         }
 
         /// `validate` exits success exactly when every input is valid EDTF.
@@ -429,6 +682,7 @@ mod tests {
             inputs in inputs(),
             dash in any::<bool>(),
         ) {
+            prop_assume!(!leads_with_an_option(cmd, &inputs));
             let from_args = edtf(&argv(cmd, &[], &inputs), b"");
             let stdin_args: &[&str] = if dash { &[cmd, "-"] } else { &[cmd] };
             let from_stdin = edtf(stdin_args, &lines(&inputs));
@@ -462,16 +716,12 @@ mod tests {
         #[test]
         fn info_prints_the_core_summary_of_each_valid_input(inputs in inputs()) {
             let run = edtf(&argv("info", &[], &inputs), b"");
-            let printed: Vec<serde_json::Value> = run
-                .out
-                .lines()
-                .map(|line| serde_json::from_str(line).expect("each line is JSON"))
-                .collect();
-            let expected: Vec<serde_json::Value> = inputs
+            let printed = objects(&run.out).expect("each line is JSON");
+            let expected: Vec<Value> = inputs
                 .iter()
                 .filter_map(|input| Edtf::parse(input).ok().map(|parsed| (input, parsed)))
                 .map(|(input, parsed)| {
-                    let mut json = serde_json::json!(parsed.summary());
+                    let mut json = json!(parsed.summary());
                     json.as_object_mut()
                         .expect("a summary is a JSON object")
                         .insert("input".into(), input.as_str().into());
@@ -480,6 +730,36 @@ mod tests {
                 .collect();
             prop_assert_eq!(run.success, expected.len() == inputs.len());
             prop_assert_eq!(printed, expected);
+        }
+
+        /// `normalize` prints one JSON object per input, equal to the wasm
+        /// binding's under the same options with the input added, and exits
+        /// success exactly when none is a `noMatch`.
+        #[test]
+        fn normalize_prints_what_the_wasm_binding_returns(
+            (options, json) in normalize_options(),
+            inputs in marked_inputs(),
+        ) {
+            let mut before: Vec<&str> = options.iter().map(String::as_str).collect();
+            before.push("--");
+            let run = edtf(&argv("normalize", &before, &inputs), b"");
+            let expected: Vec<Value> = inputs
+                .iter()
+                .map(|input| {
+                    let returned = edtf_wasm::normalize(input, Some(json.clone()))
+                        .expect("the options are valid");
+                    let mut object: Value =
+                        serde_json::from_str(&returned).expect("the binding returns JSON");
+                    object
+                        .as_object_mut()
+                        .expect("a summary is a JSON object")
+                        .insert("input".into(), input.as_str().into());
+                    object
+                })
+                .collect();
+            prop_assert_eq!(run.success, !expected.iter().any(is_no_match));
+            prop_assert_eq!(objects(&run.out).expect("each line is JSON"), expected);
+            prop_assert_eq!(run.err, "");
         }
 
         /// `from-julian` prints what `edtf-calendars` returns for each
@@ -524,7 +804,8 @@ mod tests {
             prop_assert_eq!(edtf(&[cmd], &padded), edtf(&[cmd], &lines(&inputs)));
         }
 
-        /// An empty argument is an error, wherever it stands.
+        /// An empty argument is an error, wherever it stands: a diagnostic,
+        /// or `normalize`'s `noMatch`.
         #[test]
         fn an_empty_argument_is_an_error(
             cmd in command(),
@@ -533,9 +814,21 @@ mod tests {
         ) {
             let mut with_empty = inputs;
             with_empty.insert(at.index(with_empty.len().saturating_add(1)), String::new());
+            prop_assume!(!leads_with_an_option(cmd, &with_empty));
             let run = edtf(&argv(cmd, &[], &with_empty), b"");
             prop_assert!(!run.success);
-            prop_assert!(run.err.lines().any(|line| line.starts_with(": ")), "{}", run.err);
+            if cmd == "normalize" {
+                let printed = objects(&run.out).expect("each line is JSON");
+                prop_assert!(
+                    printed
+                        .iter()
+                        .any(|object| object.get("input") == Some(&"".into()) && is_no_match(object)),
+                    "{}",
+                    run.out
+                );
+            } else {
+                prop_assert!(run.err.lines().any(|line| line.starts_with(": ")), "{}", run.err);
+            }
         }
     }
 
@@ -544,7 +837,7 @@ mod tests {
     /// pins that it writes where it is told rather than to the process's.
     #[test]
     fn every_command_writes_to_the_supplied_writers() {
-        let ok = |out: &str| Outcome {
+        let ok = |out: &str| Ran {
             success: true,
             out: out.to_owned(),
             err: String::new(),
@@ -566,14 +859,20 @@ mod tests {
             edtf(&["relation", "1985~", "199X"], b""),
             ok("definitely before\n")
         );
+        assert_eq!(
+            edtf(&["normalize", "unknown"], b""),
+            Ran {
+                success: false,
+                out: "{\"decision\":\"N12\",\"input\":\"unknown\",\"kind\":\"noMatch\",\
+                    \"reason\":\"explicitNoDate\"}\n"
+                    .to_owned(),
+                err: String::new(),
+            }
+        );
         let info = edtf(&["info", "1985"], b"");
         assert!(info.success);
-        let json: serde_json::Value =
-            serde_json::from_str(info.out.trim()).expect("info prints JSON");
-        assert_eq!(
-            json.get("kind").and_then(serde_json::Value::as_str),
-            Some("date")
-        );
+        let json: Value = serde_json::from_str(info.out.trim()).expect("info prints JSON");
+        assert_eq!(json.get("kind").and_then(Value::as_str), Some("date"));
         let invalid = edtf(&["validate", "1985-02-30"], b"");
         assert!(!invalid.success);
         assert_eq!(invalid.out, "");

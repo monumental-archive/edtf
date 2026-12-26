@@ -3,7 +3,8 @@
 Deterministic prose-date → EDTF normalizer: `"1980s"` → `198X`,
 `"circa 1920"` → `1920~`, `"около 1920 г."` → `1920~` — instant, offline,
 the same answer on every keystroke. `no_std` + `alloc`, no third-party
-dependencies (only `edtf-core`).
+dependencies (only `edtf-core`) unless you turn on the optional `serde`
+feature.
 
 Built for the human input boundary: values are built through
 [`edtf-core`](https://crates.io/crates/edtf-core)'s validating constructors and rendered by its
@@ -33,4 +34,9 @@ is a numbered N-decision in
 cited from the `Note` values attached to every result. Disagree with one?
 File an issue against the N-number.
 
-Exposed to JavaScript through [`edtf-wasm`](https://www.npmjs.com/package/edtf-wasm)'s `normalize()`.
+`Outcome::summary()` is the result as a surface prints it: the EDTF, its
+level, and each note's words and N-decision. With the `serde` feature it
+serialises to the JSON that both
+[`edtf-wasm`](https://www.npmjs.com/package/edtf-wasm)'s `normalize()` and
+the `edtf normalize` command of
+[`edtf-cli`](https://crates.io/crates/edtf-cli) return.

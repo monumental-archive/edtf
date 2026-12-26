@@ -13,6 +13,9 @@ pub mod outcome;
 #[path = "support/russian.rs"]
 pub mod russian;
 
+use core::time::Duration;
+use std::{sync::mpsc, thread};
+
 use edtf_normalize::{
     Century, NoMatchReason, Note, NumericOrder, Options, Outcome, normalize, normalize_with,
 };
@@ -138,6 +141,21 @@ fn year_then_single_digit_month() {
 }
 
 #[test]
+fn a_hyphen_joins_a_month_number_and_a_year_as_a_solidus_does() {
+    // Either order reads, padded or not (N5).
+    for input in ["9-1989", "09-1989", "1989-9", "9/1989"] {
+        ok(input, "1989-09");
+    }
+    ok("11-1919", "1919-11");
+    // An elided end year needs two digits (N4), so this is only a month.
+    ok("1914-9", "1914-09");
+    // 13 is no month, and a two-digit year has no known century.
+    for input in ["13-1989", "9-89"] {
+        no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
+    }
+}
+
+#[test]
 fn hyphenated_year_pair_rejects_non_ranges() {
     no_match("1914-13"); // not a month, not a later elided year
     no_match("1914-100"); // three digits: neither a month nor an elided year
@@ -226,6 +244,13 @@ fn open_ranges_take_a_span_by_its_near_edge() {
     // Both readings of "1900s" start in 1900: one answer.
     ok("before 1900s", "[..1899]");
     ambiguous("after 1900s", &["[1910..]", "[2000..]"]);
+}
+
+#[test]
+fn a_month_before_a_year_range_belongs_to_its_start() {
+    // The month is never read into each year of the range (N8).
+    ok("June 1980-1984", "1980-06/1984");
+    ok("before June 1980-1984", "[..1980-05]");
 }
 
 #[test]
@@ -319,6 +344,12 @@ fn or_needs_an_expression_on_both_sides() {
 fn or_reports_each_reading_of_an_alternative() {
     // "1900s" is itself two readings: one set per combination (N14).
     ambiguous("1863 or 1900s", &["[1863,190X]", "[1863,19XX]"]);
+}
+
+#[test]
+fn an_element_another_contains_is_kept() {
+    // Only equal elements are written once (N14).
+    ok("no later than 1914 or 1914", "[..1914,1914]");
 }
 
 // ---------------------------------------------------------------------------
@@ -851,10 +882,10 @@ fn a_span_is_refused_only_by_a_year_less_end_its_row_reads() {
     // refuses the input, since `xxxx` has no unit of its own (N8).
     ok("xxxx to 1900", "XXXX/1900");
     ok("after xxxx to 1900", "[1901..]");
-    no_match("on or after xxxx to 1900");
+    no_match("no earlier than xxxx to 1900");
     no_match("before xxxx to 1900");
     ok("before 1900 to xxxx", "[..1899]");
-    no_match("on or before 1900 to xxxx");
+    no_match("no later than 1900 to xxxx");
 }
 
 #[test]
@@ -884,5 +915,97 @@ fn a_qualified_century_part_notes_its_mask() {
             if n.edtf == "18XX~"
                 && n.notes == [Note::CenturyMask, Note::ModifierDropped]),
         "got {outcome:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// More readings than can be listed (#491)
+
+/// `count` dates of different years joined by "or", each day-month or
+/// month-day: two readings each.
+fn ambiguous_dates(count: u32) -> String {
+    let dates: Vec<String> = (0..count)
+        .zip(1910_u32..)
+        .map(|(_, year)| format!("01/02/{year}"))
+        .collect();
+    dates.join(" or ")
+}
+
+#[track_caller]
+fn too_many(input: &str, opts: Options) {
+    no_match_because(input, opts, NoMatchReason::TooManyReadings);
+}
+
+#[test]
+fn more_readings_than_can_be_listed_are_refused() {
+    // Alternatives give a set per combination of their readings (N14), and
+    // up to 64 combinations are listed (N19).
+    let six = normalize(&ambiguous_dates(6));
+    assert!(
+        matches!(&six, Outcome::Ambiguous(offered) if offered.interpretations.len() == 64),
+        "got {six:?}"
+    );
+    too_many(&ambiguous_dates(7), Options::default());
+    // Nothing is built to find that out, so the refusal takes no time.
+    let (answered, answer) = mpsc::channel();
+    thread::spawn(move || {
+        answered
+            .send(normalize(&ambiguous_dates(40)))
+            .expect("the test waits for the answer");
+    });
+    assert_eq!(
+        answer.recv_timeout(Duration::from_secs(10)),
+        Ok(Outcome::NoMatch {
+            reason: NoMatchReason::TooManyReadings
+        })
+    );
+    too_many(&["1914-9-1989"; 7].join(" or "), Options::default());
+    // More combinations than a `usize` counts.
+    too_many(&ambiguous_dates(70), Options::default());
+    // A range ambiguous on both sides is far below the bound.
+    ambiguous(
+        "01/02/1985 - 03/04/1985",
+        &[
+            "1985-02-01/1985-04-03",
+            "1985-02-01/1985-03-04",
+            "1985-01-02/1985-04-03",
+            "1985-01-02/1985-03-04",
+        ],
+    );
+}
+
+#[test]
+fn too_many_readings_is_the_whole_answer() {
+    // Counted before any combination is read (N19), so an alternative that
+    // is no calendar date, or years that disagree, do not name the refusal.
+    let seven = ambiguous_dates(7);
+    too_many(&format!("{seven} or 30 February 1985"), Options::default());
+    too_many(&format!("{seven} or June"), Options::default());
+    too_many(&format!("circa {seven}"), Options::default());
+    // An alternative outside the grammar still is (N11).
+    no_match_because(
+        &format!("{seven} or nonsense"),
+        Options::default(),
+        NoMatchReason::OutOfGrammar,
+    );
+    // Every language is held, and an option that settles each part leaves
+    // one combination.
+    too_many(&["80-е"; 7].join(" или "), ru());
+    let mut day_first = Options::default();
+    day_first.numeric_order = Some(NumericOrder::DayFirst);
+    assert_normalized(
+        &seven,
+        day_first,
+        "[1910-02-01,1911-02-01,1912-02-01,1913-02-01,1914-02-01,1915-02-01,1916-02-01]",
+    );
+}
+
+#[test]
+fn readings_that_are_equal_count_once() {
+    // "no earlier than winter 1941-42" starts in one winter under both of N17's
+    // readings, so any number of them is one combination (N14, N19).
+    ok(
+        &["no earlier than winter 1941-42"; 7].join(" or "),
+        "[1941-24..]",
     );
 }

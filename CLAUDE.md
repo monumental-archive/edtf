@@ -10,6 +10,8 @@ into every deployment shape: a WebAssembly bundle (`edtf-wasm`), a Postgres
 extension via pgrx (`edtf-postgres`), and a CLI (`edtf-cli`); plus
 `edtf-normalize` (prose → EDTF, English + Russian tables) and
 `edtf-calendars` (Julian → Gregorian) sitting on the same core.
+`edtf-harness` is test tooling, never published: the weekly comparison of
+speed with the last release.
 
 The scanned ISO texts live in `spec/` (never committed). Every parsing
 judgement call is a numbered D-decision in `docs/spec-notes.md`; every
@@ -59,6 +61,9 @@ copied into this repository.
   filter
 - `mise run coverage:check` — the committed ratchet in `.coverage-floor`
 - `mise run bench` — the criterion benchmarks the README quotes
+- `mise run audit:speed` — each `edtf` command's time against the last
+  release's, both built here; red above twice as slow. Weekly, by the
+  `own-audits` workflow, never in the gate. Run nothing heavy beside it
 - `mise run wasm:pack` — the wasm artifact, as the npm-ready package
 
 ### Postgres extension
@@ -121,7 +126,8 @@ writes any missing seed; a crash the fuzzer finds is committed beside them.
   workspace lints declare `cfg(fuzzing)` for that reason.
 - `edtf-normalize` builds EDTF through `edtf-core`'s validating constructors
   (D31), so a refusal is its calendar check;
-  ambiguous input (e.g. `12/04/1985`) returns every reading, never a guess.
+  ambiguous input (e.g. `12/04/1985`) returns every reading, never a guess,
+  and one with more readings than can be listed is refused (N19).
 - `edtf-calendars` computes in `i128`, so any `i64` year is safe.
 - `tests/fixtures/legacy` pins the old edtf.js engine's verdicts as an
   oracle; where it disagrees with the Annex A reading the spec wins, and the

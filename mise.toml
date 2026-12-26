@@ -110,6 +110,13 @@ file = "mise-tasks/test/doc"
 description = "The criterion benchmarks whose numbers the README publishes"
 file = "mise-tasks/bench"
 
+[tasks."audit:speed"]
+description = "Every edtf command's time against the last release's (builds both, network, not in ci)"
+# Weekly, by the canon's own-audits workflow, and never on a pull
+# request: a timing is not deterministic. Red only where a command takes
+# more than twice as long as in the last release.
+file = "mise-tasks/audit/speed"
+
 [tasks."wasm:pack"]
 description = "Build the npm-ready package (JS glue + .d.ts) via wasm-pack"
 file = "mise-tasks/wasm/pack"

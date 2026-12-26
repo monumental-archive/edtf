@@ -5,12 +5,11 @@
 //!
 //! Every rule is two functions: an *observation* (`observe_*`) that calls
 //! the library and records what it answered, and a *check* (`check_*`)
-//! that is pure and asserts the rule over that record. Three engines drive
-//! the same checks: the proptest properties over generated values
-//! (`proptests`), the deterministic string harness every `cargo test` runs
-//! (`harness`), and the cargo-fuzz targets over parsed values
-//! (`fuzz/fuzz_targets/roundtrip.rs` and `relate.rs`). None of them holds
-//! an assertion of its own about these rules.
+//! that is pure and asserts the rule over that record. Two engines drive
+//! the same checks: the proptest properties over generated values and
+//! strings (`proptests`), and the cargo-fuzz targets over parsed values
+//! (`fuzz/fuzz_targets/roundtrip.rs` and `relate.rs`). Neither holds an
+//! assertion of its own about these rules.
 //!
 //! The module exists only under `cfg(test)` and `cfg(fuzzing)`, the cfg
 //! cargo-fuzz builds with: an ordinary build, and the documentation, never
@@ -31,8 +30,6 @@ use crate::{
     Relation, SetElement, Unenumerable,
 };
 
-#[cfg(test)]
-mod harness;
 #[cfg(test)]
 mod proptests;
 

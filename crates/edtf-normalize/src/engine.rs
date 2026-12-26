@@ -9,7 +9,7 @@
 //! `NoMatch`, never a guess.
 //!
 //! Values are built through `edtf_core`'s validating constructors and
-//! rendered via its canonical `Display` ([`render`]). A constructor's
+//! rendered via its canonical `Display` ([`outcome_from`]). A constructor's
 //! refusal is the calendar check: it turns e.g. a February 31 into
 //! [`Expr::Impossible`], and the input fails closed (N14). A value core
 //! built is valid EDTF by construction (D31), so nothing is re-parsed.
@@ -90,6 +90,18 @@ struct Candidate {
 /// Every reading a phrase, or a part of one, admits: never empty. One
 /// candidate is a plain answer; several are reported, never picked from.
 type Reading = Vec<Candidate>;
+
+/// The most combinations of readings one construct builds: six independent
+/// two-way ambiguities (N19).
+pub(crate) const MAX_COMBINATIONS: usize = 64;
+
+/// A construct whose parts' readings combine in more ways than can be
+/// listed (N19).
+///
+/// It refuses the whole input. It is an error and not a missing reading, so
+/// no arm of the grammar is tried after it.
+#[derive(Debug, Clone, Copy)]
+struct TooManyReadings;
 
 /// A reading with one candidate.
 fn one(expr: Expr, notes: Vec<Note>) -> Reading {
@@ -1033,11 +1045,15 @@ fn match_head<'toks, 'text>(
 ///
 /// A date, a two-sided range, an open range or an EDTF token. It is never a
 /// range endpoint, so the single-expression grammar may read a span here.
-fn parse_reading(s: &str, opts: Options, lang: &Lang) -> Option<Reading> {
+fn parse_reading(s: &str, opts: Options, lang: &Lang) -> Result<Option<Reading>, TooManyReadings> {
     let toks: Vec<&str> = s.split(' ').collect();
-    parse_single(s, opts, lang, false)
-        .or_else(|| parse_open(&toks, opts, lang))
-        .or_else(|| parse_range(s, &toks, opts, lang))
+    if let Some(reading) = parse_single(s, opts, lang, false) {
+        return Ok(Some(reading));
+    }
+    if let Some(reading) = parse_open(&toks, opts, lang)? {
+        return Ok(Some(reading));
+    }
+    parse_range(s, &toks, opts, lang)
 }
 
 /// The one way a construct reads its parts (N14, N16).
@@ -1048,12 +1064,25 @@ fn parse_reading(s: &str, opts: Options, lang: &Lang) -> Option<Reading> {
 /// promoting the survivors would fake certainty the prose never had. A part
 /// is never the whole input, so an as-typed EDTF token inside a construct
 /// carries no note (N18).
+///
+/// The combinations are counted before any is built, since their number
+/// doubles with each two-way part.
+///
+/// # Errors
+///
+/// There are more than [`MAX_COMBINATIONS`] (N19).
 fn combine(
-    parts: &[Reading],
+    parts: impl IntoIterator<Item = Reading>,
     build: impl Fn(Vec<Candidate>) -> Option<Reading>,
-) -> Option<Reading> {
+) -> Result<Option<Reading>, TooManyReadings> {
+    let distinct_parts: Vec<Reading> = parts.into_iter().map(distinct).collect();
+    distinct_parts
+        .iter()
+        .try_fold(1_usize, |count, part| count.checked_mul(part.len()))
+        .filter(|&count| count <= MAX_COMBINATIONS)
+        .ok_or(TooManyReadings)?;
     let mut combos: Vec<Vec<Candidate>> = vec![Vec::new()];
-    for part in parts {
+    for part in &distinct_parts {
         let mut next = Vec::new();
         for prefix in &combos {
             for c in part {
@@ -1066,8 +1095,7 @@ fn combine(
         }
         combos = next;
     }
-    let mut out = Vec::new();
-    for mut combo in combos {
+    let read = |mut combo: Vec<Candidate>| {
         // An interval or other EDTF value neither gives nor takes a year.
         let mut dates: Vec<(&mut Expr, &mut Vec<Note>)> = combo
             .iter_mut()
@@ -1075,9 +1103,10 @@ fn combine(
             .map(|c| (&mut c.expr, &mut c.notes))
             .collect();
         distribute_year(&mut dates)?;
-        out.extend(build(combo)?);
-    }
-    Some(out)
+        build(combo)
+    };
+    let readings: Option<Vec<Reading>> = combos.into_iter().map(read).collect();
+    Ok(readings.map(|each| each.concat()))
 }
 
 /// Before and after (N8): six meanings, one per row of the language's
@@ -1091,11 +1120,19 @@ fn combine(
 /// one-of range, or an interval with two dated ends) or a one-element set.
 /// An open span ("before after 1900"), a set of several, or a datetime
 /// gives nothing (N8, N18).
-fn parse_open(toks: &[&str], opts: Options, lang: &Lang) -> Option<Reading> {
-    let (open, rest) = match_head(toks, lang.open_phrases)?;
+fn parse_open(
+    toks: &[&str],
+    opts: Options,
+    lang: &Lang,
+) -> Result<Option<Reading>, TooManyReadings> {
+    let Some((open, rest)) = match_head(toks, lang.open_phrases) else {
+        return Ok(None);
+    };
     let (inner, q) = strip_qualifiers(&rest.join(" "), lang);
-    let operand = parse_reading(&inner, opts, lang)?;
-    combine(&[operand], |parts| {
+    let Some(operand) = parse_reading(&inner, opts, lang)? else {
+        return Ok(None);
+    };
+    combine([operand], |parts| {
         let [mut c] = <[Candidate; 1]>::try_from(parts).ok()?;
         c.expr = open_expr(open, &c.expr, q)?;
         c.notes.push(Note::BeforeAfter);
@@ -1263,28 +1300,38 @@ fn cut(bound: BoundDate, like: &Date, q: Qualifier) -> Option<Date> {
 /// Every "or" separates whole alternatives, each read as a whole input
 /// would be. Qualifiers, the whole input's `outer` included, and a stated
 /// year scoping the year-less ones (N16) apply before the set is built.
-/// An alternative with several readings gives one set per combination.
-/// When an alternative is a period, a datetime or an all-members set, no
-/// single expression exists and each alternative is reported as a reading.
-fn parse_or(toks: &[&str], opts: Options, lang: &Lang, outer: Qualifier) -> Option<Reading> {
+/// An alternative with several readings gives one set per combination, and
+/// more combinations than can be listed refuse the input (N19). When an
+/// alternative is a period, a datetime or an all-members set, no single
+/// expression exists and each alternative is reported as a reading.
+fn parse_or(
+    toks: &[&str],
+    opts: Options,
+    lang: &Lang,
+    outer: Qualifier,
+) -> Result<Option<Reading>, TooManyReadings> {
     let sides: Vec<String> = toks
         .split(|t| lang.or_words.contains(t))
         .map(|side| side.join(" "))
         .collect();
     if sides.len() < 2 {
-        return None;
+        return Ok(None);
     }
     let mut parts = Vec::with_capacity(sides.len());
     for side in sides {
         let (inner, mut q) = strip_qualifiers(&side, lang);
         merge(&mut q, outer);
-        let mut reading = parse_reading(&inner, opts, lang)?;
+        let Some(mut reading) = parse_reading(&inner, opts, lang)? else {
+            return Ok(None);
+        };
         for c in &mut reading {
-            qualify_candidate(c, q)?;
+            if qualify_candidate(c, q).is_none() {
+                return Ok(None);
+            }
         }
         parts.push(reading);
     }
-    combine(&parts, |alternatives| {
+    combine(parts, |alternatives| {
         if let Some(set) = one_of(&alternatives) {
             let mut notes: Vec<Note> = Vec::new();
             for n in alternatives.iter().flat_map(|c| c.notes.iter().copied()) {
@@ -1357,7 +1404,12 @@ fn one_of(alternatives: &[Candidate]) -> Option<Expr> {
 /// the hyphen is tried at every candidate (`range_pieces`): a hyphen
 /// inside a date unit is never one (N4). One split that reads gives its
 /// readings; several give every split's readings, left to right (N14).
-fn parse_range(s: &str, toks: &[&str], opts: Options, lang: &Lang) -> Option<Reading> {
+fn parse_range(
+    s: &str,
+    toks: &[&str],
+    opts: Options,
+    lang: &Lang,
+) -> Result<Option<Reading>, TooManyReadings> {
     for (lead, sep) in lang.range_pairs {
         let inner = match (lead, toks) {
             (None, _) => toks,
@@ -1371,18 +1423,17 @@ fn parse_range(s: &str, toks: &[&str], opts: Options, lang: &Lang) -> Option<Rea
             _ => None,
         });
         if found.is_some() {
-            return found;
+            return found.transpose();
         }
     }
     let pieces = range_pieces(s, opts, lang);
-    let splits: Reading = (1..pieces.len())
+    let splits: Vec<Reading> = (1..pieces.len())
         .filter_map(|at| {
             let (left, right) = pieces.split_at_checked(at)?;
             endpoint_pair(left.join("-").trim(), right.join("-").trim(), opts, lang)
         })
-        .flatten()
-        .collect();
-    (!splits.is_empty()).then_some(splits)
+        .collect::<Result<_, _>>()?;
+    Ok((!splits.is_empty()).then(|| splits.concat()))
 }
 
 /// `s` cut at every hyphen that may separate a range (`cut_at_range_hyphen`).
@@ -1474,12 +1525,18 @@ fn join_readings(left: &str, right: &str) -> String {
 /// years ("1914-18", N4), and bare-ordinal left centuries ("17-19th
 /// centuries" → `16XX/18XX`). An endpoint with several readings pairs each
 /// with the other side's; a range ambiguous on both sides reports every
-/// combination.
+/// combination. `None` is a pair of texts that is no range, so another
+/// split of the input may still be one.
 #[expect(
     clippy::too_many_lines,
     reason = "endpoint pairing is one decision table"
 )]
-fn endpoint_pair(left: &str, right: &str, opts: Options, lang: &Lang) -> Option<Reading> {
+fn endpoint_pair(
+    left: &str,
+    right: &str,
+    opts: Options,
+    lang: &Lang,
+) -> Option<Result<Reading, TooManyReadings>> {
     let (ls, lq) = strip_qualifiers(left, lang);
     let (rs, rq) = strip_qualifiers(right, lang);
     let lres = parse_single(&ls, opts, lang, true);
@@ -1548,7 +1605,7 @@ fn endpoint_pair(left: &str, right: &str, opts: Options, lang: &Lang) -> Option<
                 let code = DateField::from_value(digits).ok()?;
                 let season = Date::new(ld.year(), Some(code), None).map(|d| d.qualified(lq));
                 let (a, b) = (ld.qualified(lq), date_y(elided)?.qualified(rq));
-                return Some(vec![
+                return Some(Ok(vec![
                     Candidate {
                         expr: checked(season),
                         reading: format!("sub-year code {digits} ({})", season_name(digits)),
@@ -1559,7 +1616,7 @@ fn endpoint_pair(left: &str, right: &str, opts: Options, lang: &Lang) -> Option<
                         reading: format!("year range {start}/{elided}"),
                         notes: vec![Note::ElidedEndYear, Note::SeasonRangeCollision],
                     },
-                ]);
+                ]));
             }
             let r = one(Expr::Date(date_y(elided)?), vec![Note::ElidedEndYear]);
             [l, r]
@@ -1577,7 +1634,7 @@ fn endpoint_pair(left: &str, right: &str, opts: Options, lang: &Lang) -> Option<
     // "June-July 1940": an endpoint without a year inherits the other
     // endpoint's stated year — the year is elided, not missing (N16);
     // `combine` applies that before this step.
-    combine(&pair, |parts| {
+    combine(pair, |parts| {
         let [l, r] = <[Candidate; 2]>::try_from(parts).ok()?;
         // A range endpoint is a date: an interval, a set or a datetime
         // cannot stand as one (N1, N18).
@@ -1605,6 +1662,7 @@ fn endpoint_pair(left: &str, right: &str, opts: Options, lang: &Lang) -> Option<
             notes,
         }])
     })
+    .transpose()
 }
 
 /// A month or day whose year is not given: a fully masked `XXXX` year with
@@ -1783,23 +1841,38 @@ fn qualify_candidate(c: &mut Candidate, q: Qualifier) -> Option<()> {
     Some(())
 }
 
-/// The value a reading denotes and its canonical text, or `None` for the
-/// impossible reading. Every value was built through core's constructors,
-/// so it is valid EDTF at a known level by construction.
-fn render(expr: Expr) -> Option<(Edtf, String)> {
+/// The value a reading denotes, or `None` for the impossible reading. Every
+/// value was built through core's constructors, so it is valid EDTF at a
+/// known level by construction.
+fn value_of(expr: Expr) -> Option<Edtf> {
     let one_member = |elements| Set::new(SetKind::OneMember, elements).ok().map(Edtf::Set);
-    let value = match expr {
-        Expr::Date(d) => Edtf::Date(d),
-        Expr::Interval(iv) => Edtf::Interval(iv),
+    match expr {
+        Expr::Date(d) => Some(Edtf::Date(d)),
+        Expr::Interval(iv) => Some(Edtf::Interval(iv)),
         Expr::Part { lo, hi, mask: _ } => {
-            one_member(vec![SetElement::Range(SetRange::new(lo, hi).ok()?)])?
+            one_member(vec![SetElement::Range(SetRange::new(lo, hi).ok()?)])
         }
-        Expr::OneOf(elements) => one_member(elements)?,
-        Expr::Value(v) => v,
-        Expr::Impossible => return None,
-    };
-    let s = value.to_string();
-    Some((value, s))
+        Expr::OneOf(elements) => one_member(elements),
+        Expr::Value(v) => Some(v),
+        Expr::Impossible => None,
+    }
+}
+
+/// The reading with each value once, its first candidate kept.
+///
+/// Two candidates of one value are one reading: both of N17's readings of
+/// "no earlier than winter 1941-42" start in one winter.
+fn distinct(mut reading: Reading) -> Reading {
+    let mut seen: Vec<Option<Edtf>> = Vec::new();
+    reading.retain(|c| {
+        let value = value_of(c.expr.clone());
+        let fresh = !seen.contains(&value);
+        if fresh {
+            seen.push(value);
+        }
+        fresh
+    });
+    reading
 }
 
 /// An outcome that matched nothing, with the reason.
@@ -1812,32 +1885,21 @@ fn outcome_from(reading: Reading) -> Outcome {
     // Fail closed: a reading that dies at the calendar check (February 30,
     // a reversed masked range) is a prose error, and silently promoting the
     // survivor would fake certainty the input never had (N14).
-    let total = reading.len();
-    let mut interps: Vec<Interpretation> = reading
+    let interpretations: Option<Vec<Interpretation>> = distinct(reading)
         .into_iter()
-        .filter_map(|c| {
-            let (value, edtf) = render(c.expr)?;
+        .map(|c| {
+            let value = value_of(c.expr)?;
             Some(Interpretation {
-                edtf,
+                edtf: value.to_string(),
                 value,
                 reading: c.reading,
                 notes: c.notes,
             })
         })
         .collect();
-    if interps.len() < total {
+    let Some(mut interps) = interpretations else {
         return no_match(NoMatchReason::ImpossibleDate);
-    }
-    // Two readings that render the same are one reading: both of N17's
-    // readings of "before winter 1941-42" start in one winter.
-    let mut seen: Vec<String> = Vec::new();
-    interps.retain(|i| {
-        let fresh = !seen.contains(&i.edtf);
-        if fresh {
-            seen.push(i.edtf.clone());
-        }
-        fresh
-    });
+    };
     // A reading is never empty, so at least one interpretation survives.
     if interps.len() == 1 {
         let i = interps.remove(0);
@@ -1875,12 +1937,14 @@ pub(crate) fn run(input: &str, opts: Options) -> Outcome {
     let toks: Vec<&str> = rest.split(' ').collect();
     // An "or" list takes the whole input's qualifier on each alternative,
     // before its set is built; any other reading takes it here.
-    let (mut reading, qualified) = match parse_reading(&rest, opts, lang) {
-        Some(reading) => (reading, false),
-        None => match parse_or(&toks, opts, lang, q) {
-            Some(reading) => (reading, true),
-            None => return no_match(NoMatchReason::OutOfGrammar),
-        },
+    let found = parse_reading(&rest, opts, lang).and_then(|read| match read {
+        Some(reading) => Ok(Some((reading, false))),
+        None => Ok(parse_or(&toks, opts, lang, q)?.map(|reading| (reading, true))),
+    });
+    let (mut reading, qualified) = match found {
+        Ok(Some(matched)) => matched,
+        Ok(None) => return no_match(NoMatchReason::OutOfGrammar),
+        Err(TooManyReadings) => return no_match(NoMatchReason::TooManyReadings),
     };
     // Already-valid EDTF is noted only where the EDTF token is the whole
     // input, with nothing stripped from around it (N18).

@@ -26,8 +26,11 @@ against the N-number.
   `Ambiguous { interpretations }`, or `NoMatch { reason }`. Nothing ever
   guesses silently; every non-obvious mapping carries a `Note` citing its
   N-decision, and `NoMatchReason` discriminates out-of-grammar (N11),
-  explicitly-undated (N12), and impossible-date (N14) failures so a
-  bulk-import triage step can route them differently.
+  explicitly-undated (N12), impossible-date (N14) and too-many-readings
+  (N19) failures so a bulk-import triage step can route them differently.
+- What a surface prints for an outcome is defined once, by
+  `Outcome::summary()`: the wasm `normalize` and `edtf normalize` both
+  serialise it.
 - Pattern tables are per-language (`Language::English`, `Language::Russian`).
   The grammar in `engine.rs` is language-neutral; a locale is one `Lang`
   const in `tables.rs` (word tables, era phrases, modifier phrases, range
@@ -131,7 +134,13 @@ against the N-number.
   locale) resolves it; the *language's* convention resolves it (Russian
   `12.04.1985` is day-first by national convention). Year-first
   (`1985/04/12`) is inherently unambiguous. Bare two-digit years
-  ("12/04/85", "90") are not adopted: the century is unknowable.
+  ("12/04/85", "90") are not adopted: the century is unknowable. A month
+  number and a four-digit year joined by a hyphen read as they do with a
+  solidus, in either order: "9-1989", "09-1989" and "1989-9" are
+  `1989-09`, as "9/1989" is. ISO 8601 writes the year first with a
+  two-digit month, so these are prose, not ISO. A shortened end year needs
+  two digits (N4), so "1914-9" has no range reading: it is `1914-09`. A
+  first field over 12 ("13-1989") or a two-digit year ("9-89") is refused.
 
 - **N6 — decades:** "1980s"/"1980-е" → `198X`. Two forms are inherently
   ambiguous and reported as such: "**1900s**" is the 1900–1909 decade
@@ -141,10 +150,10 @@ against the N-number.
   known era. It holds a `Century` named by its first year: only a multiple
   of 100 from 0 to 9900 constructs (`Century::new(1900)` is the 1900s), so
   `1950` is refused rather than read as `1900`, and the wasm
-  `defaultCentury` option reports such a value as an option error. The
-  two-digit ISO 8601-1 century (`19` for the 1900s) is rejected: it reads
-  as "the 19th century", which is the 1800s. A decade tied to an explicit
-  century is not ambiguous at all: "60-е годы XIX века" → `186X`
+  `defaultCentury` option and the CLI's `--century` report such a value as
+  an option error. The two-digit ISO 8601-1 century (`19` for the 1900s) is
+  rejected: it reads as "the 19th century", which is the 1800s. A decade
+  tied to an explicit century is not ambiguous at all: "60-е годы XIX века" → `186X`
   (`DecadeOfCentury`), the idiom behind «шестидесятники». python-edtf is
   internally inconsistent here ("1800s" → `18XX` but "c1900s" → `190X~`) —
   recorded, not adopted.
@@ -162,11 +171,11 @@ against the N-number.
 
   | Meaning | English | Russian | Output |
   | --- | --- | --- | --- |
-  | strictly before | `earlier than`, `before` | `ранее`, `до` | `[..pred(lo)]` |
-  | on or before | `no later than`, `by` | `не позднее` | `[..hi]` |
+  | strictly before | `earlier than`, `prior to`, `before` | `ранее`, `раньше`, `до` | `[..pred(lo)]` |
+  | on or before | `no later than`, `not later than`, `not after`, `by` | `не позднее`, `не позже` | `[..hi]` |
   | period ending | `until` | none | `../X` |
-  | strictly after | `later than`, `after` | `после` | `[succ(hi)..]` |
-  | on or after | `no earlier than` | `не ранее` | `[lo..]` |
+  | strictly after | `later than`, `after` | `после`, `позже`, `позднее` | `[succ(hi)..]` |
+  | on or after | `no earlier than`, `not earlier than`, `not before` | `не ранее`, `не раньше` | `[lo..]` |
   | period starting | `since` | `начиная с`, `с` | `X/..` |
 
   "before 1917" names one year before 1917, so it is the one-of set
@@ -190,22 +199,24 @@ against the N-number.
   span — a
   one-of range, or an interval with two dated ends — gives the `lo` of its
   start and the `hi` of its end: "before 1914-1918" → `[..1913]`, "after
-  early 19th century" → `[1830..]`. For the two period rows `X` is the
-  operand itself when it is one date ("until the 1980s" → `../198X`) and
-  its `hi` or `lo` when it is a span. A season has no predecessor or
-  successor (N7), so strictly before or after one is refused; the other
-  rows use the season date itself ("no later than spring 1920" →
-  `[..1920-21]`). A **year-less operand** — a year with no specified
-  digit, as a standalone month reads under N9 ("June" is `XXXX-06`) or
-  `xxxx` — is refused for the four set rows: its units would be read off
-  core's 0000–9999 bounds (`[..0000-05]` for "before June"), stating a
-  year the prose never gave. "until" and "since" take it as written
+  early 19th century" → `[1830..]`. A month before a year range belongs
+  to the span's start ("June 1980-1984" is `1980-06/1984`), so "before
+  June 1980-1984" is before that span, `[..1980-05]`. For the two period
+  rows `X` is the operand itself when it is one date ("until the 1980s" →
+  `../198X`) and its `hi` or `lo` when it is a span. A season has no
+  predecessor or successor (N7), so strictly before or after one is
+  refused; the other rows use the season date itself ("no later than
+  spring 1920" → `[..1920-21]`). A **year-less operand** — a year with no
+  specified digit, as a standalone month reads under N9 ("June" is
+  `XXXX-06`) or `xxxx` — is refused for the four set rows: its units
+  would be read off core's 0000–9999 bounds (`[..0000-05]` for "before
+  June"), stating a year the prose never gave. "until" and "since" take it as written
   ("until June" → `../XXXX-06`). A span is read by one end per set
   row, so a row refuses it only when the end the row reads is year-less
   ("xxxx to 1900" is `XXXX/1900`): "before" and "on or after" read the
-  start, so "before xxxx to 1900" and "on or after xxxx to 1900" are
+  start, so "before xxxx to 1900" and "no earlier than xxxx to 1900" are
   refused; "on or before" and "after" read the end, so "after xxxx to
-  1900" is `[1901..]` and "on or before 1900 to xxxx" is refused, while
+  1900" is `[1901..]` and "no later than 1900 to xxxx" is refused, while
   "before 1900 to xxxx" is `[..1899]`. A partly masked year still reads
   ("before 19XX" → `[..1899]`). A set of several elements, a datetime and
   an interval with an open or unknown end are refused as operands. An operand with
@@ -214,7 +225,8 @@ against the N-number.
   open interval `../1917` was chosen first for every row, as "a single
   event somewhere in an open span", and overruled by 6.3, under which
   `../1917` includes the year "before" excludes and one output served
-  three meanings.
+  three meanings. Recorded for the same reason: no reading distributes a
+  month over each year of a range, with or without a before/after phrase.
 
 - **N9 — missing years are masked:** a *standalone* month with no year
   ("January", "January 12", "апрель") gets year `XXXX`: `XXXX-01`,
@@ -280,10 +292,16 @@ against the N-number.
   1850" → `[1863,..1849]`, "1863 or early 19th century" →
   `[1863,1800..1829]`, "1914 or [1667,1668]" → `[1914,1667,1668]`. Equal
   elements are written once, and a set left with one plain date is that
-  date ("1914 or 1914" → `1914`). Year inheritance (N16) and qualifiers
-  apply before the set is built ("circa 1863 or 1864" → `[1863~,1864~]`).
+  date ("1914 or 1914" → `1914`). An element that another element contains
+  is kept as written ("no later than 1914 or 1914" → `[..1914,1914]`): ISO
+  8601-2 6.2 asks only for "one member of the set", dropping a contained
+  element would need a rule across precisions and qualifiers that ISO does
+  not give, and the set says what the prose says. Year inheritance
+  (N16) and qualifiers apply before the set is built ("circa 1863 or
+  1864" → `[1863~,1864~]`).
   An alternative with several readings gives one set per combination
-  ("1863 or 1900s" → `[1863,190X]` or `[1863,19XX]`). When any alternative
+  ("1863 or 1900s" → `[1863,190X]` or `[1863,19XX]`), up to the 64
+  combinations N19 lists. When any alternative
   is a period (an interval), a datetime or an all-members set, no single
   expression exists and each alternative is reported as a reading:
   "from 1914 to 1918 or 1920" is `1914/1918` or `1920`. "or" always
@@ -362,12 +380,39 @@ against the N-number.
   when the fold (of case or script) changed the text, and
   `AlreadyValidEdtf` only when the EDTF token is the whole input.
 
+- **N19 — more readings than can be listed are refused:** a construct
+  built from ambiguous parts has a reading for each combination of the
+  parts' readings (N14), so their number doubles with each two-way part.
+  Readings are for a person or a form to choose among: a range ambiguous
+  on both sides has 4, and three ambiguous dates in a list have 8. The
+  most combined is 64, six independent two-way ambiguities ("01/02/1910
+  or 01/02/1911 or …", six dates). Above it nothing is built and the
+  whole input is refused with `NoMatchReason::TooManyReadings`; no other
+  reading of it is tried. A part's readings of one value count once, so
+  "no earlier than winter 1941-42", which starts in one winter under both
+  of N17's readings, adds no combination. The count comes before the
+  calendar check and year inheritance: seven ambiguous dates beside
+  "30 February 1985" are too many readings, not an impossible date, while
+  a list with an alternative outside the grammar stays out of grammar
+  (N11). What is counted is the combinations, not the distinct answers
+  among them: seven copies of "01/02/1985" are refused. A list that holds
+  a period reports each alternative as a reading (N14), so its readings
+  add up and are not held by the bound: 65 periods give 65 readings, each
+  one written by the author. An option that
+  settles the ambiguity (N5, N6) leaves one combination, and the input
+  reads. Recorded so it is not re-proposed: producing readings lazily
+  still needs every combination to know whether one fails (N14); one
+  answer per kind of ambiguity assumes the writer keeps one numeric
+  order; a limit the caller sets gives one input two answers; and the
+  first 64 alone would drop readings without saying so.
+
 ## 3. Test ceremony
 
 - `tests/traps.rs` / `tests/traps_ru.rs` — the acceptance trap lists; every
   expected output is re-parsed in core and its level asserted.
 - `src/properties.rs` — the composition rules, each asserted once
-  (#368): range forms agree; "A or B" is the one-of set of A and B (N14);
+  (#368): range forms agree; "A or B" is the one-of set of A and B (N14), or
+  is refused exactly when its readings are too many to list (N19);
   before and after compose (N8); case and whitespace never change an
   answer (N18); every emitted string re-reads as itself (N13); an option
   changes only what it resolves (N5, N6); no `XXXX` beside a stated year

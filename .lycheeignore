@@ -36,10 +36,10 @@
 # host, so a genuinely dead npm link elsewhere would still be caught.
 ^https://www\.npmjs\.com/package/edtf\-wasm$
 
-# The two http:// URLs inside the Apache-2.0 licence text, which appears
-# verbatim in both LICENSE-APACHE and LICENSES/Apache-2.0.txt. They resolve
-# (301 to https), so this is not rot — `require_https = true` in lychee.toml
-# is flagging them, correctly, as insecure-HTTP links.
+# The two http:// URLs inside the Apache-2.0 licence text, LICENSE-APACHE,
+# which LICENSES/Apache-2.0.txt links to. They resolve (301 to https), so
+# this is not rot — `require_https = true` in lychee.toml is flagging them,
+# correctly, as insecure-HTTP links.
 #
 # They cannot be fixed at source. The licence text is canonical: REUSE
 # checks LICENSES/*.txt against the upstream wording, and editing a licence

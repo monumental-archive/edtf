@@ -10,14 +10,14 @@
 //! - `canonical(input)` → `string | undefined` (spec-preferred form)
 //! - `parse(input)` → JSON string of a [`Summary`] or `undefined`
 //! - `relation(a, b)` → JSON string of a [`RelationSummary`] or `undefined`
-//! - `normalize(input, options?)` → JSON string of a [`NormalizeSummary`]
-//!   (always returns; `{"kind":"noMatch"}` when the prose is outside the
-//!   grammar). `options` is a JSON string: `{"language": "en"|"ru",
-//!   "numericOrder": "dayFirst"|"monthFirst", "defaultCentury": 1900}` — all
-//!   fields optional.
+//! - `normalize(input, options?)` → JSON string of an
+//!   [`edtf_normalize::Summary`] (always returns; `{"kind":"noMatch"}` when
+//!   the prose is outside the grammar). `options` is a JSON string:
+//!   `{"language": "en"|"ru", "numericOrder": "dayFirst"|"monthFirst",
+//!   "defaultCentury": 1900}` — all fields optional.
 
 use edtf_core::{Edtf, Relation, Summary};
-use edtf_normalize::{Century, Language, NumericOrder, Options, Outcome, normalize_with};
+use edtf_normalize::{Century, Language, NumericOrder, Options, normalize_with};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -63,67 +63,6 @@ pub fn relate(a: &str, b: &str) -> Option<RelationSummary> {
         within: m(Relation::Within),
         equal: m(Relation::Equal),
     })
-}
-
-/// The JSON shape `normalize` returns, discriminated by `kind`:
-/// `"normalized"` | `"ambiguous"` | `"noMatch"`. Semantics and the N-decision
-/// ids inside notes: `docs/normalize-notes.md`.
-#[derive(Debug, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-#[non_exhaustive]
-pub enum NormalizeSummary {
-    /// One deterministic answer.
-    #[serde(rename_all = "camelCase")]
-    Normalized {
-        /// Canonical EDTF, guaranteed valid.
-        edtf: String,
-        /// Its conformance level (0, 1 or 2).
-        level: u8,
-        /// Why the output looks the way it does.
-        notes: Vec<NoteJson>,
-    },
-    /// More than one plausible reading; the form should ask, not pick.
-    #[serde(rename_all = "camelCase")]
-    Ambiguous {
-        /// Every plausible reading, in table order.
-        interpretations: Vec<InterpretationJson>,
-    },
-    /// No answer; `reason` is the triage discriminator:
-    /// `"outOfGrammar"` (N11) | `"explicitNoDate"` (N12) |
-    /// `"impossibleDate"` (N14).
-    #[serde(rename_all = "camelCase")]
-    NoMatch {
-        /// Why nothing was produced.
-        reason: &'static str,
-        /// The governing N-decision in docs/normalize-notes.md.
-        decision: &'static str,
-    },
-}
-
-/// One note: the governing N-decision (or null) and a human-readable message.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-#[non_exhaustive]
-pub struct NoteJson {
-    /// N-decision id in docs/normalize-notes.md, e.g. "N3".
-    pub decision: Option<&'static str>,
-    /// Short explanation of the mapping.
-    pub message: &'static str,
-}
-
-/// One reading of an ambiguous input.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-#[non_exhaustive]
-pub struct InterpretationJson {
-    /// Canonical EDTF for this reading.
-    pub edtf: String,
-    /// Its conformance level.
-    pub level: u8,
-    /// Which reading this is ("day-month-year", "century (19XX)", …).
-    pub reading: String,
-    /// Why this reading exists.
-    pub notes: Vec<NoteJson>,
 }
 
 /// JSON options accepted by `normalize` (all fields optional). Unknown keys
@@ -172,45 +111,11 @@ fn parse_options(options: Option<&str>) -> Option<Options> {
     Some(resolved)
 }
 
-/// Render the normaliser's notes as the JSON surface's note objects.
-fn notes_json(notes: &[edtf_normalize::Note]) -> Vec<NoteJson> {
-    notes
-        .iter()
-        .map(|n| NoteJson {
-            decision: n.decision(),
-            message: n.message(),
-        })
-        .collect()
-}
-
-/// Build the [`NormalizeSummary`] for an input. `None` only for invalid
-/// options JSON.
+/// Build the normaliser's [`Summary`](edtf_normalize::Summary) for an
+/// input. `None` only for invalid options JSON.
 #[must_use]
-pub fn normalize_summary(input: &str, options: Option<&str>) -> Option<NormalizeSummary> {
-    let opts = parse_options(options)?;
-    Some(match normalize_with(input, opts) {
-        Outcome::Normalized(n) => NormalizeSummary::Normalized {
-            level: n.value.level(),
-            notes: notes_json(&n.notes),
-            edtf: n.edtf,
-        },
-        Outcome::Ambiguous(a) => NormalizeSummary::Ambiguous {
-            interpretations: a
-                .interpretations
-                .into_iter()
-                .map(|i| InterpretationJson {
-                    edtf: i.edtf,
-                    level: i.value.level(),
-                    reading: i.reading,
-                    notes: notes_json(&i.notes),
-                })
-                .collect(),
-        },
-        Outcome::NoMatch { reason } => NormalizeSummary::NoMatch {
-            reason: reason.name(),
-            decision: reason.decision(),
-        },
-    })
+pub fn normalize_summary(input: &str, options: Option<&str>) -> Option<edtf_normalize::Summary> {
+    Some(normalize_with(input, parse_options(options)?).summary())
 }
 
 /// Deterministic prose-date normalization ("1980s" → 198X) as a JSON string.
@@ -218,8 +123,8 @@ pub fn normalize_summary(input: &str, options: Option<&str>) -> Option<Normalize
 /// Always returns a value for valid options (a `noMatch` object with a
 /// `reason` when nothing can be produced); `undefined` only for invalid
 /// options — malformed JSON, unknown keys, or out-of-domain values. An
-/// empty/whitespace options string means defaults. See [`NormalizeSummary`]
-/// for the object shape.
+/// empty/whitespace options string means defaults. See
+/// [`edtf_normalize::Summary`] for the object shape.
 #[wasm_bindgen]
 #[must_use]
 #[expect(
@@ -356,6 +261,15 @@ mod tests {
         assert!(
             impossible.contains("\"reason\":\"impossibleDate\""),
             "{impossible}"
+        );
+    }
+
+    #[test]
+    fn normalize_names_too_many_readings() {
+        let seven = ["01/02/1985"; 7].join(" or ");
+        assert_eq!(
+            normalize(&seven, None).as_deref(),
+            Some("{\"kind\":\"noMatch\",\"reason\":\"tooManyReadings\",\"decision\":\"N19\"}")
         );
     }
 
