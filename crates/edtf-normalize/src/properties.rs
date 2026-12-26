@@ -430,7 +430,7 @@ const fn element_date(element: &SetElement) -> Option<Date> {
         SetElement::Date(date) | SetElement::OnOrBefore(date) | SetElement::OnOrAfter(date) => {
             Some(date)
         }
-        SetElement::Range(_) => None,
+        SetElement::Range(_) | _ => None,
     }
 }
 
