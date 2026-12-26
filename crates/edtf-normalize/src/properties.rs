@@ -1060,7 +1060,12 @@ mod planted {
             open_forms("1914", Language::English),
             [
                 "no later than 1914",
+                "not later than 1914",
                 "no earlier than 1914",
+                "not earlier than 1914",
+                "not after 1914",
+                "not before 1914",
+                "prior to 1914",
                 "earlier than 1914",
                 "later than 1914",
                 "before 1914",
@@ -1252,29 +1257,30 @@ mod planted {
 
     #[test]
     fn before_and_after_are_observed_for_operands_only() {
-        let observation = observe_open("12/04/1985", Language::English);
-        assert_eq!(
+        let observation =
+            observe_open("12/04/1985", Language::English).expect("two dates are two operands");
+        assert!(observation.forms.contains(&OpenForm {
+            input: String::from("before 12/04/1985"),
+            answer: read(&["[..1985-04-11]", "[..1985-12-03]"]),
+            distinct: 2,
+        }));
+        assert!(
             observation
-                .as_ref()
-                .and_then(|observed| observed.forms.get(4)),
-            Some(&OpenForm {
-                input: String::from("before 12/04/1985"),
-                answer: read(&["[..1985-04-11]", "[..1985-12-03]"]),
-                distinct: 2,
-            })
+                .forms
+                .iter()
+                .map(|form| &form.input)
+                .eq(&open_forms("12/04/1985", Language::English)),
+            "one form a phrase, in the table's order"
         );
-        assert_eq!(observation.map(|observed| observed.forms.len()), Some(9));
         // Two readings of the operand, one answer: the phrase over each
         // reading gives `[0000..]` both times.
-        let merged = observe_open("from 1st century to 10's", Language::English);
-        assert_eq!(
-            merged.as_ref().and_then(|observed| observed.forms.get(1)),
-            Some(&OpenForm {
-                input: String::from("no earlier than from 1st century to 10's"),
-                answer: read(&["[0000..]"]),
-                distinct: 1,
-            })
-        );
+        let merged = observe_open("from 1st century to 10's", Language::English)
+            .expect("two spans are two operands");
+        assert!(merged.forms.contains(&OpenForm {
+            input: String::from("no earlier than from 1st century to 10's"),
+            answer: read(&["[0000..]"]),
+            distinct: 1,
+        }));
         for operand in [
             "1914",
             "1985/1990",
