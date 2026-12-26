@@ -22,10 +22,6 @@ v2.0.1 and v2.0.2 were tagged and burned in their publish runs: nothing
 under either version reached any registry. Every change they carried
 ships here for the first time, so this is the release after 2.0.0.
 
-### Fixed
-
-- compare an unspaced range form only when it is one text ([#414](https://github.com/monumental-archive/edtf/pull/414))
-
 ### Documentation
 
 - point CLAUDE.md at the org's code standard ([#442](https://github.com/monumental-archive/edtf/pull/442))
@@ -115,9 +111,9 @@ Tagged, never published; its changes ship in 2.0.3.
 
 ## [1.3.3](https://github.com/monumental-archive/edtf/compare/v1.3.2...v1.3.3) - 2026-11-14
 
-### Fixed
+### Changed
 
-- conform the extension crate to the org clippy ladder ([#200](https://github.com/monumental-archive/edtf/pull/200))
+- **postgres:** the crate's source is restructured to meet the org's lints: locals renamed, imports named and the test harness in its own file; the SQL surface and its results are unchanged ([#200](https://github.com/monumental-archive/edtf/pull/200))
 
 ### Documentation
 
