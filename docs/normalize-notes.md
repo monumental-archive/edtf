@@ -125,6 +125,26 @@ against the N-number.
   exactly as "XXXX-01 - 1985", notes included. ISO's `--`
   interval separator is not adopted ("by mutual agreement" only, and
   EDTF does not use it): "1985-04-12--1986" is refused.
+  **Which characters these are is ISO's repertoire, extended by
+  Unicode's own equivalences.** ISO 8601-1 §3.2.1 names the hyphen
+  (U+2010) and the minus (U+2212) as date characters and maps both onto
+  the hyphen-minus (U+002D); Unicode gives U+2011, U+FE63 and U+FF0D a
+  compatibility mapping to the hyphen or the hyphen-minus. Each of the
+  six reads exactly as U+002D does, inside a date and between two:
+  "1985‐04" → `1985-04`, "−1000" → `-1000`. The full-width digits U+FF10
+  to U+FF19 have the same kind of mapping and read as ASCII digits; the
+  digits of any other script are refused, because neither language writes
+  dates with them. ISO 8601-1 §3.2.6 lists every separator, and no
+  typographic dash is among them, so the figure dash, en dash, em dash
+  and horizontal bar (U+2012 to U+2015) are range signs and never part of
+  a date: "1000–12 january 1914" → `1000/1914-01-12`. Their two sides go
+  through the same endpoint pairing as a hyphen's, so "1914–18" is
+  `1914/1918`, and "1985–04" is refused: 04 is no elided year, and the
+  dash cannot write April 1985. Recorded so it is not re-proposed: an en
+  dash read as a hyphen when the result parses would make a character's
+  meaning depend on what follows it, and would report as valid EDTF an
+  input that was not; "1985–04" read as April with a note would pick
+  between that and a mistyped range.
 
 - **N5 — all-numeric dates:** "12/04/1985" is DD/MM or MM/DD; without context
   the order is *unknowable* and the result is `Ambiguous` with both readings

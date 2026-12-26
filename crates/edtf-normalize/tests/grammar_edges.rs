@@ -191,6 +191,58 @@ fn a_hyphen_inside_an_iso_date_never_splits_a_range() {
     ok("1985-1990", "1985/1990");
 }
 
+/// U+2010 and U+2212 are ISO's own hyphen and minus (ISO 8601-1 §3.2.1);
+/// U+2011, U+FE63 and U+FF0D are Unicode's compatibility forms of the
+/// hyphen (N4).
+#[test]
+fn every_hyphen_of_the_repertoire_reads_as_the_ascii_one() {
+    ok("1985\u{2010}04", "1985-04");
+    ok("1985\u{2010}04\u{2010}12", "1985-04-12");
+    ok("\u{2212}1000", "-1000");
+    ok("1914\u{2011}1918", "1914/1918");
+    ok("1914\u{fe63}1918", "1914/1918");
+    ok("1914\u{ff0d}1918", "1914/1918");
+    // One character read, so one answer, notes included.
+    for hyphen in ["\u{2010}", "\u{2011}", "\u{2212}", "\u{fe63}", "\u{ff0d}"] {
+        for ascii in ["1985-04-12", "-1000", "1914-18", "1914-21", "9-1989"] {
+            assert_eq!(
+                normalize(&ascii.replace('-', hyphen)),
+                normalize(ascii),
+                "{ascii:?} written with {hyphen:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn full_width_digits_read_as_ascii_and_other_scripts_are_refused() {
+    // U+FF11 U+FF19 U+FF11 U+FF14: Unicode maps each to its ASCII digit (N4).
+    ok("\u{ff11}\u{ff19}\u{ff11}\u{ff14}", "1914");
+    ok("\u{ff10}\u{ff12}\u{ff13}\u{ff15}", "0235");
+    ok("\u{ff16}\u{ff17}\u{ff18}\u{ff19}", "6789");
+    // Arabic-Indic digits: no supported language writes dates with them.
+    no_match("\u{661}\u{669}\u{661}\u{664}");
+}
+
+/// The en and em dash are not ISO characters, so one is a range sign and is
+/// never inside a date (N4).
+#[test]
+fn a_typographic_dash_is_a_range_sign_and_never_inside_a_date() {
+    for dash in ["\u{2012}", "\u{2013}", "\u{2014}", "\u{2015}"] {
+        ok(&format!("1914{dash}1918"), "1914/1918");
+        ok(&format!("1914{dash}18"), "1914/1918");
+        ok(&format!("1000{dash}12 january 1914"), "1000/1914-01-12");
+        ok(&format!("1985-04{dash}1990"), "1985-04/1990");
+        ok(&format!("1985-04-12{dash}1986"), "1985-04-12/1986");
+        // 01 to 12 is never an elided end year, so no range reading exists.
+        no_match_because(
+            &format!("1985{dash}04"),
+            Options::default(),
+            NoMatchReason::OutOfGrammar,
+        );
+    }
+}
+
 #[test]
 fn season_range_collisions_cover_every_season_name() {
     // N13: 21-24 collide with the four season codes.
