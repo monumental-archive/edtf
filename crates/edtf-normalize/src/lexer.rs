@@ -221,6 +221,19 @@ impl<'text> Token<'text> {
         }
     }
 
+    /// Whether the lexer decided the same of `other`: every field is equal
+    /// but the text as typed.
+    #[cfg(any(test, fuzzing))]
+    pub(crate) fn reads_as(&self, other: &Token<'_>) -> bool {
+        let Token {
+            kind,
+            typed: _,
+            folded,
+            written,
+        } = other;
+        self.kind == *kind && self.folded == *folded && self.written == *written
+    }
+
     /// Whether it separates words.
     pub(crate) const fn is_blank(&self) -> bool {
         matches!(self.kind, Kind::Comma | Kind::Space)

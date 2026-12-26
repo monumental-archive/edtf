@@ -212,6 +212,7 @@ fn before_after_take_iso_forms() {
     ok("before 19th century", "[..1799]", 2);
     ok("before early 19th century", "[..1799]", 2);
     ok("no later than early 19th century", "[..1829]", 2);
+    ok("no later than early 19th century~", "[..1829~]", 2);
     ok("after early 19th century", "[1830..]", 2);
     ok("before 1914-1918", "[..1913]", 2);
     ok("after 1914-1918", "[1919..]", 2);

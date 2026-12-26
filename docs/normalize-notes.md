@@ -269,9 +269,11 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   a stepped or cut unit takes the one year form core accepts for its
   value, four digits within ±9999 and `Y`-prefixed beyond (4.7.2):
   "before Y10000" → `[..9999]`, "after 9999" → `[Y10000..]`. The unit
-  carries the operand's qualifier ("before circa 1917" → `[..1916~]`). A
-  span — a
-  one-of range, or an interval with two dated ends — gives the `lo` of its
+  carries the operand's qualifier ("before circa 1917" → `[..1916~]`),
+  and a phrase over a qualified century part keeps the part's edge ("no
+  later than early 19th century~" → `[..1829~]`), though the part alone
+  falls back to the century's mask (N1). A span — a one-of range, or an
+  interval with two dated ends — gives the `lo` of its
   start and the `hi` of its end: "before 1914-1918" → `[..1913]`, "after
   early 19th century" → `[1830..]`. A month before a year range belongs
   to the span's start ("June 1980-1984" is `1980-06/1984`), so "before
@@ -496,18 +498,18 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
 - `src/properties.rs` — the composition rules, each asserted once
   (#368): range forms agree; "A or B" is the one-of set of A and B (N14), or
   is refused exactly when its readings are too many to list (N19);
-  before and after compose (N8); case and whitespace never change an
-  answer (N18); every emitted string re-reads as itself (N13); an option
-  changes only what it resolves (N5, N6); no `XXXX` beside a stated year
-  (N9); and every reading is canonical, reparses to its value and is
-  reported once. The proptest engine (`src/properties/proptests.rs`)
-  builds its atoms from every row of every language's tables and its
-  compositions from every range pair, "or" word and before/after phrase,
-  so a new row or language is covered without a new test; the `normalize`
-  fuzz target drives the same checks over arbitrary input. The
-  constructive tests live there too: for every century 2 to 20, century
-  parts partition ISO's century exactly as one-of ranges, and BC
-  arithmetic.
+  before and after compose, a qualifier at the operand's edge carried
+  through (N8); case and whitespace never change an answer (N18); every
+  emitted string re-reads as itself (N13); an option changes only what
+  it resolves (N5, N6); no `XXXX` beside a stated year (N9); and every
+  reading is canonical, reparses to its value and is reported once. The
+  proptest engine (`src/properties/proptests.rs`) builds its atoms from
+  every row of every language's tables and its compositions from every
+  range pair, "or" word and before/after phrase, so a new row or
+  language is covered without a new test; the `normalize` fuzz target
+  drives the same checks over arbitrary input. The constructive tests
+  live there too: for every century 2 to 20, century parts partition
+  ISO's century exactly as one-of ranges, and BC arithmetic.
 - `tests/oracle.rs` over
   `tests/fixtures/natlang/python-edtf-natlang.json` — the python-edtf
   corpus, bucketed: `agreements` (enforced equal), `divergences` (enforced
