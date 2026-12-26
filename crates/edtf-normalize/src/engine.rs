@@ -481,18 +481,26 @@ fn strip_qualifiers(s: &str, lang: &Lang) -> (String, Qualifier) {
 
 /// `toks` without the leading tokens that `words` holds.
 fn trim_leading<'toks, 'text>(toks: &'toks [&'text str], words: &[&str]) -> &'toks [&'text str] {
-    match toks {
-        [first, rest @ ..] if words.contains(&strip_dot(first)) => trim_leading(rest, words),
-        _ => toks,
+    let mut kept = toks;
+    while let [first, rest @ ..] = kept {
+        if !words.contains(&strip_dot(first)) {
+            break;
+        }
+        kept = rest;
     }
+    kept
 }
 
 /// `toks` without the trailing tokens that `words` holds.
 fn trim_trailing<'toks, 'text>(toks: &'toks [&'text str], words: &[&str]) -> &'toks [&'text str] {
-    match toks {
-        [rest @ .., last] if words.contains(&strip_dot(last)) => trim_trailing(rest, words),
-        _ => toks,
+    let mut kept = toks;
+    while let [rest @ .., last] = kept {
+        if !words.contains(&strip_dot(last)) {
+            break;
+        }
+        kept = rest;
     }
+    kept
 }
 
 /// The tokens after a leading `phrase`, if `toks` starts with it.

@@ -39,6 +39,17 @@ fn era_qualified_non_years_fail_closed() {
     no_match("19th BC"); // era after something that is not a plain year
 }
 
+/// Dropping noise words takes no stack for each: the caller supplies the
+/// text, and its length must never abort the process.
+#[test]
+fn any_number_of_noise_words_is_dropped() {
+    let many = 30_000;
+    let after_a_modifier = format!("early {}19th century", "of ".repeat(many));
+    ok(&after_a_modifier, "[1800..1829]");
+    let before_an_era = format!("44 {}до н. э.", "г. ".repeat(many));
+    assert_normalized(&before_an_era, ru(), "-0043");
+}
+
 // ---------------------------------------------------------------------------
 // Roman numerals (Cyrillic lookalikes included, N15)
 
