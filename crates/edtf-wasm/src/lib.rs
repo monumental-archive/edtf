@@ -15,6 +15,11 @@
 //!   the prose is outside the grammar). `options` is a JSON string:
 //!   `{"language": "en"|"ru", "numericOrder": "dayFirst"|"monthFirst",
 //!   "defaultCentury": 1900}` — all fields optional.
+//!
+//! What an export returns for an input an earlier release accepted is
+//! public API: changing one is a major version ([Stability]).
+//!
+//! [Stability]: https://github.com/monumental-archive/edtf#stability
 
 use edtf_core::{Edtf, Relation, Summary};
 use edtf_normalize::{Century, Language, NumericOrder, Options, normalize_with};
@@ -176,6 +181,9 @@ pub fn relation(a: &str, b: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use edtf_normalize::NoteSummary;
+    use serde_json::{Value, json};
+
     use super::*;
 
     #[test]
@@ -244,7 +252,10 @@ mod tests {
         assert!(ambiguous.contains("\"kind\":\"ambiguous\""), "{ambiguous}");
         assert!(ambiguous.contains("\"1985-04-12\""), "{ambiguous}");
         assert!(ambiguous.contains("\"1985-12-04\""), "{ambiguous}");
-        assert!(ambiguous.contains("\"decision\":\"N5\""), "{ambiguous}");
+        assert!(
+            ambiguous.contains("{\"name\":\"numericOrderAmbiguous\",\"decision\":\"N5\""),
+            "{ambiguous}"
+        );
 
         let out_of_grammar = normalize("no idea", None).expect("valid options");
         assert_eq!(
@@ -363,6 +374,104 @@ mod tests {
         for not_a_century in [1950_u16, 9999, 10000, 12000] {
             let bad = Some(format!("{{\"defaultCentury\":{not_a_century}}}"));
             assert!(normalize("the 80s", bad).is_none(), "{not_a_century}");
+        }
+    }
+
+    /// Every line of a file of the outputs record.
+    fn record(text: &str) -> Vec<Value> {
+        text.lines()
+            .map(|line| serde_json::from_str(line).expect("a line is JSON"))
+            .collect()
+    }
+
+    /// The text of a line's `field`.
+    fn field<'line>(line: &'line Value, field: &str) -> &'line str {
+        line.get(field)
+            .and_then(Value::as_str)
+            .expect("the field is text")
+    }
+
+    #[test]
+    fn summaries_agree_with_the_outputs_record() {
+        for line in record(include_str!(
+            "../../../tests/fixtures/outputs/core.snapshot.jsonl"
+        )) {
+            let summary = summarize(field(&line, "input")).expect("valid EDTF");
+            let out = match field(&line, "fn") {
+                "canonical" => Value::from(summary.canonical),
+                "level" => Value::from(summary.level),
+                "min" => Value::from(summary.earliest),
+                "max" => Value::from(summary.latest),
+                // The record gained a function this test does not read.
+                _ => Value::Null,
+            };
+            assert_eq!(Some(&out), line.get("out"), "{line}");
+        }
+        for line in record(include_str!(
+            "../../../tests/fixtures/outputs/core-refused.jsonl"
+        )) {
+            assert_eq!(summarize(field(&line, "input")), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn relations_agree_with_the_outputs_record() {
+        for line in record(include_str!(
+            "../../../tests/fixtures/outputs/relation.snapshot.jsonl"
+        )) {
+            let related = relate(field(&line, "a"), field(&line, "b")).expect("valid EDTF");
+            let out = serde_json::to_value(related).expect("a relation serialises");
+            assert_eq!(Some(&out), line.get("out"), "{line}");
+        }
+    }
+
+    /// Printed notes as the record holds them: without the message, which
+    /// any release may reword.
+    fn codes(notes: &[NoteSummary]) -> Vec<Value> {
+        notes
+            .iter()
+            .map(|note| json!({ "name": note.name, "decision": note.decision }))
+            .collect()
+    }
+
+    #[test]
+    fn normalised_prose_agrees_with_the_outputs_record() {
+        let read = record(include_str!(
+            "../../../tests/fixtures/outputs/normalize.snapshot.jsonl"
+        ));
+        let refused = record(include_str!(
+            "../../../tests/fixtures/outputs/normalize-refused.jsonl"
+        ));
+        for line in read.iter().chain(&refused) {
+            let options = json!({ "language": field(line, "lang") }).to_string();
+            let summary = normalize_summary(field(line, "input"), Some(&options));
+            let (key, printed) = match summary.expect("valid options") {
+                edtf_normalize::Summary::Normalized { edtf, level, notes } => (
+                    "out",
+                    json!([{ "edtf": edtf, "level": level, "notes": codes(&notes) }]),
+                ),
+                edtf_normalize::Summary::Ambiguous { interpretations } => (
+                    "out",
+                    interpretations
+                        .iter()
+                        .map(|one| {
+                            json!({
+                                "edtf": one.edtf,
+                                "level": one.level,
+                                "reading": one.reading,
+                                "notes": codes(&one.notes),
+                            })
+                        })
+                        .collect(),
+                ),
+                edtf_normalize::Summary::NoMatch {
+                    reason,
+                    decision: _,
+                } => ("reason", Value::from(reason)),
+                // The summary gained a kind the record does not hold.
+                _ => ("out", Value::Null),
+            };
+            assert_eq!(Some(&printed), line.get(key), "{line}");
         }
     }
 }

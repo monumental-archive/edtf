@@ -61,6 +61,11 @@
 //!
 //! The grammar and every validation decision are documented with ISO section
 //! citations in `docs/spec-notes.md` at the repository root.
+//!
+//! What a function returns for an input an earlier release accepted is
+//! public API: changing one is a major version ([Stability]).
+//!
+//! [Stability]: https://github.com/monumental-archive/edtf#stability
 #![no_std]
 
 extern crate alloc;

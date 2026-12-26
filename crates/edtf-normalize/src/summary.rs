@@ -68,16 +68,19 @@ pub struct InterpretationSummary {
     pub notes: Vec<NoteSummary>,
 }
 
-/// One note: the governing N-decision (or null) and a human-readable
-/// message.
+/// One note: its name, the governing N-decision (or null) and a
+/// human-readable message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[non_exhaustive]
 pub struct NoteSummary {
+    /// The note's stable code, e.g. "bcCentury": [`Note::name`].
+    pub name: &'static str,
     /// N-decision id in `docs/normalize-notes.md`, e.g. "N3":
     /// [`Note::decision`].
     pub decision: Option<&'static str>,
-    /// Short explanation of the mapping: [`Note::message`].
+    /// Short explanation of the mapping, which any release may reword:
+    /// [`Note::message`].
     pub message: &'static str,
 }
 
@@ -121,6 +124,7 @@ fn note_summaries(notes: &[Note]) -> Vec<NoteSummary> {
     notes
         .iter()
         .map(|note| NoteSummary {
+            name: note.name(),
             decision: note.decision(),
             message: note.message(),
         })
@@ -137,6 +141,7 @@ mod tests {
     /// The note a summary holds for `note`.
     fn noted(note: Note) -> NoteSummary {
         NoteSummary {
+            name: note.name(),
             decision: note.decision(),
             message: note.message(),
         }
@@ -187,11 +192,11 @@ mod tests {
         for (input, json) in [
             (
                 "1985~",
-                r#"{"kind":"normalized","edtf":"1985~","level":1,"notes":[{"decision":null,"message":"input was already valid EDTF; canonicalized"}]}"#,
+                r#"{"kind":"normalized","edtf":"1985~","level":1,"notes":[{"name":"alreadyValidEdtf","decision":null,"message":"input was already valid EDTF; canonicalized"}]}"#,
             ),
             (
                 "12/04/1985",
-                r#"{"kind":"ambiguous","interpretations":[{"edtf":"1985-04-12","level":0,"reading":"day-month-year","notes":[{"decision":"N5","message":"day/month order unknowable from the input"}]},{"edtf":"1985-12-04","level":0,"reading":"month-day-year","notes":[{"decision":"N5","message":"day/month order unknowable from the input"}]}]}"#,
+                r#"{"kind":"ambiguous","interpretations":[{"edtf":"1985-04-12","level":0,"reading":"day-month-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5","message":"day/month order unknowable from the input"}]},{"edtf":"1985-12-04","level":0,"reading":"month-day-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5","message":"day/month order unknowable from the input"}]}]}"#,
             ),
             (
                 "no idea",

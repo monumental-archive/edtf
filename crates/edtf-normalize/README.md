@@ -34,8 +34,12 @@ is a numbered N-decision in
 cited from the `Note` values attached to every result. Disagree with one?
 File an issue against the N-number.
 
+What the normaliser returns for prose an earlier release read is
+public API: changing one is a major version
+([Stability](https://github.com/monumental-archive/edtf#stability)).
+
 `Outcome::summary()` is the result as a surface prints it: the EDTF, its
-level, and each note's words and N-decision. With the `serde` feature it
+level, and each note's name, N-decision and words. With the `serde` feature it
 serialises to the JSON that both
 [`edtf-wasm`](https://www.npmjs.com/package/edtf-wasm)'s `normalize()` and
 the `edtf normalize` command of

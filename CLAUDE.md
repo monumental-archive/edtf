@@ -59,6 +59,11 @@ copied into this repository.
 - `mise run fix` — every write-mode fixer (`fix:rust`, `fix:markdown`, …)
 - `cargo nextest run -p edtf-core parser::` — a single crate or test
   filter
+- `EDTF_WRITE_OUTPUTS=1 cargo nextest run -p edtf-core --test outputs
+  -p edtf-normalize --test outputs` — rewrite the outputs record
+  (`tests/fixtures/outputs/`, and `crates/edtf-postgres/tests/outputs.sql`
+  from it). A changed or removed line of a `*.snapshot.jsonl` file is a
+  break; an added one is not
 - `mise run coverage:check` — the committed ratchet in `.coverage-floor`
 - `mise run bench` — the criterion benchmarks the README quotes
 - `mise run audit:speed` — each `edtf` command's time against the last

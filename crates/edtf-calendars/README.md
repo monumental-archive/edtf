@@ -26,6 +26,10 @@ assert_eq!(
 );
 ```
 
+What a function returns for an input an earlier release accepted is
+public API: changing one is a major version
+([Stability](https://github.com/monumental-archive/edtf#stability)).
+
 Part of the [`edtf`](https://github.com/monumental-archive/edtf) crate family
 (`edtf-core`, `edtf-normalize`, `edtf-calendars`, `edtf-cli`, `edtf-wasm`,
 `edtf-postgres`).

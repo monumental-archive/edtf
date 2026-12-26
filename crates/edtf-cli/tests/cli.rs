@@ -444,9 +444,15 @@ fn normalize_prints_both_readings_and_succeeds() {
         .and_then(Value::as_array)
         .expect("an ambiguous object lists its readings")
         .iter()
-        .map(|reading| reading.get("edtf").and_then(Value::as_str))
+        .map(|reading| {
+            ["/edtf", "/notes/0/name", "/notes/0/decision"]
+                .map(|path| reading.pointer(path).and_then(Value::as_str))
+        })
         .collect();
-    assert_eq!(readings, [Some("1985-04-12"), Some("1985-12-04")]);
+    assert_eq!(
+        readings,
+        ["1985-04-12", "1985-12-04"].map(|edtf| [edtf, "numericOrderAmbiguous", "N5"].map(Some))
+    );
 }
 
 /// A `noMatch` is printed with the other answers, and shows in the exit

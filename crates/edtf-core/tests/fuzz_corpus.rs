@@ -20,6 +20,8 @@ extern crate alloc;
 
 #[path = "support/corpus.rs"]
 pub mod corpus;
+#[path = "support/seeds.rs"]
+pub mod seeds;
 
 use alloc::collections::BTreeSet;
 use std::env;
@@ -28,8 +30,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use corpus::{at, cases, fixture, text};
-use serde_json::Value;
+use corpus::at;
+use seeds::{edtf_strings, prose_inputs};
 
 /// Which seed set a fuzz target's corpus must hold.
 #[derive(Clone, Copy)]
@@ -61,55 +63,6 @@ fn committed_corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus")
 }
 
-/// Every case's `field` in the named lists of a corpus.
-///
-/// # Errors
-///
-/// A list is missing, or one of its cases has no such text.
-fn listed(corpus: &Value, lists: &[&str], field: &str) -> io::Result<BTreeSet<String>> {
-    let mut found = BTreeSet::new();
-    for list in lists {
-        let listed = cases(corpus, list)
-            .ok_or_else(|| io::Error::other(format!("the corpus has no {list} array")))?;
-        for case in listed {
-            let value = text(case, field)
-                .ok_or_else(|| io::Error::other(format!("a {list} case has no {field} text")))?;
-            found.insert(value.to_owned());
-        }
-    }
-    Ok(found)
-}
-
-/// The seed set, collected from the three fixture files.
-///
-/// # Errors
-///
-/// A fixture cannot be read or does not have its known shape.
-fn seeds() -> io::Result<BTreeSet<String>> {
-    let conformance = fixture("legacy/edtf-conformance-corpus.json")?;
-    let sections = conformance
-        .as_object()
-        .ok_or_else(|| io::Error::other("the conformance corpus is not an object"))?;
-    // Non-array values are metadata keys, not case lists.
-    let mut seeds: BTreeSet<String> = sections
-        .values()
-        .filter_map(Value::as_array)
-        .flatten()
-        .filter_map(|case| text(case, "edtf"))
-        .map(str::to_owned)
-        .collect();
-
-    let golden = fixture("legacy/edtf-golden.json")?;
-    let snapshots = golden
-        .as_object()
-        .ok_or_else(|| io::Error::other("the golden snapshot is not an object"))?;
-    seeds.extend(snapshots.keys().cloned());
-
-    let loc = fixture("loc/loc-edtf-examples.json")?;
-    seeds.extend(listed(&loc, &["examples", "invalid"], "edtf")?);
-    Ok(seeds)
-}
-
 /// The prose seed set: the EDTF seeds plus every input of the
 /// natural-language corpus, matched or not.
 ///
@@ -117,9 +70,7 @@ fn seeds() -> io::Result<BTreeSet<String>> {
 ///
 /// The natural-language corpus cannot be read or lacks a list.
 fn prose_seeds(edtf: &BTreeSet<String>) -> io::Result<BTreeSet<String>> {
-    let natlang = fixture("natlang/python-edtf-natlang.json")?;
-    let lists = ["agreements", "agreements_no_match", "divergences"];
-    let mut seeds = listed(&natlang, &lists, "input")?;
+    let mut seeds = prose_inputs()?;
     seeds.extend(edtf.iter().cloned());
     Ok(seeds)
 }
@@ -231,7 +182,7 @@ fn scratch_copy(name: &str) -> io::Result<PathBuf> {
 #[test]
 fn committed_corpus_holds_every_seed() {
     let write = env::var_os("EDTF_WRITE_FUZZ_CORPUS").is_some_and(|value| value == "1");
-    let seeds = seeds().expect("the fixtures read");
+    let seeds = edtf_strings().expect("the fixtures read");
     let _guard = COMMITTED.lock().unwrap_or_else(PoisonError::into_inner);
     let verdict = check(&committed_corpus(), &seeds, write).expect("the corpus is readable");
     let report = verdict.err().unwrap_or_default();
@@ -240,7 +191,7 @@ fn committed_corpus_holds_every_seed() {
 
 #[test]
 fn a_deleted_seed_is_named_then_rewritten() {
-    let seeds = seeds().expect("the fixtures read");
+    let seeds = edtf_strings().expect("the fixtures read");
     let corpus = scratch_copy("fuzz-corpus-deleted").expect("the corpus copies");
     let seed = seeds.first().expect("the fixtures define seeds");
     let [(target, _), ..] = TARGETS;
@@ -266,7 +217,7 @@ fn a_deleted_seed_is_named_then_rewritten() {
 
 #[test]
 fn a_taken_name_is_never_overwritten() {
-    let seeds = seeds().expect("the fixtures read");
+    let seeds = edtf_strings().expect("the fixtures read");
     let corpus = scratch_copy("fuzz-corpus-taken").expect("the corpus copies");
     let seed = seeds.first().expect("the fixtures define seeds");
     let [(target, _), ..] = TARGETS;
