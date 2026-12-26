@@ -50,21 +50,11 @@ const fn last_day(month: u8, leap: bool) -> u8 {
 }
 
 /// The four decimal digits of a year up to 9999.
-#[expect(
-    clippy::integer_division,
-    clippy::integer_division_remainder_used,
-    reason = "a decimal digit is a remainder of a whole quotient"
-)]
 fn year_digits(year: u16) -> [Option<u8>; 4] {
     [year / 1000, year / 100, year / 10, year].map(|leading| u8::try_from(leading % 10).ok())
 }
 
 /// The two decimal digits of a month or day.
-#[expect(
-    clippy::integer_division,
-    clippy::integer_division_remainder_used,
-    reason = "a decimal digit is a remainder of a whole quotient"
-)]
 const fn field_digits(value: u8) -> [Option<u8>; 2] {
     [Some(value / 10), Some(value % 10)]
 }

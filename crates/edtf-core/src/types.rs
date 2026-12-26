@@ -12,57 +12,22 @@
 //! the rule and names it in a [`ValueError`] when it is broken; the parser
 //! is one client of those constructors, and every other crate is another.
 
-#![expect(
-    clippy::min_ident_chars,
-    reason = "y, m and d are the universal notation for a date's components, and this crate is about little else"
-)]
-#![expect(
-    clippy::missing_inline_in_public_items,
-    reason = "inlining is the compiler's call across a crate boundary, and the release profile enables fat LTO — annotating every public item would assert a decision this crate has not measured"
-)]
-#![expect(
-    clippy::exhaustive_structs,
-    reason = "these types are the public data model of an ISO 8601-2 value; the spec fixes their fields, so a non_exhaustive that promised future additions would be a promise this format cannot make"
-)]
-#![expect(
-    clippy::exhaustive_enums,
-    reason = "these enums enumerate what ISO 8601-2 defines; the spec fixes the variants, so non_exhaustive would promise additions the format cannot make"
-)]
-#![expect(
-    clippy::absolute_paths,
-    reason = "a one-use std path written in full at the call site is clearer than an import that only appears once"
-)]
-#![expect(
-    clippy::arithmetic_side_effects,
-    reason = "every flagged operation is bounded where it stands: slice indices by a length guard on the line above, digit values to 0-9 by the match arm that binds them, and the JDN forms by being computed in i128 so any i64 year fits. The operations that genuinely could leave range already use checked_/saturating_ and return an error rather than wrapping"
-)]
-#![expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the wildcard covers variants the arm above has already narrowed by construction; naming them would be dead code the compiler cannot check"
-)]
-#![expect(
-    clippy::else_if_without_else,
-    reason = "the chain is exhaustive over the values its guard admits"
-)]
-#![expect(
-    clippy::indexing_slicing,
-    reason = "each index is preceded by the bounds check that justifies it, or indexes a fixed-size array whose length is in its type"
-)]
-#![expect(
-    clippy::missing_trait_methods,
-    reason = "the default implementations are what this type wants; overriding them to satisfy a lint would be code with no reason to exist"
-)]
-#![expect(
-    clippy::multiple_inherent_impl,
-    reason = "the impl blocks group by concern, which is how the module docs describe this type"
-)]
-
+#[cfg(feature = "serde")]
+use alloc::borrow::Cow;
 use alloc::vec::Vec;
+use core::{error::Error, fmt, str::FromStr};
 
-use crate::bounds::{date_span, day_candidates_of, is_leap, month_candidates_of};
+#[cfg(feature = "serde")]
+use serde::de::Error as _;
+
+use crate::{
+    bounds::{BoundDate, completion_span, month_candidates_of},
+    parser,
+};
 
 /// Error returned when an input is not valid EDTF.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ParseError {
     /// Human-readable reason the input was rejected.
     pub message: &'static str,
@@ -70,8 +35,8 @@ pub struct ParseError {
     pub offset: usize,
 }
 
-impl core::fmt::Display for ParseError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
             "invalid EDTF at offset {}: {}",
@@ -80,7 +45,7 @@ impl core::fmt::Display for ParseError {
     }
 }
 
-impl core::error::Error for ParseError {}
+impl Error for ParseError {}
 
 /// Error returned when a constructor's arguments break a rule of the model.
 ///
@@ -172,9 +137,7 @@ impl ValueError {
     pub(crate) const RANGE_PRECISION: &'static str = "set range endpoints must share precision";
     /// D18: a set range's end does not precede its start.
     pub(crate) const RANGE_ORDER: &'static str = "set range end precedes range start";
-}
 
-impl ValueError {
     /// An error naming the rule `message`.
     pub(crate) const fn new(message: &'static str) -> Self {
         Self { message }
@@ -187,13 +150,13 @@ impl ValueError {
     }
 }
 
-impl core::fmt::Display for ValueError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl fmt::Display for ValueError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.message)
     }
 }
 
-impl core::error::Error for ValueError {}
+impl Error for ValueError {}
 
 /// The largest year magnitude: 18 digits (decision D30). With at most 18
 /// digits a significant-digit sweep tops out at `10^18 - 1`, so every year
@@ -203,6 +166,10 @@ const MAX_YEAR_MAGNITUDE: i64 = 999_999_999_999_999_999;
 /// Uncertainty (`?`), approximation (`~`), or both (`%`), per ISO 8601-2
 /// §3.2.6.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "ISO 8601-2:2019 3.2.6 defines three qualifiers, uncertain, approximate and both, which are these two flags"
+)]
 pub struct Qualifier {
     /// The value's source is considered dubious (`?`).
     pub uncertain: bool,
@@ -229,6 +196,10 @@ impl Qualifier {
 /// A description, not a value: [`Year::new`] checks one and [`Year::kind`]
 /// reads one back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "ISO 8601-2:2019 4.7.4 lists the forms of a year: four digits, letter-prefixed (4.7.2) and exponential (4.7.3)"
+)]
 pub enum YearKind {
     /// Four-digit year, possibly negative, possibly with `X` digits
     /// (`None` = unspecified digit).
@@ -279,18 +250,16 @@ impl Year {
                 if digits.iter().flatten().any(|d| *d > 9) {
                     return Err(ValueError::new(ValueError::YEAR_DIGIT));
                 }
-                let masked = digits.iter().any(Option::is_none);
-                if negative && masked {
-                    return Err(ValueError::new(ValueError::NEGATIVE_MASKED));
+                // Four digits fit `i64`, so only an `X` leaves no magnitude.
+                let magnitude = digits.iter().try_fold(0_i64, |leading, digit| {
+                    leading.checked_mul(10)?.checked_add(i64::from((*digit)?))
+                });
+                match (negative, magnitude) {
+                    (false, _) => magnitude,
+                    (true, None) => return Err(ValueError::new(ValueError::NEGATIVE_MASKED)),
+                    (true, Some(0)) => return Err(ValueError::new(ValueError::NEGATIVE_ZERO)),
+                    (true, Some(before_zero)) => before_zero.checked_neg(),
                 }
-                if negative && digits == [Some(0); 4] {
-                    return Err(ValueError::new(ValueError::NEGATIVE_ZERO));
-                }
-                let magnitude = digits
-                    .iter()
-                    .flatten()
-                    .fold(0_i64, |v, d| v * 10 + i64::from(*d));
-                (!masked).then_some(if negative { -magnitude } else { magnitude })
             }
             YearKind::Big { value } => Some(y_value(value)?),
             YearKind::Exponential {
@@ -349,7 +318,11 @@ impl Year {
                 negative: _,
                 digits: _,
             } => ValueError::SIGNIFICANT_FOUR,
-            _ => ValueError::SIGNIFICANT_COUNT,
+            YearKind::Big { value: _ }
+            | YearKind::Exponential {
+                significand: _,
+                exponent: _,
+            } => ValueError::SIGNIFICANT_COUNT,
         };
         if count == 0 || count > self.width() {
             return Err(ValueError::new(message));
@@ -398,18 +371,26 @@ impl Year {
     }
 
     /// Digit width of the year's form, for significant-digit ranges: four
-    /// for a four-digit year, every written digit for a `Y` year.
+    /// for a four-digit year, every digit of its value for a `Y` year.
     pub(crate) const fn width(&self) -> u32 {
-        match self.kind {
-            YearKind::Standard {
-                negative: _,
-                digits: _,
-            } => 4,
-            YearKind::Big { value } => decimal_digits(value.unsigned_abs()),
-            YearKind::Exponential {
-                significand,
-                exponent,
-            } => decimal_digits(significand.unsigned_abs()) + exponent,
+        match (self.kind, self.value) {
+            (
+                YearKind::Big { value: _ }
+                | YearKind::Exponential {
+                    significand: _,
+                    exponent: _,
+                },
+                Some(value),
+            ) => decimal_digits(value.unsigned_abs()),
+            // Only a four-digit year is masked, and so has no value.
+            (
+                YearKind::Standard {
+                    negative: _,
+                    digits: _,
+                },
+                _,
+            )
+            | (_, None) => 4,
         }
     }
 }
@@ -431,13 +412,15 @@ fn y_value(value: i64) -> Result<i64, ValueError> {
 }
 
 /// Number of decimal digits in `v` (at least one, for zero).
-const fn decimal_digits(mut v: u64) -> u32 {
-    let mut n = 1;
-    while v >= 10 {
-        v = v.div_euclid(10);
-        n += 1;
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "the base-10 logarithm this match takes of a `u64` is at most 19, so one more fits `u32`"
+)]
+const fn decimal_digits(v: u64) -> u32 {
+    match v.checked_ilog10() {
+        Some(highest_place) => highest_place + 1,
+        None => 1,
     }
-    n
 }
 
 /// A two-digit month or day slot; `None` digits are unspecified (`X`).
@@ -496,7 +479,8 @@ impl DateField {
     /// The numeric value when both digits are specified.
     #[must_use]
     pub fn value(self) -> Option<u8> {
-        Some(self.digits[0]? * 10 + self.digits[1]?)
+        let [tens, ones] = self.digits;
+        tens?.checked_mul(10)?.checked_add(ones?)
     }
 
     /// True if either digit is unspecified (`X`).
@@ -508,6 +492,7 @@ impl DateField {
 
 /// Precision of a date expression (its lowest specified component).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Precision {
     /// Year only (`1985`, `Y17E7`).
     Year,
@@ -528,6 +513,9 @@ pub struct Date {
     month: Option<DateField>,
     /// Calendar day of month.
     day: Option<DateField>,
+    /// The earliest and latest calendar day of its completions, which the
+    /// constructor found (D11).
+    span: (BoundDate, BoundDate),
 }
 
 impl Date {
@@ -550,17 +538,19 @@ impl Date {
         }
         match (month, day) {
             (None, Some(_)) => return Err(ValueError::new(ValueError::DAY_WITHOUT_MONTH)),
-            (Some(m), Some(d)) => {
-                if m.value().is_some_and(|v| v > 12) {
-                    return Err(ValueError::new(ValueError::SUB_YEAR_DAY));
-                }
-                if !day_has_valid_completion(year.kind, m, d) {
-                    return Err(ValueError::new(ValueError::DAY_RANGE));
-                }
+            (Some(m), Some(_)) if m.value().is_some_and(|v| v > 12) => {
+                return Err(ValueError::new(ValueError::SUB_YEAR_DAY));
             }
             _ => {}
         }
-        Ok(Self { year, month, day })
+        let span =
+            completion_span(&year, month, day).ok_or(ValueError::new(ValueError::DAY_RANGE))?;
+        Ok(Self {
+            year,
+            month,
+            day,
+            span,
+        })
     }
 
     /// The month rules a date checks before its day: only a four-digit year
@@ -612,6 +602,12 @@ impl Date {
     #[must_use]
     pub const fn day(&self) -> Option<DateField> {
         self.day
+    }
+
+    /// The earliest and latest calendar day this date touches. Every date
+    /// has both: one with no calendar completion is never built (D11).
+    pub(crate) const fn span(&self) -> (BoundDate, BoundDate) {
+        self.span
     }
 
     /// This date with `q` merged into the qualifier of every component it
@@ -673,72 +669,6 @@ impl Date {
             || self.month.is_some_and(DateField::has_unspecified)
             || self.day.is_some_and(DateField::has_unspecified)
     }
-}
-
-/// Decision D11: a (possibly masked) year-month-day needs at least one valid
-/// calendar completion.
-///
-/// Only a four-digit year reaches here, and only with
-/// a calendar month or a mask of calendar months (`check_month`).
-fn day_has_valid_completion(year: YearKind, m: DateField, d: DateField) -> bool {
-    let months = month_candidates_of(m);
-    let days = day_candidates_of(d);
-    let mut leap_possible: Option<bool> = None;
-    for &mm in &months {
-        for &dd in &days {
-            if month_admits_day(mm, dd, year, &mut leap_possible) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-/// Whether month `mm` can hold day `dd`.
-///
-/// Deliberately a predicate rather than
-/// a month-length function: February short-circuits to 28 for any day the
-/// 28th admits, so leap-ness is only asked once a later day forces the
-/// question, and `leap_possible` memoises that answer across the scan. A
-/// month outside 1-12 holds no day.
-fn month_admits_day(mm: u8, dd: u8, year: YearKind, leap_possible: &mut Option<bool>) -> bool {
-    let max = match mm {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if dd <= 28 {
-                28
-            } else {
-                let leap = *leap_possible.get_or_insert_with(|| year_leap_possible(year));
-                if leap { 29 } else { 28 }
-            }
-        }
-        _ => 0,
-    };
-    dd <= max
-}
-
-/// Whether any completion of this four-digit year could be a leap year. A
-/// negative year is fully specified (D21), and leap-ness is symmetric under
-/// negation, so the magnitude answers for it.
-fn year_leap_possible(year: YearKind) -> bool {
-    let YearKind::Standard {
-        digits,
-        negative: _,
-    } = year
-    else {
-        return false;
-    };
-    (0..=9999_i64).any(|y| year_matches(digits, y) && is_leap(y))
-}
-
-/// Whether `y` matches the year's digits, masked positions free.
-fn year_matches(digits: [Option<u8>; 4], y: i64) -> bool {
-    let actual = [1000, 100, 10, 1].map(|place: i64| y.div_euclid(place).rem_euclid(10));
-    digits
-        .iter()
-        .zip(actual)
-        .all(|(pat, a)| pat.is_none_or(|p| i64::from(p) == a))
 }
 
 /// UTC designator or a numeric shift from UTC.
@@ -919,6 +849,10 @@ impl DateTime {
 
 /// One side of a time interval.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "an interval's end is a date (ISO 8601-2:2019 A.4.4), open or unknown (10.2), or a date with `..` before or after it (10.6)"
+)]
 pub enum IntervalEndpoint {
     /// A concrete (possibly qualified/unspecified) date.
     Date(Date),
@@ -943,7 +877,7 @@ impl IntervalEndpoint {
     pub(crate) const fn date(&self) -> Option<&Date> {
         match self {
             Self::Date(d) | Self::OnOrBefore(d) | Self::OnOrAfter(d) => Some(d),
-            _ => None,
+            Self::Open | Self::Unknown => None,
         }
     }
 }
@@ -1001,11 +935,15 @@ impl Interval {
 /// D18: `a` cannot precede-or-touch `b` — its earliest possible day is later
 /// than `b`'s latest possible day.
 fn out_of_order(a: &Date, b: &Date) -> bool {
-    date_span(a).0 > date_span(b).1
+    a.span().0 > b.span().1
 }
 
 /// `{…}` (all members) vs `[…]` (one member) — ISO 8601-2 §6.1–6.2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "ISO 8601-2:2019 has two sets, all members (6.1) and one member (6.2)"
+)]
 pub enum SetKind {
     /// `{…}` — every member applies.
     AllMembers,
@@ -1086,6 +1024,7 @@ fn range_endpoint(d: &Date) -> Result<(), ValueError> {
 
 /// An element of a set, including `..` range notation (ISO 8601-2 §6.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SetElement {
     /// A single date.
     Date(Date),
@@ -1138,6 +1077,10 @@ impl Set {
 /// deserialises by parsing that text: the string is the standard's own
 /// interchange form, and a value that parses is valid.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "ISO 8601-2:2019 Annex A has four expressions: a date (A.4.2), a date and time (A.4.3), an interval (A.4.4) and a set (A.6.5)"
+)]
 pub enum Edtf {
     /// A single date.
     Date(Date),
@@ -1165,8 +1108,8 @@ impl<'de> serde::Deserialize<'de> for Edtf {
     where
         D: serde::Deserializer<'de>,
     {
-        let text = <alloc::borrow::Cow<'de, str>>::deserialize(deserializer)?;
-        Self::parse(&text).map_err(serde::de::Error::custom)
+        let text = <Cow<'de, str>>::deserialize(deserializer)?;
+        Self::parse(&text).map_err(D::Error::custom)
     }
 }
 
@@ -1178,7 +1121,7 @@ impl Edtf {
     /// [`ParseError`] with a byte offset and message pointing at the first
     /// place the input stops being valid EDTF.
     pub fn parse(input: &str) -> Result<Self, ParseError> {
-        crate::parser::parse(input)
+        parser::parse(input)
     }
 
     /// The minimum EDTF conformance level (0, 1 or 2) able to express this
@@ -1231,7 +1174,7 @@ impl Edtf {
     }
 }
 
-impl core::str::FromStr for Edtf {
+impl FromStr for Edtf {
     type Err = ParseError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
@@ -1293,59 +1236,47 @@ fn date_level(d: &Date, in_interval: bool) -> u8 {
 
 /// 0 = unqualified; 1 = uniform ("complete") qualification; 2 = mixed.
 fn qualification_level(d: &Date) -> u8 {
-    let mut quals = [Some(d.year.qualifier), None, None];
-    quals[1] = d.month.map(|m| m.qualifier);
-    quals[2] = d.day.map(|f| f.qualifier);
-    let present: Vec<Qualifier> = quals.iter().flatten().copied().collect();
-    if present.iter().all(|q| !q.is_qualified()) {
-        return 0;
-    }
-    if present.iter().all(|q| *q == present[0]) {
-        1
-    } else {
+    let whole = d.year.qualifier;
+    if !d.any_component(Qualifier::is_qualified) {
+        0
+    } else if d.any_component(|q| q != whole) {
         2
+    } else {
+        1
     }
 }
 
 /// 0 = no X digits; 1 = one of the level 1 shapes (Annex A.5.5); 2 = any other.
 fn mask_level(d: &Date) -> u8 {
-    let year_x: [bool; 4] = match d.year.kind {
+    /// No digit of a month or day is an `X`.
+    const WRITTEN: [bool; 2] = [false; 2];
+    /// Both digits of a month or day are an `X`.
+    const MASKED: [bool; 2] = [true; 2];
+
+    let year = match d.year.kind {
         YearKind::Standard {
             digits,
             negative: _,
-        } => [
-            digits[0].is_none(),
-            digits[1].is_none(),
-            digits[2].is_none(),
-            digits[3].is_none(),
-        ],
-        _ => [false; 4],
+        } => digits.map(|digit| digit.is_none()),
+        YearKind::Big { value: _ }
+        | YearKind::Exponential {
+            significand: _,
+            exponent: _,
+        } => [false; 4],
     };
-    let year_full = !year_x.iter().any(|&x| x);
-    let month_full = d.month.map(|m| !m.has_unspecified());
-    let month_all_x = d.month.map(|m| m.digits.iter().all(Option::is_none));
-    let day_all_x = d.day.map(|f| f.digits.iter().all(Option::is_none));
-    let day_any_x = d.day.map(DateField::has_unspecified);
-    let any_x =
-        !year_full || d.month.is_some_and(DateField::has_unspecified) || day_any_x.unwrap_or(false);
-    if !any_x {
-        return 0;
+    let field = |f: DateField| f.digits.map(|digit| digit.is_none());
+    match (year, d.month.map(field), d.day.map(field)) {
+        ([false, false, false, false], None | Some(WRITTEN), None | Some(WRITTEN)) => 0,
+        // `1985-04-XX`, `1985-XX-XX`; `2004-XX`; `201X`, `20XX`.
+        ([false, false, false, false], Some(WRITTEN | MASKED), Some(MASKED))
+        | ([false, false, false, false], Some(MASKED), None)
+        | ([false, false, _, true], None, None) => 1,
+        _ => 2,
     }
-    // Level 1 shapes: `1985-04-XX`, `1985-XX-XX`, `2004-XX`, `201X`, `20XX`.
-    let level1 = (year_full && month_full == Some(true) && day_all_x == Some(true))
-        || (year_full && month_all_x == Some(true) && day_all_x == Some(true))
-        || (year_full && month_all_x == Some(true) && d.day.is_none())
-        || (d.month.is_none() && matches!(year_x, [false, false, false | true, true]));
-    if level1 { 1 } else { 2 }
 }
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::missing_panics_doc,
-        reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-    )]
-
     use super::*;
 
     /// A year-precision fixture, built by the constructors themselves.
@@ -1401,22 +1332,27 @@ mod tests {
         assert_eq!(flags, Ok((false, false)));
     }
 
-    /// A month outside 1-12 holds no day: the completion scan only asks of
-    /// calendar months, and anything else answers no rather than some
-    /// month's length.
+    /// A month outside 1-12 holds no day: a sub-year code carrying one is
+    /// refused rather than given some month's length.
     #[test]
-    fn month_admits_day_refuses_a_month_outside_1_12() {
-        let year = YearKind::Standard {
-            negative: false,
-            digits: [Some(2), Some(0), Some(0), Some(1)],
-        };
-        assert!(!month_admits_day(21, 1, year, &mut None));
+    fn a_month_outside_1_12_holds_no_day() {
+        let date = Date::new(
+            Year::from_value(2001).expect("a four-digit year"),
+            DateField::from_value(21).ok(),
+            DateField::from_value(1).ok(),
+        );
+        assert_eq!(date, Err(ValueError::new(ValueError::SUB_YEAR_DAY)));
     }
 
-    /// Only a four-digit year carries a month, so leap-ness is never asked
-    /// of a `Y` year; asked anyway, it answers no rather than guess.
+    /// Only a four-digit year carries a month, so a `Y` year has no leap
+    /// day, one divisible by 400 included.
     #[test]
-    fn a_y_year_is_never_leap_possible() {
-        assert!(!year_leap_possible(YearKind::Big { value: 20_000 }));
+    fn a_y_year_has_no_leap_day() {
+        let date = Date::new(
+            Year::new(YearKind::Big { value: 20_000 }).expect("a year beyond 9999"),
+            DateField::from_value(2).ok(),
+            DateField::from_value(29).ok(),
+        );
+        assert_eq!(date, Err(ValueError::new(ValueError::Y_YEAR_ONLY)));
     }
 }

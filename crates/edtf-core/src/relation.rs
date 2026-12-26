@@ -28,30 +28,7 @@
 //! - Bounds are day-granular (time of day refines within a day), so same-day
 //!   datetimes are definitely equal.
 
-#![expect(
-    clippy::min_ident_chars,
-    reason = "y, m and d are the universal notation for a date's components, and this crate is about little else"
-)]
-#![expect(
-    clippy::missing_inline_in_public_items,
-    reason = "inlining is the compiler's call across a crate boundary, and the release profile enables fat LTO — annotating every public item would assert a decision this crate has not measured"
-)]
-#![expect(
-    clippy::absolute_paths,
-    reason = "a one-use std path written in full at the call site is clearer than an import that only appears once"
-)]
-#![expect(
-    clippy::exhaustive_enums,
-    reason = "these enums enumerate what ISO 8601-2 defines; the spec fixes the variants, so non_exhaustive would promise additions the format cannot make"
-)]
-#![expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the wildcard covers variants the arm above has already narrowed by construction; naming them would be dead code the compiler cannot check"
-)]
-#![expect(
-    clippy::too_long_first_doc_paragraph,
-    reason = "the items are crate-private, so these paragraphs render in no rustdoc summary; they are written to be read next to the code they describe"
-)]
+use core::fmt::{self, Display, Formatter};
 
 use crate::{
     bounds::{Bound, BoundDate},
@@ -65,6 +42,10 @@ use crate::{
 /// `Equal`, proper containment (including a shared endpoint) is
 /// `Contains`/`Within`, and partial overlap is `Overlaps`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "decision D23 fixes these six as exhaustive and mutually exclusive: `ALL` is a public array of six, and a sole possible relation is definite only because there is no seventh"
+)]
 pub enum Relation {
     /// A ends before B starts (no shared day).
     Before,
@@ -117,22 +98,14 @@ impl Relation {
             Self::Equal => "equal",
         }
     }
-
-    /// The relation's index into a modality table.
-    const fn idx(self) -> usize {
-        match self {
-            Self::Before => 0,
-            Self::After => 1,
-            Self::Overlaps => 2,
-            Self::Contains => 3,
-            Self::Within => 4,
-            Self::Equal => 5,
-        }
-    }
 }
 
 /// How firmly a relation holds across the completions of two expressions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a relation holds for no pair of completions, for some or for all, and there is no fourth answer: a caller matches the three with no catch-all arm"
+)]
 pub enum Modality {
     /// Holds for no pair of completions.
     Impossible,
@@ -190,7 +163,15 @@ impl Relations {
     /// The modality of one relation.
     #[must_use]
     pub const fn modality(self, r: Relation) -> Modality {
-        self.modalities[r.idx()]
+        let [before, after, overlaps, contains, within, equal] = self.modalities;
+        match r {
+            Relation::Before => before,
+            Relation::After => after,
+            Relation::Overlaps => overlaps,
+            Relation::Contains => contains,
+            Relation::Within => within,
+            Relation::Equal => equal,
+        }
     }
 
     /// True if the relation holds for at least one completion pair
@@ -228,19 +209,20 @@ impl Relations {
     }
 }
 
-impl core::fmt::Display for Relations {
+impl Display for Relations {
     /// Comma-separated non-impossible relations, e.g. `definitely before`
     /// or `possibly before, possibly overlaps, possibly within`.
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let mut first = true;
         for r in self.possible() {
             if !first {
                 write!(f, ", ")?;
             }
             first = false;
-            let adverb = match self.modality(r) {
-                Modality::Definite => "definitely",
-                _ => "possibly",
+            let adverb = if self.is_definite(r) {
+                "definitely"
+            } else {
+                "possibly"
             };
             write!(f, "{adverb} {}", r.as_str())?;
         }
@@ -340,10 +322,6 @@ impl Edtf {
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::missing_panics_doc,
-        reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-    )]
     use super::{BoundDate, Ext, after, before};
 
     fn day(year: i64, month: u8, day: u8) -> Ext {

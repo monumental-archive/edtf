@@ -4,11 +4,6 @@
 //! Spec-derived tests beyond the legacy corpus: Annex A examples, the
 //! reject list (spec-notes §5), and the D-decisions (spec-notes §9).
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 use edtf_core::{
     Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Precision, Qualifier, Set,
     SetKind, SetRange, Time, TimeShift, ValueError, Year, YearKind, is_valid, level,

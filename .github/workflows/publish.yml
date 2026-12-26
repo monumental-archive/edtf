@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   publish:
-    uses: monumental-archive/.github/.github/workflows/publish.yml@9964b2975b1becb7456b7c71522d6ca1a5e9404e # v4.1.0
+    uses: monumental-archive/.github/.github/workflows/publish.yml@7de03bf159ebb9475c14da8115027eb708e7c66d # v5.0.2
     with:
       # The maximal spread in the org: six crates, the CLI binary, the
       # extension across every supported major (with its FROM scratch

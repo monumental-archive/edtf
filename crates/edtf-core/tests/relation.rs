@@ -5,11 +5,6 @@
 //! masks, qualifiers, seasons, open/unknown ends, Y-years, sets and
 //! datetimes. Property-level invariants live in `src/properties.rs`.
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 use edtf_core::{Edtf, Modality, ParseError, Relation, Relations};
 
 /// How the date `left` relates to the date `right`.

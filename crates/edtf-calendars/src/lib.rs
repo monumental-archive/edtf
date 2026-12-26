@@ -66,57 +66,16 @@
 //! this crate; and guessing which calendar a source used, which is the
 //! application's vocabulary-backed qualifier, not arithmetic.
 #![no_std]
-#![expect(
-    clippy::min_ident_chars,
-    reason = "the conversions keep their published algorithms' own variable names (y, m, d, a); renaming them breaks the correspondence to the sources they are checked against"
-)]
-#![expect(
-    clippy::arithmetic_side_effects,
-    reason = "every flagged operation is bounded where it stands: slice indices by a length guard on the line above, digit values to 0-9 by the match arm that binds them, and the JDN forms by being computed in i128 so any i64 year fits. The operations that genuinely could leave range already use checked_/saturating_ and return an error rather than wrapping"
-)]
-#![expect(
-    clippy::absolute_paths,
-    reason = "a one-use std path written in full at the call site is clearer than an import that only appears once"
-)]
-#![expect(
-    clippy::shadow_reuse,
-    reason = "the algorithms shadow deliberately — the JDN forms rebind y and m as the published derivation does, step by step, and renaming each step would break the correspondence to the source"
-)]
-#![expect(
-    clippy::missing_inline_in_public_items,
-    reason = "inlining is the compiler's call across a crate boundary, and the release profile enables fat LTO — annotating every public item would assert a decision this crate has not measured"
-)]
-#![expect(
-    clippy::as_conversions,
-    reason = "the operands are proven in range by the guard or type immediately above each cast, and try_from at these sites would add an unreachable error path"
-)]
-#![expect(
-    clippy::exhaustive_enums,
-    reason = "these enums enumerate what ISO 8601-2 defines; the spec fixes the variants, so non_exhaustive would promise additions the format cannot make"
-)]
-#![expect(
-    clippy::map_err_ignore,
-    reason = "the source error carries no information the caller can act on; the replacement names the failing production instead"
-)]
-#![expect(
-    clippy::exhaustive_structs,
-    reason = "these types are the public data model of an ISO 8601-2 value; the spec fixes their fields, so a non_exhaustive that promised future additions would be a promise this format cannot make"
-)]
-#![expect(
-    clippy::missing_trait_methods,
-    reason = "the default implementations are what this type wants; overriding them to satisfy a lint would be code with no reason to exist"
-)]
-#![expect(
-    clippy::unreachable,
-    reason = "an unreachable! whose comment names the caller-side check that makes it unreachable — a deliberate assertion of an invariant, not an unhandled case"
-)]
 
-use edtf_core::{BoundDate, Date, DateField, Edtf, Interval, IntervalEndpoint, ValueError, Year};
+use core::{error::Error, fmt};
+
+use edtf_core::{BoundDate, Date, DateField, Edtf, Interval, IntervalEndpoint, Year};
 
 /// Error returned for malformed text, invalid calendar dates or
 /// unrepresentable results.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
 pub enum CalendarError {
     /// The text is not a Julian date in one of the three forms
     /// [`parse_julian`] reads: `Y`, `Y-MM` or `Y-MM-DD`.
@@ -134,8 +93,8 @@ pub enum CalendarError {
     OutOfRange,
 }
 
-impl core::fmt::Display for CalendarError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl fmt::Display for CalendarError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Malformed => "expected a Julian date as Y, Y-MM or Y-MM-DD",
             Self::InvalidDate => "not a valid calendar date",
@@ -144,7 +103,7 @@ impl core::fmt::Display for CalendarError {
     }
 }
 
-impl core::error::Error for CalendarError {}
+impl Error for CalendarError {}
 
 /// A proleptic Julian (Old Style) calendar date.
 ///
@@ -152,6 +111,10 @@ impl core::error::Error for CalendarError {}
 /// -1 precedes it. Ordering is calendrical.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "ISO 8601-1 3.1.2.7 defines a calendar date as its year, its month and its day of month, and callers build one from those three"
+)]
 pub struct JulianDate {
     /// Astronomical year number.
     pub year: i64,
@@ -161,8 +124,8 @@ pub struct JulianDate {
     pub day: u8,
 }
 
-impl core::fmt::Display for JulianDate {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl fmt::Display for JulianDate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.year < 0 {
             write!(
                 f,
@@ -184,89 +147,90 @@ pub const fn is_julian_leap(year: i64) -> bool {
     year.rem_euclid(4) == 0
 }
 
-/// Days in `month` (1–12) under the given February length.
-fn last_day(month: u8, leap: bool) -> u8 {
+/// Days in `month` under the given leap rule's answer for its year; `None`
+/// for a month outside 1–12.
+const fn last_day(month: u8, leap: bool) -> Option<u8> {
     match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if leap {
-                29
-            } else {
-                28
-            }
-        }
-        _ => unreachable!("caller validated month"),
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => Some(31),
+        4 | 6 | 9 | 11 => Some(30),
+        2 if leap => Some(29),
+        2 => Some(28),
+        _ => None,
     }
 }
 
-/// Validate a month/day pair against the given leap-year flag.
-///
-/// # Errors
-///
-/// [`CalendarError::InvalidDate`] when the month is outside 1..=12 or the
-/// day is outside `1..=last_day` for that month.
-fn check(month: u8, day: u8, leap: bool) -> Result<(), CalendarError> {
-    if !(1..=12).contains(&month) || day == 0 || day > last_day(month, leap) {
-        return Err(CalendarError::InvalidDate);
-    }
-    Ok(())
+// Julian Day Number arithmetic: the civil-from-days algorithm (Fliegel–Van
+// Flandern / Richards) with floor division, valid for all proleptic dates
+// in both calendars. Years and months are counted from March, which puts
+// the leap day last in its year. It computes in i128, where no i64 year
+// comes near the limits.
+
+/// The Julian Day Number of 1 March of year 0 in the Julian calendar.
+const JULIAN_MARCH_FIRST: i128 = 1_721_118;
+
+/// The Julian Day Number of 1 March of year 0 in the Gregorian calendar.
+const GREGORIAN_MARCH_FIRST: i128 = 1_721_120;
+
+/// Julian Day Number of a proleptic Julian date; `None` past `i128`.
+fn julian_to_jdn(date: JulianDate) -> Option<i128> {
+    let months = i128::from(date.year)
+        .checked_mul(12)?
+        .checked_add(i128::from(date.month))?
+        .checked_sub(3)?;
+    let days_before_year = months.div_euclid(12).checked_mul(1461)?.div_euclid(4);
+    let days_before_month = months
+        .rem_euclid(12)
+        .checked_mul(153)?
+        .checked_add(2)?
+        .div_euclid(5);
+    JULIAN_MARCH_FIRST
+        .checked_add(days_before_year)?
+        .checked_add(days_before_month)?
+        .checked_add(i128::from(date.day))?
+        .checked_sub(1)
 }
 
-// Julian Day Number arithmetic (Fliegel–Van Flandern / Richards forms with
-// floor division), computed in i128 so any i64 year is safe, valid for all
-// proleptic dates in both calendars.
-
-/// Julian Day Number of a proleptic Julian date.
-const fn julian_jdn(y: i128, m: i128, d: i128) -> i128 {
-    let a = (14 - m).div_euclid(12);
-    let y = y + 4800 - a;
-    let m = m + 12 * a - 3;
-    d + (153 * m + 2).div_euclid(5) + 365 * y + y.div_euclid(4) - 32083
+/// The (year, month, day) `days` after 1 March of year 0, in a calendar
+/// whose every fourth year is leap: the shared tail of both JDN inversions.
+fn from_march_first(days: i128) -> Option<(i128, u8, u8)> {
+    let march_year = days.checked_mul(4)?.checked_add(3)?.div_euclid(1461);
+    let days_before_year = march_year.checked_mul(1461)?.div_euclid(4);
+    let day_of_year = days.checked_sub(days_before_year)?;
+    let march_month = day_of_year.checked_mul(5)?.checked_add(2)?.div_euclid(153);
+    let days_before_month = march_month.checked_mul(153)?.checked_add(2)?.div_euclid(5);
+    let day = day_of_year.checked_sub(days_before_month)?.checked_add(1)?;
+    let months = march_year
+        .checked_mul(12)?
+        .checked_add(march_month)?
+        .checked_add(2)?;
+    let month = months.rem_euclid(12).checked_add(1)?;
+    Some((
+        months.div_euclid(12),
+        u8::try_from(month).ok()?,
+        u8::try_from(day).ok()?,
+    ))
 }
 
-/// Split the era-day count `e` (per 4-year cycle) into (year-in-era, month,
-/// day) — the shared tail of both JDN inversions.
-const fn split(c: i128) -> (i128, u8, u8) {
-    let d = (4 * c + 3).div_euclid(1461);
-    let e = c - (1461 * d).div_euclid(4);
-    let m = (5 * e + 2).div_euclid(153);
-    let day = e - (153 * m + 2).div_euclid(5) + 1;
-    let month = m + 3 - 12 * m.div_euclid(10);
-    // month ∈ 3..=14 → 1..=12 after the +3-12·q fold; day ∈ 1..=31: both
-    // are single-byte by construction of the civil-from-days algorithm.
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "month in 1..=12 and day in 1..=31 by the algorithm's arithmetic"
-    )]
-    (d + m.div_euclid(10), month as u8, day as u8)
+/// The proleptic Gregorian day a Julian Day Number denotes; `None` when its
+/// year does not fit `i64`.
+fn jdn_to_gregorian(jdn: i128) -> Option<BoundDate> {
+    let days = jdn.checked_sub(GREGORIAN_MARCH_FIRST)?;
+    let century = days.checked_mul(4)?.checked_add(3)?.div_euclid(146_097);
+    let days_before_century = century.checked_mul(146_097)?.div_euclid(4);
+    let (year_of_century, month, day) = from_march_first(days.checked_sub(days_before_century)?)?;
+    let year = century.checked_mul(100)?.checked_add(year_of_century)?;
+    BoundDate::new(i64::try_from(year).ok()?, month, day).ok()
 }
 
-/// The proleptic Gregorian (year, month, day) a Julian Day Number denotes.
-const fn jdn_to_gregorian(jdn: i128) -> (i128, u8, u8) {
-    let a = jdn + 32044;
-    let b = (4 * a + 3).div_euclid(146_097);
-    let c = a - (146_097 * b).div_euclid(4);
-    let (y, month, day) = split(c);
-    (100 * b + y - 4800, month, day)
-}
-
-/// The proleptic Julian (year, month, day) a Julian Day Number denotes.
-const fn jdn_to_julian(jdn: i128) -> (i128, u8, u8) {
-    let (y, month, day) = split(jdn + 32082);
-    (y - 4800, month, day)
-}
-
-/// Narrow a computed (year, month, day) triple to a [`BoundDate`].
-///
-/// # Errors
-///
-/// [`CalendarError::OutOfRange`] when the year does not fit `i64`. The
-/// inversion yields a real Gregorian day, so the day itself is never refused.
-fn to_bound_date(ymd: (i128, u8, u8)) -> Result<BoundDate, CalendarError> {
-    let year = i64::try_from(ymd.0).map_err(|_| CalendarError::OutOfRange)?;
-    BoundDate::new(year, ymd.1, ymd.2).map_err(|_| CalendarError::InvalidDate)
+/// The proleptic Julian date a Julian Day Number denotes; `None` when its
+/// year does not fit `i64`.
+fn jdn_to_julian(jdn: i128) -> Option<JulianDate> {
+    let (year, month, day) = from_march_first(jdn.checked_sub(JULIAN_MARCH_FIRST)?)?;
+    Some(JulianDate {
+        year: i64::try_from(year).ok()?,
+        month,
+        day,
+    })
 }
 
 /// Convert a complete proleptic Julian date to its proleptic Gregorian day.
@@ -281,13 +245,14 @@ fn to_bound_date(ymd: (i128, u8, u8)) -> Result<BoundDate, CalendarError> {
 /// calendar day; [`CalendarError::OutOfRange`] when the converted year
 /// exceeds the numeric range this library computes with.
 pub fn julian_to_gregorian(date: JulianDate) -> Result<BoundDate, CalendarError> {
-    check(date.month, date.day, is_julian_leap(date.year))?;
-    let jdn = julian_jdn(
-        i128::from(date.year),
-        i128::from(date.month),
-        i128::from(date.day),
-    );
-    to_bound_date(jdn_to_gregorian(jdn))
+    let is_real_day = last_day(date.month, is_julian_leap(date.year))
+        .is_some_and(|last| (1..=last).contains(&date.day));
+    if !is_real_day {
+        return Err(CalendarError::InvalidDate);
+    }
+    julian_to_jdn(date)
+        .and_then(jdn_to_gregorian)
+        .ok_or(CalendarError::OutOfRange)
 }
 
 /// Convert a complete proleptic Gregorian date to its proleptic Julian
@@ -301,13 +266,14 @@ pub fn julian_to_gregorian(date: JulianDate) -> Result<BoundDate, CalendarError>
 /// [`CalendarError::OutOfRange`] when the converted year exceeds the
 /// numeric range this library computes with.
 pub fn gregorian_to_julian(date: BoundDate) -> Result<JulianDate, CalendarError> {
-    let jdn = date.julian_day_number();
-    let (year, month, day) = jdn_to_julian(jdn);
-    Ok(JulianDate {
-        year: i64::try_from(year).map_err(|_| CalendarError::OutOfRange)?,
-        month,
-        day,
-    })
+    jdn_to_julian(date.julian_day_number()).ok_or(CalendarError::OutOfRange)
+}
+
+/// The value of exactly two ASCII digits.
+fn two_digits(text: &str) -> Option<u8> {
+    matches!(text.as_bytes(), [b'0'..=b'9', b'0'..=b'9'])
+        .then(|| text.parse().ok())
+        .flatten()
 }
 
 /// Read a Julian date written `Y`, `Y-MM` or `Y-MM-DD` into the parts
@@ -339,93 +305,53 @@ pub fn parse_julian(input: &str) -> Result<(i64, Option<u8>, Option<u8>), Calend
     if year_digits.is_empty() || !year_digits.bytes().all(|b| b.is_ascii_digit()) {
         return Err(CalendarError::Malformed);
     }
-    let two_digit = |part: Option<&str>| match part.map(str::as_bytes) {
-        None => Ok(None),
-        Some(&[tens @ b'0'..=b'9', units @ b'0'..=b'9']) => {
-            Ok(Some((tens - b'0') * 10 + (units - b'0')))
-        }
-        Some(_) => Err(CalendarError::Malformed),
+    let field = |part: Option<&str>| {
+        part.map(|text| two_digits(text).ok_or(CalendarError::Malformed))
+            .transpose()
     };
-    let month = two_digit(parts.next())?;
-    let day = two_digit(parts.next())?;
+    let month = field(parts.next())?;
+    let day = field(parts.next())?;
     if parts.next().is_some() {
         return Err(CalendarError::Malformed);
     }
     // The shape is right, so a year that will not fit is a range error.
     let year = year_digits
-        .bytes()
-        .try_fold(0_i128, |v, b| {
-            v.checked_mul(10)?.checked_add(i128::from(b - b'0'))
+        .parse::<u64>()
+        .ok()
+        .and_then(|magnitude| {
+            if negative {
+                0_i64.checked_sub_unsigned(magnitude)
+            } else {
+                i64::try_from(magnitude).ok()
+            }
         })
-        .and_then(|magnitude| i64::try_from(if negative { -magnitude } else { magnitude }).ok())
         .ok_or(CalendarError::OutOfRange)?;
     Ok((year, month, day))
 }
 
-/// The first and last Gregorian days of a possibly partial Julian date.
+/// The EDTF date naming the Gregorian day `day`, or `None` when EDTF has no
+/// spelling for it.
 ///
-/// # Errors
-///
-/// As [`convert`], less the EDTF spelling.
-fn gregorian_span(
-    year: i64,
-    month: Option<u8>,
-    day: Option<u8>,
-) -> Result<(BoundDate, BoundDate), CalendarError> {
-    let (first, last) = match (month, day) {
-        (Some(month), Some(day)) => {
-            let only = JulianDate { year, month, day };
-            (only, only)
-        }
-        (Some(month), None) => {
-            if !(1..=12).contains(&month) {
-                return Err(CalendarError::InvalidDate);
-            }
-            (
-                JulianDate {
-                    year,
-                    month,
-                    day: 1,
-                },
-                JulianDate {
-                    year,
-                    month,
-                    day: last_day(month, is_julian_leap(year)),
-                },
-            )
-        }
-        (None, None) => (
-            JulianDate {
-                year,
-                month: 1,
-                day: 1,
-            },
-            JulianDate {
-                year,
-                month: 12,
-                day: 31,
-            },
-        ),
-        (None, Some(_)) => return Err(CalendarError::InvalidDate),
-    };
-    Ok((julian_to_gregorian(first)?, julian_to_gregorian(last)?))
+/// Built through `edtf-core`'s constructors. A year past ±9999 takes the
+/// `Y` form, and [`Date::new`] refuses it a month. That refusal (or the
+/// year range, D30) is the only one a real Gregorian day can meet.
+fn edtf_date(day: BoundDate) -> Option<Date> {
+    Date::new(
+        Year::from_value(day.year()).ok()?,
+        Some(DateField::from_value(day.month()).ok()?),
+        Some(DateField::from_value(day.day()).ok()?),
+    )
+    .ok()
 }
 
-/// The EDTF date naming the Gregorian day `day`.
-///
-/// Built through `edtf-core`'s constructors.
+/// Convert a complete Julian date to the EDTF date of its Gregorian day.
 ///
 /// # Errors
 ///
-/// [`ValueError`] when the year is past ±9999: it takes the `Y` form, and
-/// [`Date::new`] refuses it a month. That refusal (or the year range,
-/// D30) is the only one a real Gregorian day can meet.
-fn edtf_date(day: BoundDate) -> Result<Date, ValueError> {
-    Date::new(
-        Year::from_value(day.year())?,
-        Some(DateField::from_value(day.month())?),
-        Some(DateField::from_value(day.day())?),
-    )
+/// As [`convert`].
+fn convert_day(year: i64, month: u8, day: u8) -> Result<Date, CalendarError> {
+    let gregorian = julian_to_gregorian(JulianDate { year, month, day })?;
+    edtf_date(gregorian).ok_or(CalendarError::OutOfRange)
 }
 
 /// Convert a possibly partial Julian date to the EDTF value it is.
@@ -459,53 +385,41 @@ fn edtf_date(day: BoundDate) -> Result<Date, ValueError> {
 /// Gregorian day of the result falls outside the years −9999 to 9999,
 /// which EDTF cannot spell with a month and day.
 pub fn convert(year: i64, month: Option<u8>, day: Option<u8>) -> Result<Edtf, CalendarError> {
-    let (first, last) = gregorian_span(year, month, day)?;
-    let value = if day.is_some() {
-        edtf_date(first).map(Edtf::Date)
-    } else {
-        edtf_date(first).and_then(|start| {
-            Interval::new(
-                IntervalEndpoint::Date(start),
-                IntervalEndpoint::Date(edtf_date(last)?),
+    let (first, last) = match (month, day) {
+        (Some(of_month), Some(of_day)) => {
+            return convert_day(year, of_month, of_day).map(Edtf::Date);
+        }
+        (Some(of_month), None) => {
+            let last =
+                last_day(of_month, is_julian_leap(year)).ok_or(CalendarError::InvalidDate)?;
+            (
+                convert_day(year, of_month, 1)?,
+                convert_day(year, of_month, last)?,
             )
-            .map(Edtf::Interval)
-        })
+        }
+        (None, None) => (convert_day(year, 1, 1)?, convert_day(year, 12, 31)?),
+        (None, Some(_)) => return Err(CalendarError::InvalidDate),
     };
-    value.map_err(|_| CalendarError::OutOfRange)
+    Interval::new(IntervalEndpoint::Date(first), IntervalEndpoint::Date(last))
+        .map(Edtf::Interval)
+        .or(Err(CalendarError::OutOfRange))
 }
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::too_long_first_doc_paragraph,
-        reason = "these describe test intent for a reader of the file, not a rustdoc summary"
-    )]
-    #![expect(
-        clippy::missing_panics_doc,
-        reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-    )]
-    #![expect(
-        clippy::let_underscore_untyped,
-        reason = "the discarded value's type is fixed by the call it comes from"
-    )]
     use super::*;
 
-    // `last_day` is deliberately partial: every caller range-checks the
-    // month first (`check` before the comparison, `convert` before the
-    // month-span branch), so an out-of-range month is a caller bug, not a
-    // calendar fact. These pin the guard's contract — misuse panics rather
-    // than silently answering with some plausible-looking day count.
+    // A month no calendar has gets no length, rather than some
+    // plausible-looking day count: one test for each side of 1–12.
 
     #[test]
-    #[should_panic(expected = "caller validated month")]
-    fn last_day_below_range_panics() {
-        let _ = last_day(0, false);
+    fn last_day_below_range_is_none() {
+        assert_eq!(last_day(0, false), None);
     }
 
     #[test]
-    #[should_panic(expected = "caller validated month")]
-    fn last_day_above_range_panics() {
-        let _ = last_day(13, true);
+    fn last_day_above_range_is_none() {
+        assert_eq!(last_day(13, true), None);
     }
 
     /// The month-length table itself, direct: February is the only month the
@@ -515,14 +429,14 @@ mod tests {
     #[test]
     fn last_day_table() {
         for month in [1, 3, 5, 7, 8, 10, 12] {
-            assert_eq!(last_day(month, false), 31);
-            assert_eq!(last_day(month, true), 31);
+            assert_eq!(last_day(month, false), Some(31));
+            assert_eq!(last_day(month, true), Some(31));
         }
         for month in [4, 6, 9, 11] {
-            assert_eq!(last_day(month, false), 30);
-            assert_eq!(last_day(month, true), 30);
+            assert_eq!(last_day(month, false), Some(30));
+            assert_eq!(last_day(month, true), Some(30));
         }
-        assert_eq!(last_day(2, false), 28);
-        assert_eq!(last_day(2, true), 29);
+        assert_eq!(last_day(2, false), Some(28));
+        assert_eq!(last_day(2, true), Some(29));
     }
 }

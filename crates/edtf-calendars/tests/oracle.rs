@@ -11,11 +11,6 @@
 //! non-goal), and these rows pin what the arithmetic must do *after* that
 //! resolution.
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 use edtf_calendars::{JulianDate, gregorian_to_julian, julian_to_gregorian};
 use edtf_core::BoundDate;
 

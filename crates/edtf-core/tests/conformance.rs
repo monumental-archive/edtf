@@ -5,11 +5,6 @@
 //! Annex A example + adversarial cases). The corpus is the cross-check
 //! oracle; docs/spec-notes.md is the authority on any disagreement.
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 #[path = "support/corpus.rs"]
 pub mod corpus;
 

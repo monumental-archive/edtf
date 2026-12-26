@@ -6,11 +6,6 @@
 //! range endpoints that must fail closed, and preprocessing quirks. Same
 //! N-decision authority as `traps.rs`.
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 #[path = "support/english.rs"]
 pub mod english;
 #[path = "support/outcome.rs"]
@@ -44,14 +39,21 @@ fn era_qualified_non_years_fail_closed() {
     no_match("19th BC"); // era after something that is not a plain year
 }
 
+/// Dropping noise words takes no stack for each: the caller supplies the
+/// text, and its length must never abort the process.
+#[test]
+fn any_number_of_noise_words_is_dropped() {
+    let many = 30_000;
+    let after_a_modifier = format!("early {}19th century", "of ".repeat(many));
+    ok(&after_a_modifier, "[1800..1829]");
+    let before_an_era = format!("44 {}до н. э.", "г. ".repeat(many));
+    assert_normalized(&before_an_era, ru(), "-0043");
+}
+
 // ---------------------------------------------------------------------------
 // Roman numerals (Cyrillic lookalikes included, N15)
 
 #[test]
-#[expect(
-    clippy::non_ascii_literal,
-    reason = "Russian prose is the input under test"
-)]
 fn cyrillic_lookalike_roman_numerals() {
     // A real Russian keyboard produces Cyrillic Х/І in "ХІХ век" (N15).
     assert_normalized("Х\u{456}Х век", ru(), "18XX");
@@ -61,6 +63,12 @@ fn cyrillic_lookalike_roman_numerals() {
     assert_no_match("дм век", ru());
     // L (50) alone is a syntactically fine century ordinal.
     assert_normalized("хл век", ru(), "39XX");
+}
+
+#[test]
+fn the_99th_century_is_the_last_one_read() {
+    ok("99th century", "98XX");
+    no_match("100th century");
 }
 
 // ---------------------------------------------------------------------------
@@ -329,10 +337,6 @@ fn bare_ordinal_left_endpoint_requires_a_century_right() {
 }
 
 #[test]
-#[expect(
-    clippy::non_ascii_literal,
-    reason = "Russian prose is the input under test"
-)]
 fn single_letter_roman_century_works_as_a_left_endpoint() {
     // A lone "х" is too weak to parse alone (N15) but inherits century-ness
     // from the right endpoint: X-XIX centuries.
@@ -422,6 +426,13 @@ fn top_level_collision_requires_digits_on_both_sides() {
     no_match("1985-2a");
 }
 
+/// "XX" is a Roman numeral in Russian, so 1985 to the 20th century would
+/// read as a range: only a two-digit code can be an elided end (N13).
+#[test]
+fn an_unspecified_month_is_not_an_elided_range_in_russian() {
+    assert_normalized("1985-XX", ru(), "1985-XX");
+}
+
 #[test]
 fn sub_year_codes_that_cannot_elide_pass_through_as_edtf() {
     // 1985-21 reads only as spring 1985: 1921 < 1985 is no range (N13).
@@ -467,10 +478,6 @@ fn winter_needs_a_bare_successor_year_for_the_cross_year_reading() {
 // Decade-of-century phrasing
 
 #[test]
-#[expect(
-    clippy::non_ascii_literal,
-    reason = "Russian prose is the input under test"
-)]
 fn decade_of_century_in_both_registers() {
     // Noise between decade and century, Roman century (N6/N15)…
     assert_normalized("60-е годы XIX века", ru(), "186X");
@@ -479,10 +486,6 @@ fn decade_of_century_in_both_registers() {
 }
 
 #[test]
-#[expect(
-    clippy::non_ascii_literal,
-    reason = "Russian prose is the input under test"
-)]
 fn bare_decade_of_bare_roman_century() {
     // No noise words at all between decade and century.
     assert_normalized("60-е XIX", ru(), "186X");
@@ -531,6 +534,21 @@ fn no_match_reasons_cite_their_decisions() {
 }
 
 #[test]
+fn an_out_of_grammar_reason_is_named() {
+    assert_eq!(NoMatchReason::OutOfGrammar.name(), "outOfGrammar");
+}
+
+#[test]
+fn an_explicit_no_date_reason_is_named() {
+    assert_eq!(NoMatchReason::ExplicitNoDate.name(), "explicitNoDate");
+}
+
+#[test]
+fn an_impossible_date_reason_is_named() {
+    assert_eq!(NoMatchReason::ImpossibleDate.name(), "impossibleDate");
+}
+
+#[test]
 fn season_collision_readings_name_the_season() {
     // Each sub-year code in a NNNN-NN collision is named in its reading
     // (N13); a code past the four seasons gets the generic name.
@@ -565,10 +583,6 @@ fn numeric_fields_are_at_most_five_digits() {
 }
 
 #[test]
-#[expect(
-    clippy::non_ascii_literal,
-    reason = "Russian prose is the input under test"
-)]
 fn subtractive_roman_numerals_reach_c_d_and_m() {
     // The signed accumulation reads any numeral whose total is 1-99, so the
     // C, D and M values are live even though no century is 100+ (N15).
@@ -603,10 +617,6 @@ fn hyphenated_year_ranges_as_or_alternatives() {
 }
 
 #[test]
-#[expect(
-    clippy::non_ascii_literal,
-    reason = "Russian prose is the input under test"
-)]
 fn decade_of_a_bc_century_fails_closed() {
     // The decade-of-century reading (N6) builds a positive decade mask; a BC
     // century cannot take one (N2), so the era refuses it.
@@ -765,22 +775,13 @@ fn a_range_end_reads_as_it_reads_alone() {
         Options::default(),
         NoMatchReason::ImpossibleDate,
     );
-    assert_normalized(
-        "June - 12/04/1985",
-        Options {
-            numeric_order: Some(NumericOrder::MonthFirst),
-            ..Options::default()
-        },
-        "1985-06/1985-12-04",
-    );
+    let mut month_first = Options::default();
+    month_first.numeric_order = Some(NumericOrder::MonthFirst);
+    assert_normalized("June - 12/04/1985", month_first, "1985-06/1985-12-04");
     no_match("June - the 80s");
-    assert_no_match(
-        "June - the 80s",
-        Options {
-            default_century: Century::new(1900),
-            ..Options::default()
-        },
-    );
+    let mut in_the_1900s = Options::default();
+    in_the_1900s.default_century = Century::new(1900);
+    assert_no_match("June - the 80s", in_the_1900s);
     // A range ambiguous on both sides reports every combination.
     ambiguous(
         "12/04/1985 - 11/05/1986",

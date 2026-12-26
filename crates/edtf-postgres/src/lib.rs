@@ -106,10 +106,6 @@ fn edtf_max(input: &str) -> Option<Date> {
 /// `possibly_`. NULL if either input is invalid. A consistency rule reads:
 /// `NOT ('definitely_after' = ANY(edtf_relation(born, died)))`.
 #[pg_extern(immutable, parallel_safe, strict)]
-#[expect(
-    clippy::min_ident_chars,
-    reason = "pgrx derives the SQL argument names from these idents: `edtf_relation(\"a\" TEXT, \"b\" TEXT)` is the published surface (schema.snapshot.sql), so renaming them breaks named-notation callers"
-)]
 fn edtf_relation(a: &str, b: &str) -> Option<Vec<String>> {
     let relations = Edtf::parse(a).ok()?.relation(&Edtf::parse(b).ok()?);
     Some(
@@ -145,10 +141,6 @@ mod tests {
     ///
     /// A new SQL assertion goes in `corpus.sql`, never in a new pgrx test.
     #[pg_test]
-    #[expect(
-        clippy::missing_panics_doc,
-        reason = "a pgrx test: it asserts by panicking, so there is no caller to warn"
-    )]
     #[expect(
         clippy::expect_used,
         reason = "test code: a panic here is the failure signal, not a crash path"

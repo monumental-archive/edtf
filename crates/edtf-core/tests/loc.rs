@@ -7,11 +7,6 @@
 //! Annex A wins; divergences are recorded in docs/spec-notes.md (D19, D20)
 //! and as `our_level` overrides in the fixture.
 
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test's panic is its failure signal"
-)]
-
 #[path = "support/corpus.rs"]
 pub mod corpus;
 
