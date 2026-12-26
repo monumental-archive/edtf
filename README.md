@@ -107,6 +107,10 @@ itself (Annex A.6.3 Example 2, which contradicts its own normative clause).
 
 ## Usage
 
+The published crates build with Rust 1.85 or newer, which is what Debian
+stable ships; `edtf-postgres` needs 1.99.1, because [pgrx] does. The
+repository itself is built and released with the newest stable Rust.
+
 ```rust
 use edtf_core::{Edtf, Bound};
 
