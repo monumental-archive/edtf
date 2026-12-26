@@ -16,6 +16,13 @@ against the N-number.
   one pattern. There is no substring extraction (N11) — pulling dates out of
   running prose is the job of the caller (a human, or an LLM triage step for
   bulk imports whose no-match rows escalate to a human).
+- Text is cut into tokens once, before any arm of the grammar runs.
+  `lexer.rs` is the one source of boundaries: it holds the character
+  repertoire (section 2), reads the language's words and suffixes from its
+  table and asks core what one date is (N4). A token carries its kind, its
+  text as typed and its folded text, and the arms in `engine.rs` read tokens
+  only. A range separator is a token of its own, so a range is never cut
+  inside a date or a suffixed number.
 - Values are built through `edtf-core`'s validating constructors (D31) and
   rendered by core's canonical `Display`. A constructor's refusal is the
   calendar check: a February 31, a February 29 a stated year lacks, or a
@@ -38,7 +45,27 @@ against the N-number.
 - Already-valid EDTF passes through untouched (canonicalized only, noted) —
   with one deliberate exception, N13.
 
-## 2. Decisions
+## 2. The character repertoire
+
+One table, `class` in `lexer.rs`, says what each character is. A character
+it does not name is a letter of a word.
+
+| Character | Read as |
+| --- | --- |
+| `0` to `9` | a digit |
+| `-`, `–` (U+2013), `—` (U+2014) | the hyphen |
+| Unicode white space, the non-breaking space included | a space: separates words |
+| `,` | a comma: separates words, as a space does; inside a set it is EDTF's own (N18) |
+| `/` | the solidus of a numeric date (N5) or an interval |
+| `.` | the separator of a numeric date (N5); else noise at the end of a word ("jan.") and anywhere in an era phrase ("b.c.") |
+| `:` | noise at the end of a leading word ("circa: 1920") |
+| `'`, `’` (U+2019) | the apostrophe of a decade ("'80s", "1980's") |
+| `?`, `~`, `%` | a qualification symbol (N10) |
+
+Letters are compared in lower case. Text is given to core as typed, its
+hyphens apart, and then with its letters folded (N18).
+
+## 3. Decisions
 
 - **N1 — early/mid/late and halves of centuries:** ISO 8601-2 is silent on
   prose; python-edtf silently *discards* these modifiers ("1857-mid 1860s" →
@@ -116,13 +143,15 @@ against the N-number.
   either, since its hyphen is the very question N13 answers. Nor does a
   unit end at a hyphen that opens one of the language's number suffixes
   (any `ordinal_suffixes` or `decade_suffixes` entry starting with `-`,
-  read from the tables): that hyphen binds the number before it, so
-  "1000-11-й век" is `1000/10XX`, not the month `1000-11`. Every other
-  hyphen is a candidate; one that reads is the answer, and several that
-  read give every split's readings, left to right (N14). The same scan
-  runs before lower-casing, so a piece between candidates that is EDTF
-  keeps its case as a whole EDTF token does (N18): "XXXX-01-1985" reads
-  exactly as "XXXX-01 - 1985", notes included. ISO's `--`
+  read from the tables): that hyphen is part of the number's token, so
+  "1000-11-й век" is `1000/10XX`, not the month `1000-11`. A hyphen
+  inside a word of the tables ("twenty-first") is part of that word. Every
+  other hyphen is a token of its own, and each is a candidate; one that
+  reads is the answer, and several that read give every split's readings,
+  left to right (N14). The lexer finds units, suffixes and separators in
+  one pass over the text as typed, before any arm runs, so a unit beside a
+  separator reads as it does alone (N18): "XXXX-01-1985" reads exactly as
+  "XXXX-01 - 1985", notes included. ISO's `--`
   interval separator is not adopted ("by mutual agreement" only, and
   EDTF does not use it): "1985-04-12--1986" is refused.
   **Which characters these are is ISO's repertoire, extended by
@@ -398,9 +427,11 @@ against the N-number.
   language's table (`edtf_letters`): Russian х, у, е, т in either case
   stand for X, Y, E, T, the Cyrillic letters Unicode's confusables table
   (18.0.0) lists for them, so "хххх" → `XXXX` and "198х" → `198X`. English
-  has no such row, so English mode refuses both. The fold is tried only
-  on a token, and taken only when the folded text parses as EDTF, so prose
-  is never rewritten. The note `EdtfLettersNormalized` is attached exactly
+  has no such row, so English mode refuses both. The lexer is the one
+  place text is given to core. It tries the fold only on a whole word or
+  what a range's hyphen leaves of one, and takes it only when the folded
+  text parses as EDTF, so prose is never rewritten; it records on the token
+  whether the fold was needed. The note `EdtfLettersNormalized` is attached exactly
   when the fold (of case or script) changed the text, and
   `AlreadyValidEdtf` only when the EDTF token is the whole input.
 
@@ -430,7 +461,7 @@ against the N-number.
   order; a limit the caller sets gives one input two answers; and the
   first 64 alone would drop readings without saying so.
 
-## 3. Test ceremony
+## 4. Test ceremony
 
 - `tests/traps.rs` / `tests/traps_ru.rs` — the acceptance trap lists; every
   expected output is re-parsed in core and its level asserted.
@@ -457,7 +488,7 @@ against the N-number.
   python-edtf is an **oracle, not an authority**: agreement is evidence,
   divergence is documented policy, and this crate takes precedence.
 
-## 4. Non-goals
+## 5. Non-goals
 
 Freeform NLP, sentence extraction, multilingual guessing without tables,
 wall-clock-relative dates ("last summer"), and any output that does not

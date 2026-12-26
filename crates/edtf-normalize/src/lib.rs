@@ -13,6 +13,12 @@
 //! reading instead of picking one, and an input with more readings than can
 //! be listed is refused as [`NoMatchReason::TooManyReadings`].
 //!
+//! The input is cut into tokens once, by one lexer: it alone decides where a
+//! word, a number, a date or a range's separator begins and ends, and the
+//! grammar reads its tokens. So a range is never cut inside a date
+//! ("1985-04-1990" is `1985-04/1990`), and the time an input takes grows with
+//! its length.
+//!
 //! Pattern tables are per-language ([`Language::English`] and
 //! [`Language::Russian`] today); adding a locale means adding one table
 //! struct, not touching the grammar. Every judgement call is a numbered
