@@ -191,6 +191,140 @@ fn a_hyphen_inside_an_iso_date_never_splits_a_range() {
     ok("1985-1990", "1985/1990");
 }
 
+/// U+2010 and U+2212 are ISO's own hyphen and minus (ISO 8601-1 §3.2.1);
+/// U+2011, U+FE63 and U+FF0D are Unicode's compatibility forms of the
+/// hyphen (N4).
+#[test]
+fn every_hyphen_of_the_repertoire_reads_as_the_ascii_one() {
+    ok("1985\u{2010}04", "1985-04");
+    ok("1985\u{2010}04\u{2010}12", "1985-04-12");
+    ok("\u{2212}1000", "-1000");
+    ok("1914\u{2011}1918", "1914/1918");
+    ok("1914\u{fe63}1918", "1914/1918");
+    ok("1914\u{ff0d}1918", "1914/1918");
+    // One character read, so one answer, notes included.
+    for hyphen in ["\u{2010}", "\u{2011}", "\u{2212}", "\u{fe63}", "\u{ff0d}"] {
+        for ascii in ["1985-04-12", "-1000", "1914-18", "1914-21", "9-1989"] {
+            assert_eq!(
+                normalize(&ascii.replace('-', hyphen)),
+                normalize(ascii),
+                "{ascii:?} written with {hyphen:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn full_width_digits_read_as_ascii_and_other_scripts_are_refused() {
+    // U+FF11 U+FF19 U+FF11 U+FF14: Unicode maps each to its ASCII digit (N4).
+    ok("\u{ff11}\u{ff19}\u{ff11}\u{ff14}", "1914");
+    ok("\u{ff10}\u{ff12}\u{ff13}\u{ff15}", "0235");
+    ok("\u{ff16}\u{ff17}\u{ff18}\u{ff19}", "6789");
+    // Arabic-Indic digits: no supported language writes dates with them.
+    no_match("\u{661}\u{669}\u{661}\u{664}");
+}
+
+/// A typographic dash is no ISO character, so it is a range sign and is
+/// never inside a date (N4).
+#[test]
+fn a_typographic_dash_is_a_range_sign_and_never_inside_a_date() {
+    for dash in DASHES {
+        ok(&format!("1914{dash}1918"), "1914/1918");
+        ok(&format!("1914{dash}18"), "1914/1918");
+        ok(&format!("1000{dash}12 january 1914"), "1000/1914-01-12");
+        ok(&format!("1985-04{dash}1990"), "1985-04/1990");
+        ok(&format!("1985-04-12{dash}1986"), "1985-04-12/1986");
+        // 01 to 12 is never an elided end year, so no range reading exists.
+        no_match_because(
+            &format!("1985{dash}04"),
+            Options::default(),
+            NoMatchReason::OutOfGrammar,
+        );
+    }
+}
+
+/// The four typographic dashes, U+2012 to U+2015 (N4).
+const DASHES: [&str; 4] = ["\u{2012}", "\u{2013}", "\u{2014}", "\u{2015}"];
+
+/// Assert that each dash in place of `{}` gives what ` - ` gives there, and
+/// return that outcome.
+#[track_caller]
+fn dash_outcome(template: &str, opts: Options) -> Outcome {
+    let spaced = normalize_with(&template.replace("{}", " - "), opts);
+    for dash in DASHES {
+        assert_eq!(
+            normalize_with(&template.replace("{}", dash), opts),
+            spaced,
+            "{template:?} written with {dash:?}"
+        );
+    }
+    spaced
+}
+
+/// A dash is refused wherever a spaced hyphen is: it is no date separator,
+/// minus, joiner or suffix hyphen (N4).
+#[track_caller]
+fn refuses_a_dash(template: &str, opts: Options) {
+    assert_eq!(
+        dash_outcome(template, opts),
+        Outcome::NoMatch {
+            reason: NoMatchReason::OutOfGrammar
+        },
+        "input: {template:?}"
+    );
+}
+
+#[test]
+fn a_typographic_dash_is_no_date_separator() {
+    for template in [
+        "1985{}04{}12",
+        "1985{}04{}1990",
+        "before 1985{}04",
+        "1914 or 1985{}04",
+    ] {
+        refuses_a_dash(template, Options::default());
+    }
+}
+
+#[test]
+fn a_typographic_dash_is_no_minus() {
+    for template in ["{}1000", "{}1000{}1990"] {
+        refuses_a_dash(template, Options::default());
+    }
+}
+
+#[test]
+fn a_typographic_dash_joins_no_word_or_number() {
+    for template in ["9{}1989", "1989{}9", "12{}04{}1985", "mid{}1930s"] {
+        refuses_a_dash(template, Options::default());
+    }
+}
+
+#[test]
+fn a_typographic_dash_opens_no_number_suffix() {
+    for template in ["1980{}е", "в 1980{}х", "11{}й век", "1930{}1940{}е"] {
+        refuses_a_dash(template, ru());
+    }
+    // Nor is "х" a suffix after a dash: it is the Roman ten, a range's end.
+    assert!(
+        matches!(dash_outcome("5{}х век", ru()), Outcome::Normalized(n) if n.edtf == "04XX/09XX")
+    );
+    // The suffix's own hyphen still binds after a dash that is a range sign.
+    assert!(
+        matches!(dash_outcome("1930{}1940-е", ru()), Outcome::Normalized(n) if n.edtf == "1930/194X")
+    );
+}
+
+#[test]
+fn a_typographic_dash_keeps_both_readings_of_a_collision() {
+    // N13 reports both from the endpoint pairing, not from the sign.
+    ambiguous("1914 - 21", &["1914-21", "1914/1921"]);
+    assert_eq!(
+        dash_outcome("1914{}21", Options::default()),
+        normalize("from 1914 to 21")
+    );
+}
+
 #[test]
 fn season_range_collisions_cover_every_season_name() {
     // N13: 21-24 collide with the four season codes.
@@ -1062,7 +1196,7 @@ fn a_folded_letter_is_noted_only_where_the_fold_changed_it() {
 fn a_range_is_never_cut_inside_a_suffixed_number() {
     // "-х" is a decade suffix, and Cyrillic х is Roman ten as well (N15):
     // the hyphen binds the number before it (N4).
-    for suffixed in ["5-х век", "5–х век", "10-х века", "80-х веков"] {
+    for suffixed in ["5-х век", "10-х века", "80-х веков"] {
         no_match_because(suffixed, ru(), NoMatchReason::OutOfGrammar);
     }
     for range in ["5 - х век", "с 5 по х век", "V-х века", "5-X век"] {
