@@ -157,9 +157,8 @@ impl Display for Timing {
 ///
 /// The release has no tag, either side cannot be built, they accept no
 /// expression in common, a command does not end well, or the report cannot
-/// be written. Or a command takes more than
-/// twice as long as in the release: the message then has a line for each
-/// that does.
+/// be written. Or a command takes more than twice as long as in the
+/// release: the message then has a line for each that does.
 pub fn run(
     processes: &dyn Processes,
     root: &Path,
