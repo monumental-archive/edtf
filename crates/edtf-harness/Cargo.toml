@@ -9,10 +9,6 @@ publish = false
 [lints]
 workspace = true
 
-[[bin]]
-name = "compare-speed"
-path = "src/main.rs"
-
 [dependencies]
 edtf-core = { workspace = true }
 edtf-calendars = { workspace = true }

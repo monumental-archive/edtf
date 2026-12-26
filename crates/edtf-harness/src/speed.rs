@@ -19,7 +19,8 @@ use std::{
     fs::{self, File},
     io::{self, Write},
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
+    time::Instant,
 };
 
 use edtf_core::Edtf;
@@ -56,6 +57,9 @@ const CASES: [Case; 5] = [
     },
 ];
 
+/// Where a build leaves `edtf`, in its tree.
+const BINARY: &str = "target/release/edtf";
+
 /// How often the expressions are repeated, so that a run is mostly their
 /// reading and not the start of a process.
 const REPEATS: usize = 40;
@@ -67,7 +71,7 @@ const SAMPLES: usize = 15;
 /// How `edtf` begins its answer to a command it does not have.
 const UNKNOWN_COMMAND: &[u8] = b"edtf: unknown command";
 
-/// What runs a process: this machine, or a test's recorded answers.
+/// What runs a process: [`System`], or a test's recorded answers.
 pub trait Processes {
     /// Run `command` to its end, whatever its exit status, with the file
     /// `input` as its standard input, or none. What it prints on its
@@ -79,6 +83,24 @@ pub trait Processes {
     ///
     /// The input cannot be opened, or the program cannot be started.
     fn run(&self, command: &mut Command, input: Option<&Path>) -> io::Result<(Output, Duration)>;
+}
+
+/// The processes of this machine.
+#[derive(Debug, Default)]
+#[non_exhaustive]
+pub struct System;
+
+impl Processes for System {
+    fn run(&self, command: &mut Command, input: Option<&Path>) -> io::Result<(Output, Duration)> {
+        let stdin = match input {
+            Some(path) => File::open(path)?.into(),
+            None => Stdio::null(),
+        };
+        command.stdin(stdin).stdout(Stdio::null());
+        let started = Instant::now();
+        let output = command.output()?;
+        Ok((output, started.elapsed()))
+    }
 }
 
 /// One command of `edtf`, on one input.
@@ -133,8 +155,9 @@ impl Display for Timing {
 ///
 /// # Errors
 ///
-/// The release has no tag, either side cannot be built, a command does not
-/// end well, or the report cannot be written. Or a command takes more than
+/// The release has no tag, either side cannot be built, they accept no
+/// expression in common, a command does not end well, or the report cannot
+/// be written. Or a command takes more than
 /// twice as long as in the release: the message then has a line for each
 /// that does.
 pub fn run(
@@ -208,12 +231,12 @@ impl Comparison<'_> {
             fs::remove_dir_all(&self.scratch).map_err(at(&self.scratch))?;
         }
         fs::create_dir_all(&self.scratch).map_err(at(&self.scratch))?;
-        write_inputs(&self.root.join("tests/fixtures"), &self.scratch)?;
         let release = self.release(version)?;
         self.step(
             "build this tree",
             Command::new("cargo").args(["build", "--release", "--locked", "-p", "edtf-cli"]),
         )?;
+        self.write_inputs(&release)?;
         CASES
             .iter()
             .map(|case| {
@@ -279,6 +302,54 @@ impl Comparison<'_> {
         Ok(tree)
     }
 
+    /// Write the inputs of [`CASES`] into the scratch directory: the
+    /// expressions, [`REPEATS`] times over, and the Julian dates.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::expressions`], or an input cannot be written.
+    fn write_inputs(&self, release: &Path) -> Result<(), String> {
+        let expressions = self.expressions(release)?.repeat(REPEATS);
+        for (name, lines) in [
+            (EXPRESSIONS, expressions),
+            (JULIAN_DATES, julian_dates().collect()),
+        ] {
+            let path = self.scratch.join(name);
+            fs::write(&path, lines).map_err(at(&path))?;
+        }
+        Ok(())
+    }
+
+    /// A line for each EDTF string of `tests/fixtures` that the binary
+    /// built in `release` accepts too. One that only this tree accepts
+    /// would fail the release's run for a reason that is not speed.
+    ///
+    /// # Errors
+    ///
+    /// A fixture cannot be read, the binary cannot be started, or no
+    /// string is left.
+    fn expressions(&self, release: &Path) -> Result<String, String> {
+        let mut found = BTreeSet::new();
+        collect_fixtures(&self.root.join("tests/fixtures"), &mut found)?;
+        let binary = release.join(BINARY);
+        let mut lines = String::new();
+        for text in found {
+            let (output, _) = self
+                .processes
+                .run(Command::new(&binary).args(["validate", &text]), None)
+                .map_err(at(&binary))?;
+            if output.status.success() {
+                lines.push_str(&text);
+                lines.push('\n');
+            }
+        }
+        if lines.is_empty() {
+            Err("no EDTF string of tests/fixtures is accepted by both sides".to_owned())
+        } else {
+            Ok(lines)
+        }
+    }
+
     /// Run `command`, which does what `step` says, in this tree.
     ///
     /// # Errors
@@ -301,7 +372,7 @@ impl Comparison<'_> {
     /// A run cannot be started or does not exit 0; the message names the
     /// case.
     fn fastest(&self, tree: &Path, case: &Case) -> Result<Option<Duration>, String> {
-        let binary = tree.join("target/release/edtf");
+        let binary = tree.join(BINARY);
         let input = self.scratch.join(case.input);
         let named = |failure: String| format!("{}: {}: {failure}", case.command, binary.display());
         let attempt = || {
@@ -373,26 +444,6 @@ fn pinned_rust(pins: &str) -> Result<String, String> {
         .ok_or_else(|| "the first entry of tools.rust names no version".to_owned())
 }
 
-/// Write the inputs of [`CASES`] into the directory `scratch`: the EDTF
-/// strings under `fixtures`, [`REPEATS`] times over, and the Julian dates.
-///
-/// # Errors
-///
-/// A fixture cannot be read, or an input cannot be written.
-fn write_inputs(fixtures: &Path, scratch: &Path) -> Result<(), String> {
-    let mut found = BTreeSet::new();
-    collect_fixtures(fixtures, &mut found)?;
-    let expressions: String = found.iter().flat_map(|text| [text, "\n"]).collect();
-    for (name, lines) in [
-        (EXPRESSIONS, expressions.repeat(REPEATS)),
-        (JULIAN_DATES, julian_dates().collect()),
-    ] {
-        let path = scratch.join(name);
-        fs::write(&path, lines).map_err(at(&path))?;
-    }
-    Ok(())
-}
-
 /// Add every EDTF string of every JSON file under `dir` to `found`.
 ///
 /// # Errors
@@ -446,4 +497,49 @@ fn julian_dates() -> impl Iterator<Item = String> {
                 .map(move |day| format!("{year}-{month:02}-{day:02}\n"))
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Run the shell script `script` with `input` on this machine.
+    fn sh(script: &str, input: Option<&Path>) -> (Output, Duration) {
+        System
+            .run(Command::new("sh").args(["-c", script]), input)
+            .expect("sh runs")
+    }
+
+    #[test]
+    fn a_process_reads_the_input_and_only_its_errors_are_kept() {
+        let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let (output, _) = sh("echo printed; head -n 1 >&2; exit 3", Some(&input));
+        assert_eq!(output.status.code(), Some(3_i32));
+        assert_eq!(output.stdout, b"");
+        assert_eq!(output.stderr, b"[package]\n");
+    }
+
+    #[test]
+    fn a_process_without_an_input_reads_nothing() {
+        let (output, _) = sh("cat >&2", None);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.stderr, b"");
+    }
+
+    #[test]
+    fn the_time_is_the_whole_run() {
+        let (_, took) = sh("sleep 0.1", None);
+        assert!(took >= Duration::from_millis(100), "{took:?}");
+    }
+
+    #[test]
+    fn a_program_or_an_input_that_is_not_there_is_an_error() {
+        let missing = Path::new("no-such-file");
+        for (program, input) in [("no-such-program", None), ("sh", Some(missing))] {
+            let failure = System
+                .run(&mut Command::new(program), input)
+                .expect_err("it is not there");
+            assert_eq!(failure.kind(), io::ErrorKind::NotFound);
+        }
+    }
 }

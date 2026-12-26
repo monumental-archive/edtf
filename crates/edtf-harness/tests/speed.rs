@@ -42,8 +42,21 @@ struct Recorded<'test> {
     answers: Answers<'test>,
     /// The command lines run, the root written `ROOT`.
     ran: RefCell<Vec<String>>,
-    /// Those that read no input and were not run in the root.
+    /// The build steps that were not run in the root.
     elsewhere: RefCell<Vec<String>>,
+}
+
+impl<'test> Recorded<'test> {
+    /// Nothing run yet, in the tree at `root`.
+    fn new(root: &Path, pins: &'test str, answers: Answers<'test>) -> Self {
+        Self {
+            root: root.to_owned(),
+            pins,
+            answers,
+            ran: RefCell::default(),
+            elsewhere: RefCell::default(),
+        }
+    }
 }
 
 /// What an exit with `status`, a wait status, after saying `words` leaves.
@@ -80,7 +93,9 @@ impl Processes for Recorded<'_> {
         if let Some(path) = input {
             line.push_str(" < ");
             line.push_str(&path.to_string_lossy());
-        } else if command.get_current_dir() != Some(self.root.as_path()) {
+        } else if !line.contains("/edtf validate ")
+            && command.get_current_dir() != Some(self.root.as_path())
+        {
             self.elsewhere.borrow_mut().push(line.clone());
         }
         line = line.replace(&*self.root.to_string_lossy(), "ROOT");
@@ -95,6 +110,23 @@ impl Processes for Recorded<'_> {
     }
 }
 
+/// As the other, but the binary asked to `validate` a string is not there.
+struct Unstarted<'test>(Recorded<'test>);
+
+impl Processes for Unstarted<'_> {
+    fn run(&self, command: &mut Command, input: Option<&Path>) -> io::Result<(Output, Duration)> {
+        if command
+            .get_args()
+            .next()
+            .is_some_and(|word| word == "validate")
+        {
+            Err(io::Error::new(io::ErrorKind::NotFound, "not there"))
+        } else {
+            self.0.run(command, input)
+        }
+    }
+}
+
 /// What became of one comparison.
 struct Done {
     /// Its verdict.
@@ -103,11 +135,11 @@ struct Done {
     printed: String,
     /// The command lines it ran.
     ran: Vec<String>,
-    /// Those that read no input and were not run in the tree.
+    /// The build steps that were not run in the tree.
     elsewhere: Vec<String>,
 }
 
-/// An empty directory for the test `name`.
+/// A directory for the test `name`, holding one fixture and nothing else.
 ///
 /// # Errors
 ///
@@ -117,7 +149,9 @@ fn scratch(name: &str) -> io::Result<PathBuf> {
     if root.exists() {
         fs::remove_dir_all(&root)?;
     }
-    fs::create_dir_all(root.join("tests/fixtures/nested"))?;
+    let fixtures = root.join("tests/fixtures");
+    fs::create_dir_all(fixtures.join("nested"))?;
+    fs::write(fixtures.join("years.json"), r#"["1985"]"#)?;
     Ok(root)
 }
 
@@ -132,13 +166,7 @@ fn compared(
     answers: Answers<'_>,
     summary: Option<&Path>,
 ) -> io::Result<Done> {
-    let processes = Recorded {
-        root: root.to_owned(),
-        pins,
-        answers,
-        ran: RefCell::default(),
-        elsewhere: RefCell::default(),
-    };
+    let processes = Recorded::new(root, pins, answers);
     let mut out = Vec::new();
     let verdict = speed::run(&processes, root, "9.9.9", &mut out, summary);
     Ok(Done {
@@ -149,7 +177,7 @@ fn compared(
     })
 }
 
-/// Compare in the empty directory of the test `name`, without a summary.
+/// Compare in the directory of the test `name`, without a summary.
 ///
 /// # Errors
 ///
@@ -177,6 +205,7 @@ fn each_side_is_built_by_its_own_compiler_then_every_case_is_timed() {
         "rustup run 1.97.1 cargo build --release --locked -p edtf-cli \
          --manifest-path ROOT/target/compare-speed/release/Cargo.toml",
         "cargo build --release --locked -p edtf-cli",
+        "ROOT/target/compare-speed/release/target/release/edtf validate 1985",
     ]
     .map(str::to_owned)
     .to_vec();
@@ -466,7 +495,7 @@ fn the_inputs_are_the_fixtures_edtf_and_the_julian_dates() {
     };
     assert_eq!(
         read("expressions.txt"),
-        "156X\n1984?\n2004-06/2006-08\n".repeat(40)
+        "156X\n1984?\n1985\n2004-06/2006-08\n".repeat(40)
     );
 
     let dates = read("julian-dates.txt");
@@ -488,5 +517,55 @@ fn a_fixture_that_is_not_json_is_refused() {
         failure.starts_with("ROOT/tests/fixtures/broken.json: "),
         "{failure}"
     );
-    assert!(done.ran.is_empty(), "{:?}", done.ran);
+}
+
+#[test]
+fn a_string_the_release_refuses_is_left_out() {
+    let root = scratch("speed-refused").expect("a scratch directory");
+    fs::write(root.join("tests/fixtures/new.json"), r#"["1984", "1986"]"#)
+        .expect("a fixture is written");
+    let done = compared(
+        &root,
+        PINS,
+        &|line| {
+            if line.ends_with("compare-speed/release/target/release/edtf validate 1985") {
+                failed("1985: refused\n")
+            } else {
+                after(10)
+            }
+        },
+        None,
+    )
+    .expect("the comparison runs");
+    assert_eq!(done.verdict, Ok(()));
+    let written = fs::read_to_string(root.join("target/compare-speed/expressions.txt"))
+        .expect("the input is read");
+    assert_eq!(written, "1984\n1986\n".repeat(40));
+}
+
+#[test]
+fn an_empty_list_of_expressions_is_refused() {
+    let done = compare("speed-empty", PINS, &|line| {
+        if line.ends_with("edtf validate 1985") {
+            failed("1985: refused\n")
+        } else {
+            after(10)
+        }
+    })
+    .expect("the comparison runs");
+    assert_eq!(
+        done.verdict,
+        Err("no EDTF string of tests/fixtures is accepted by both sides".to_owned())
+    );
+    assert_eq!(done.printed, "");
+}
+
+#[test]
+fn a_release_binary_that_cannot_be_started_is_an_error() {
+    let root = scratch("speed-unstarted").expect("a scratch directory");
+    let processes = Unstarted(Recorded::new(&root, PINS, &ordinary));
+    let failure = speed::run(&processes, &root, "9.9.9", &mut Vec::new(), None)
+        .expect_err("the binary is not there");
+    let binary = root.join("target/compare-speed/release/target/release/edtf");
+    assert_eq!(failure, format!("{}: not there", binary.display()));
 }
