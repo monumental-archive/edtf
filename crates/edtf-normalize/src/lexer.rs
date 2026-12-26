@@ -51,6 +51,10 @@ enum Class {
     Letter,
 }
 
+/// The characters read as the hyphen: the hyphen-minus, the en dash and the
+/// em dash. Each may stand inside a date unit or separate a range.
+const HYPHENS: [char; 3] = ['-', '\u{2013}', '\u{2014}'];
+
 /// The repertoire: every character with a meaning of its own.
 ///
 /// `docs/normalize-notes.md`, "The character repertoire", lists it.
@@ -63,7 +67,6 @@ fn class(c: char) -> Class {
     };
     match c {
         '0'..='9' => Class::Digit,
-        '-' | '\u{2013}' | '\u{2014}' => Class::Hyphen,
         '/' => Class::Solidus,
         ',' => Class::Comma,
         '\'' | '\u{2019}' => Class::Apostrophe,
@@ -72,6 +75,7 @@ fn class(c: char) -> Class {
         '?' => symbol(true, false),
         '~' => symbol(false, true),
         '%' => symbol(true, true),
+        _ if HYPHENS.contains(&c) => Class::Hyphen,
         _ if c.is_whitespace() => Class::Space,
         _ => Class::Letter,
     }
