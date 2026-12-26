@@ -10,11 +10,11 @@
 //! but the type system can represent, and rule violations on shapes random
 //! strings rarely reach.
 //!
-//! The value generators are constructive rather than filtered: masks are applied to an
-//! already-valid concrete date (so at least that completion stays valid,
-//! decision D11), ranges are compare-and-swapped into order using the same
-//! bounds comparison the parser applies (decision D18), and time shifts are
-//! only generated in shapes `Display` can spell.
+//! The value generators are constructive rather than filtered: masks are
+//! applied to an already-valid concrete date (so at least that completion
+//! stays valid, decision D11), ranges are compare-and-swapped into order
+//! using the same bounds comparison the parser applies (decision D18), and
+//! time shifts are only generated in shapes `Display` can spell.
 //!
 //! A strategy yields what the constructors answered, so a generator that
 //! asks for a value they refuse fails the test it feeds, with their reason.
