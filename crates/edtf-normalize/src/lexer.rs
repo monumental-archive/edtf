@@ -12,7 +12,8 @@
 //! A *word* is what stands between two blanks: "12", "mid-1930s" and
 //! "c.1860" are one word each, of one, three and two tokens. No arm reads
 //! part of a word it was not cut at. The tokens' typed texts, joined, are
-//! the input.
+//! the input. A typographic dash is a word of its own, spaced or not, so it
+//! gives what a spaced hyphen gives in its place (N4).
 
 use alloc::{string::String, vec::Vec};
 
@@ -23,6 +24,17 @@ use crate::{engine::elided_end, tables::Lang};
 // ---------------------------------------------------------------------------
 // The character repertoire
 
+/// The hyphens: ISO 8601-1 3.2.1's hyphen-minus, hyphen and minus, then
+/// Unicode's compatibility forms of them, the non-breaking, small and
+/// full-width hyphens. Each reads as the first does (N4).
+pub(crate) const HYPHENS: [char; 6] = [
+    '-', '\u{2010}', '\u{2212}', '\u{2011}', '\u{fe63}', '\u{ff0d}',
+];
+
+/// The typographic dashes: the figure dash, the en dash, the em dash and
+/// the horizontal bar. Each is a range sign and never part of a date (N4).
+pub(crate) const DASHES: [char; 4] = ['\u{2012}', '\u{2013}', '\u{2014}', '\u{2015}'];
+
 /// What a character is, before any word is known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Class {
@@ -30,6 +42,8 @@ enum Class {
     Digit,
     /// Joins a date's components, or separates a range.
     Hyphen,
+    /// Separates a range, and does nothing else.
+    Dash,
     /// Separates the fields of a numeric date, or an interval's ends.
     Solidus,
     /// Separates words, as a space does.
@@ -49,6 +63,19 @@ enum Class {
     Letter,
 }
 
+/// The ASCII character `c` is another form of: a hyphen, a full-width
+/// digit or a typographic apostrophe. Any other character is itself.
+fn ascii(c: char) -> char {
+    match c {
+        '\u{2019}' => '\'',
+        _ if HYPHENS.contains(&c) => '-',
+        _ => ('\u{ff10}'..='\u{ff19}')
+            .zip('0'..='9')
+            .find(|&(full_width, _)| full_width == c)
+            .map_or(c, |(_, digit)| digit),
+    }
+}
+
 /// The repertoire: every character with a meaning of its own.
 ///
 /// `docs/normalize-notes.md`, "The character repertoire", lists it.
@@ -59,17 +86,18 @@ fn class(c: char) -> Class {
             approximate,
         })
     };
-    match c {
+    match ascii(c) {
         '0'..='9' => Class::Digit,
-        '-' | '\u{2013}' | '\u{2014}' => Class::Hyphen,
+        '-' => Class::Hyphen,
         '/' => Class::Solidus,
         ',' => Class::Comma,
-        '\'' | '\u{2019}' => Class::Apostrophe,
+        '\'' => Class::Apostrophe,
         '.' => Class::Stop,
         ':' => Class::Colon,
         '?' => symbol(true, false),
         '~' => symbol(false, true),
         '%' => symbol(true, true),
+        _ if DASHES.contains(&c) => Class::Dash,
         _ if c.is_whitespace() => Class::Space,
         _ => Class::Letter,
     }
@@ -85,15 +113,9 @@ fn is_symbol(c: char) -> bool {
     matches!(class(c), Class::Symbol(_))
 }
 
-/// `c` as prose is compared: the repertoire's one hyphen and apostrophe,
-/// letters in lower case.
+/// `c` as prose is compared: in [`ascii`], letters in lower case.
 fn fold(c: char) -> impl DoubleEndedIterator<Item = char> {
-    match class(c) {
-        Class::Hyphen => '-',
-        Class::Apostrophe => '\'',
-        _ => c,
-    }
-    .to_lowercase()
+    ascii(c).to_lowercase()
 }
 
 // ---------------------------------------------------------------------------
@@ -150,14 +172,14 @@ pub(crate) enum Kind {
     Phrase(&'static [&'static str]),
     /// One qualification symbol at the end of a word ("1860?").
     Symbol(Qualifier),
-    /// A hyphen that is neither inside a date unit nor part of a table word
-    /// or suffix: the only place a range is cut.
+    /// A typographic dash, or a hyphen that is neither inside a date unit
+    /// nor part of a table word or suffix: the only place a range is cut.
     Hyphen,
     /// A solidus between two texts that are not one date.
     Solidus,
     /// A comma, which separates words as a space does.
     Comma,
-    /// White space.
+    /// White space, or the empty text on each side of a typographic dash.
     Space,
 }
 
@@ -180,14 +202,24 @@ pub(crate) struct Token<'text> {
     pub kind: Kind,
     /// Its text as typed.
     pub typed: &'text str,
-    /// Its text as the tables are compared with it: lower case, one hyphen,
-    /// one apostrophe. A phrase is its row's words.
+    /// Its text as the tables are compared with it: lower case, ASCII
+    /// digits, one hyphen, one apostrophe. A phrase is its row's words.
     pub folded: String,
     /// Every EDTF text that begins here and that an arm may read whole.
     written: Vec<Written>,
 }
 
-impl Token<'_> {
+impl<'text> Token<'text> {
+    /// `typed` as a token, before any EDTF text is known to begin at it.
+    fn new(kind: Kind, typed: &'text str) -> Self {
+        Self {
+            kind,
+            typed,
+            folded: typed.chars().flat_map(fold).collect(),
+            written: Vec::new(),
+        }
+    }
+
     /// Whether it separates words.
     pub(crate) const fn is_blank(&self) -> bool {
         matches!(self.kind, Kind::Comma | Kind::Space)
@@ -353,9 +385,10 @@ fn is(text: &str, word: &str) -> bool {
 
 /// `text` as digits: one to five of them and nothing else.
 fn digits(text: &str) -> Option<Digits> {
-    let width = text.len();
+    let number: String = text.chars().map(ascii).collect();
+    let width = number.len();
     let all = text.chars().all(|c| class(c) == Class::Digit);
-    let value = text.parse().ok().filter(|_| all && width <= 5)?;
+    let value = number.parse().ok().filter(|_| all && width <= 5)?;
     Some(Digits { value, width })
 }
 
@@ -365,10 +398,7 @@ fn digits(text: &str) -> Option<Digits> {
 /// as the EDTF letters they stand for, and ASCII letters upper-cased. The
 /// flag says whether the fold was needed.
 fn read_edtf(text: &str, lang: &Lang) -> Option<(Edtf, bool)> {
-    let typed: String = text
-        .chars()
-        .map(|c| if is_hyphen(c) { '-' } else { c })
-        .collect();
+    let typed: String = text.chars().map(ascii).collect();
     if let Ok(value) = Edtf::parse(&typed) {
         return Some((value, false));
     }
@@ -425,10 +455,14 @@ pub(crate) fn lex<'text>(input: &'text str, lang: &Lang) -> Vec<Token<'text>> {
     let mut rest = input;
     while !rest.is_empty() {
         let (space, after_space) = cut_while(rest, |c| class(c) == Class::Space);
-        let (run, after_run) = cut_while(after_space, |c| class(c) != Class::Space);
+        let (run, after_run) = cut_while(after_space, |c| {
+            !matches!(class(c), Class::Space | Class::Dash)
+        });
+        let (dashes, after_dashes) = cut_while(after_run, |c| class(c) == Class::Dash);
         lexer.push(Kind::Space, space);
         lexer.run(run);
-        rest = after_run;
+        lexer.dashes(dashes);
+        rest = after_dashes;
     }
     join_phrases(input, lexer.tokens, lang)
 }
@@ -445,16 +479,23 @@ impl<'text> Lexer<'text, '_> {
     /// Add a token, unless its text is empty.
     fn push(&mut self, kind: Kind, typed: &'text str) {
         if !typed.is_empty() {
-            self.tokens.push(Token {
-                kind,
-                typed,
-                folded: typed.chars().flat_map(fold).collect(),
-                written: Vec::new(),
-            });
+            self.tokens.push(Token::new(kind, typed));
         }
     }
 
-    /// Read the text between two spaces.
+    /// Add each of `dashes` as a word of its own: the tokens of " - ", its
+    /// spaces empty.
+    fn dashes(&mut self, dashes: &'text str) {
+        for dash in dashes.split_inclusive(|_| true) {
+            self.tokens.extend([
+                Token::new(Kind::Space, ""),
+                Token::new(Kind::Hyphen, dash),
+                Token::new(Kind::Space, ""),
+            ]);
+        }
+    }
+
+    /// Read the text between two spaces or typographic dashes.
     ///
     /// A set or a datetime is one token, and a set keeps its commas (N18);
     /// any other comma separates words.
