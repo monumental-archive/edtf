@@ -392,7 +392,10 @@ against the N-number.
   "30 February 1985" are too many readings, not an impossible date, while
   a list with an alternative outside the grammar stays out of grammar
   (N11). What is counted is the combinations, not the distinct answers
-  among them: seven copies of "01/02/1985" are refused. An option that
+  among them: seven copies of "01/02/1985" are refused. A list that holds
+  a period reports each alternative as a reading (N14), so its readings
+  add up and are not held by the bound: 65 periods give 65 readings, each
+  one written by the author. An option that
   settles the ambiguity (N5, N6) leaves one combination, and the input
   reads. Recorded so it is not re-proposed: producing readings lazily
   still needs every combination to know whether one fails (N14); one
