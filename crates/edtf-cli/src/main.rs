@@ -21,7 +21,8 @@
 
 use core::fmt::Arguments;
 use std::{
-    env::args,
+    env::args_os,
+    ffi::{OsStr, OsString},
     io::{BufRead, Write, stderr, stdin, stdout},
     process::ExitCode,
 };
@@ -60,7 +61,7 @@ OPTIONS:
 ";
 
 fn main() -> ExitCode {
-    let arguments: Vec<String> = args().skip(1).collect();
+    let arguments: Vec<OsString> = args_os().skip(1).collect();
     run(
         &arguments,
         stdin().lock(),
@@ -74,7 +75,7 @@ fn main() -> ExitCode {
 ///
 /// `main` hands it the process's own; the tests hand it their own.
 fn run(
-    args: &[String],
+    args: &[OsString],
     stdin: impl BufRead,
     out: &mut impl Write,
     err: &mut impl Write,
@@ -84,13 +85,16 @@ fn run(
         Command::Version => writeln!(out, "edtf {}", env!("CARGO_PKG_VERSION")).is_ok(),
         Command::Unknown(other) => refuse(
             err,
-            format_args!("edtf: unknown command {other:?}\n\n{USAGE}"),
+            format_args!(
+                "edtf: unknown command {:?}\n\n{USAGE}",
+                other.to_string_lossy()
+            ),
         ),
         Command::Relation(rest) => relation(rest, out, err),
         Command::Each(each, Inputs::Arguments(inputs)) => {
             let mut ok = true;
-            for input in inputs {
-                ok &= each.apply(input, out, err);
+            for argument in inputs {
+                ok &= text(argument, err).is_some_and(|input| each.apply(input, out, err));
             }
             ok
         }
@@ -112,17 +116,18 @@ enum Command<'args> {
     /// A command applied to each input in turn.
     Each(Each, Inputs<'args>),
     /// `relation`, with every argument after the command.
-    Relation(&'args [String]),
+    Relation(&'args [OsString]),
     /// Anything else in the command's place.
-    Unknown(&'args str),
+    Unknown(&'args OsStr),
 }
 
 /// Where a per-input command finds its inputs.
 enum Inputs<'args> {
     /// Newline-separated lines of stdin; an empty line is skipped.
     Stdin,
-    /// The arguments, each an input verbatim; an empty one is an error.
-    Arguments(&'args [String]),
+    /// The arguments, each an input verbatim; an empty one is an error,
+    /// and so is one that is not UTF-8.
+    Arguments(&'args [OsString]),
 }
 
 /// The commands that handle each input on its own.
@@ -142,7 +147,7 @@ enum Each {
 
 impl<'args> Command<'args> {
     /// Parse the arguments after the program name.
-    fn parse(args: &'args [String]) -> Self {
+    fn parse(args: &'args [OsString]) -> Self {
         let Some((command, after)) = args.split_first() else {
             return Self::Help;
         };
@@ -153,16 +158,16 @@ impl<'args> Command<'args> {
             [marker, tail @ ..] if marker == "--" => tail,
             _ => after,
         };
-        let each = match command.as_str() {
-            "-h" | "--help" | "help" => return Self::Help,
-            "-V" | "--version" => return Self::Version,
-            "relation" => return Self::Relation(rest),
-            "validate" => Each::Validate,
-            "canonical" => Each::Canonical,
-            "level" => Each::Level,
-            "info" => Each::Info,
-            "from-julian" => Each::FromJulian,
-            other => return Self::Unknown(other),
+        let each = match command.to_str() {
+            Some("-h" | "--help" | "help") => return Self::Help,
+            Some("-V" | "--version") => return Self::Version,
+            Some("relation") => return Self::Relation(rest),
+            Some("validate") => Each::Validate,
+            Some("canonical") => Each::Canonical,
+            Some("level") => Each::Level,
+            Some("info") => Each::Info,
+            Some("from-julian") => Each::FromJulian,
+            _ => return Self::Unknown(command),
         };
         let inputs = match rest {
             [] => Inputs::Stdin,
@@ -198,6 +203,18 @@ impl Each {
     }
 }
 
+/// The text of one argument, or its diagnostic to `err` if it is not UTF-8.
+fn text<'args>(argument: &'args OsStr, err: &mut impl Write) -> Option<&'args str> {
+    let decoded = argument.to_str();
+    if decoded.is_none() {
+        refuse(
+            err,
+            format_args!("{}: not valid UTF-8", argument.to_string_lossy()),
+        );
+    }
+    decoded
+}
+
 /// Apply `each` to every non-empty line of `stdin`. A read error (bytes
 /// that are not UTF-8, say) stops the run and fails it.
 fn each_line(each: Each, stdin: impl BufRead, out: &mut impl Write, err: &mut impl Write) -> bool {
@@ -213,18 +230,21 @@ fn each_line(each: Each, stdin: impl BufRead, out: &mut impl Write, err: &mut im
 }
 
 /// `edtf relation <A> <B>`: print the three-valued temporal relation.
-fn relation(rest: &[String], out: &mut impl Write, err: &mut impl Write) -> bool {
+fn relation(rest: &[OsString], out: &mut impl Write, err: &mut impl Write) -> bool {
     let [first, second] = rest else {
         return refuse(
             err,
             format_args!("edtf: relation takes exactly two expressions\n\n{USAGE}"),
         );
     };
-    let mut parse = |text: &str| match Edtf::parse(text) {
-        Ok(parsed) => Some(parsed),
-        Err(error) => {
-            refuse(err, format_args!("{text}: {error}"));
-            None
+    let mut parse = |operand: &OsStr| {
+        let input = text(operand, err)?;
+        match Edtf::parse(input) {
+            Ok(parsed) => Some(parsed),
+            Err(error) => {
+                refuse(err, format_args!("{input}: {error}"));
+                None
+            }
         }
     };
     let (Some(earlier), Some(later)) = (parse(first), parse(second)) else {
@@ -269,8 +289,8 @@ mod tests {
     }
 
     /// Run the program on `args` with `stdin`, capturing both writers.
-    fn edtf(args: &[&str], stdin: &[u8]) -> Outcome {
-        let owned: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
+    fn edtf(args: &[impl AsRef<OsStr>], stdin: &[u8]) -> Outcome {
+        let owned: Vec<OsString> = args.iter().map(|arg| arg.as_ref().to_owned()).collect();
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let code = run(&owned, stdin, &mut out, &mut err);
         Outcome {
@@ -359,9 +379,23 @@ mod tests {
         prop_oneof!["[-+]?[0-9]{1,6}(-[0-9]{1,2}){0,2}", "[^\n\r]{1,12}",]
     }
 
-    /// An argument list of any shape: command words, markers and any
-    /// text at all.
-    fn any_args() -> impl Strategy<Value = Vec<String>> {
+    /// Any argument the process can receive: on Unix, any bytes at all.
+    #[cfg(unix)]
+    fn any_arg() -> impl Strategy<Value = OsString> {
+        use std::os::unix::ffi::OsStringExt as _;
+
+        prop::collection::vec(any::<u8>(), 0..32).prop_map(OsString::from_vec)
+    }
+
+    /// Any argument that is text, where no other can be built from bytes.
+    #[cfg(not(unix))]
+    fn any_arg() -> impl Strategy<Value = OsString> {
+        any::<String>().prop_map(OsString::from)
+    }
+
+    /// An argument list of any shape: command words, markers, inputs and
+    /// anything else an argument can hold.
+    fn any_args() -> impl Strategy<Value = Vec<OsString>> {
         let word = prop_oneof![
             prop::sample::select(
                 &[
@@ -380,9 +414,9 @@ mod tests {
                     "-",
                 ][..]
             )
-            .prop_map(str::to_owned),
-            input(),
-            any::<String>(),
+            .prop_map(OsString::from),
+            input().prop_map(OsString::from),
+            any_arg(),
         ];
         prop::collection::vec(word, 0..6)
     }
@@ -398,7 +432,8 @@ mod tests {
     }
 
     proptest! {
-        /// It returns, for any arguments and any stdin bytes.
+        /// It returns, for any arguments and any stdin bytes, and fails
+        /// exactly when it reports something on stderr.
         #[test]
         fn returns_for_any_arguments_and_stdin(
             args in any_args(),
@@ -407,8 +442,8 @@ mod tests {
                 inputs().prop_map(|inputs| lines(&inputs)),
             ],
         ) {
-            let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
-            edtf(&borrowed, &stdin);
+            let run = edtf(&args, &stdin);
+            prop_assert_eq!(run.success, run.err.is_empty(), "{}", run.err);
         }
 
         /// `validate` exits success exactly when every input is valid EDTF.
