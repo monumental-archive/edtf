@@ -48,34 +48,44 @@ Tagged, never published; its changes ship in 2.0.3.
 
 ### Breaking
 
-- **calendars:** `convert` returns an `edtf_core::Edtf` and `Converted` is removed; `CalendarError` gains `Malformed`; a result EDTF cannot spell is refused with `OutOfRange`, so `edtf from-julian 10000-01-01` is an error where it printed `10000-03-14`, which is not valid EDTF ([#391](https://github.com/monumental-archive/edtf/pull/391))
+- **calendars:** `gregorian_to_julian` no longer returns `InvalidDate` ([#385](https://github.com/monumental-archive/edtf/pull/385))
+- **calendars:** `convert` returns an `edtf_core::Edtf` and `Converted` is removed; `CalendarError` gains `Malformed`; a result EDTF cannot spell is refused with `OutOfRange` ([#391](https://github.com/monumental-archive/edtf/pull/391))
+- **cli:** `from-julian` refuses a date whose result EDTF cannot spell: `edtf from-julian 10000-01-01` is an error, where it printed `10000-03-14`, which is not valid EDTF ([#391](https://github.com/monumental-archive/edtf/pull/391))
 - **core:** `Y` years of 19 or more digits, in either spelling, no longer parse: `Y1E18` is refused with "year out of supported range" (was valid), and an oversized exponent such as `Y1E100001` reports the same error instead of "exponent out of supported range" ([#332](https://github.com/monumental-archive/edtf/pull/332))
-- **core:** `Summary` and `Edtf::summary` are public here, and edtf-wasm's Rust `summarize` returns `edtf_core::Summary` in place of its own `edtf_wasm::Summary`, which is removed; the fields, the JSON and the JS surface are unchanged ([#373](https://github.com/monumental-archive/edtf/pull/373))
-- **core:** every public type with a rule has private fields and validating constructors, so an invalid value cannot be built; `SetElement::Range` holds a `SetRange`, `TimeShift` is a struct and `Unenumerable::YearRangeOverflow` is removed; under `serde`, `Edtf` is its canonical string and no other model type deserialises; in edtf-calendars, `gregorian_to_julian` no longer returns `InvalidDate` ([#385](https://github.com/monumental-archive/edtf/pull/385))
+- **core:** every public type with a rule has private fields and validating constructors, so an invalid value cannot be built; `SetElement::Range` holds a `SetRange`, `TimeShift` is a struct and `Unenumerable::YearRangeOverflow` is removed; under `serde`, `Edtf` is its canonical string and no other model type deserialises ([#385](https://github.com/monumental-archive/edtf/pull/385))
 - **normalize:** EDTF letters are read in either case: `198x` is `198X` and `198x to 1995` is `198X/1995` (both were refused), and Russian `xxxx` is the masked year `XXXX` (was `39XX`); `Note` gains a variant for this, so an exhaustive match on `Note` must handle it ([#340](https://github.com/monumental-archive/edtf/pull/340))
 - **normalize:** each part of a range or an "or" list is read as it would be alone, and a trailing qualifier covers every part: `1868-1871~` is `1868~/1871~` and `1914 or 1985~` is `[1914~,1985~]` (both were refused); a range ambiguous on both sides, such as `12/04/1985 - 05/06/1986`, reports every combination instead of being refused ([#374](https://github.com/monumental-archive/edtf/pull/374))
 - **normalize:** vague dates are written as ISO's one-of sets: `before 1917` is `[..1916]` (was `../1917`), `after 1917` is `[1918..]` (was `1917/..`), `early 19th century` is `[1800..1829]` (was `1801/1830`), `2nd century BC` is `[-0199..-0100]` (was `-0199/-0100`) and `1863 or 1864` is `[1863,1864]` (was two readings); before or after a date with no year, such as `before June`, is refused (was `../XXXX-06`); `Note::OpenInterval` is renamed `Note::BeforeAfter`, `Note::CenturyPartInterval` is `Note::CenturyPart` and `Note::BcCenturyInterval` is `Note::BcCentury` ([#378](https://github.com/monumental-archive/edtf/pull/378))
-- **normalize:** `Options::default_century` is an `Option<Century>`, built with `Century::new(first_year)`, which refuses a year that does not start a century: `1950` was read as `1900` and no longer constructs; the JS `defaultCentury` option refuses it too ([#382](https://github.com/monumental-archive/edtf/pull/382))
+- **normalize:** `Options::default_century` is an `Option<Century>`, built with `Century::new(first_year)`, which refuses a year that does not start a century: `1950` was read as `1900` and no longer constructs ([#382](https://github.com/monumental-archive/edtf/pull/382))
 - **normalize:** Cyrillic letters that look like EDTF's are read as them in Russian: `хххх` is `XXXX` (was `39XX`) and `198х` is `198X` (was refused); the variant `Note` gained for EDTF letters is named `Note::EdtfLettersNormalized` ([#381](https://github.com/monumental-archive/edtf/pull/381))
 - **postgres:** Postgres 14 support ends with its upstream end of life on 2026-11-12: the `pg14` feature is removed, and 1.3.5 is the last release that has it ([#289](https://github.com/monumental-archive/edtf/pull/289), [#316](https://github.com/monumental-archive/edtf/pull/316))
 - **postgres:** `edtf_min` and `edtf_max` return `-infinity` or `infinity` for a day outside the Postgres date range, before 4714-11-24 BC or after 5874897-12-31 (was NULL), and bounds in years 0 and below are no longer a year late: `edtf_min('0000')` is `0001-01-01 BC` (was NULL) ([#334](https://github.com/monumental-archive/edtf/pull/334))
+- **wasm:** the Rust `summarize` returns `edtf_core::Summary`, and `edtf_wasm::Summary` is removed; the fields, the JSON and the JS surface are unchanged ([#373](https://github.com/monumental-archive/edtf/pull/373))
+- **wasm:** the `defaultCentury` option refuses a year that does not start a century: `1950` is an option error (was read as `1900`) ([#382](https://github.com/monumental-archive/edtf/pull/382))
 
 ### Added
 
+- **calendars:** `parse_julian` reads a Julian date from text, as `Y`, `Y-MM` or `Y-MM-DD` ([#391](https://github.com/monumental-archive/edtf/pull/391))
+- **core:** `BoundDate::julian_day_number` gives a day's Julian Day Number, for any `i64` year ([#334](https://github.com/monumental-archive/edtf/pull/334))
+- **core:** `Edtf::summary` returns a `Summary`: the canonical form, level, kind, precision, bounds and flags that `edtf info` prints ([#373](https://github.com/monumental-archive/edtf/pull/373))
+- **core:** `BoundDate::next_day` and `BoundDate::previous_day` step to the neighbouring calendar day ([#378](https://github.com/monumental-archive/edtf/pull/378))
 - **postgres:** the extension builds for Postgres 19, and `pg19` is the default feature in place of `pg18` ([#353](https://github.com/monumental-archive/edtf/pull/353))
 
 ### Changed
 
 - the crates' inner lint `allow`s are `expect`s; no behaviour changes ([#295](https://github.com/monumental-archive/edtf/pull/295))
+- edtf-core, edtf-calendars, edtf-normalize, edtf-cli and edtf-wasm need Rust 1.85 (was 1.82) ([#313](https://github.com/monumental-archive/edtf/pull/313))
 - **core:** a date whose parts all carry one qualifier is printed by the same code as every other date; no output changes ([#337](https://github.com/monumental-archive/edtf/pull/337))
 
 ### Fixed
 
+- **calendars:** a `JulianDate` in the year `i64::MIN` prints as `-9223372036854775808-01-01`, where it panicked in a debug build and printed `--9223372036854775808-01-01` in a release build ([#333](https://github.com/monumental-archive/edtf/pull/333))
 - **cli:** one `--` directly after the command is skipped as the end-of-options marker: `edtf validate -- 1985` succeeds, where the `--` was read as an input and failed the run ([#336](https://github.com/monumental-archive/edtf/pull/336))
-- **core:** a `BoundDate` in the year `i64::MIN` prints as `-9223372036854775808-01-01`, where it panicked in a debug build and printed `--9223372036854775808-01-01` in a release build; edtf-calendars' `JulianDate` is fixed the same way ([#333](https://github.com/monumental-archive/edtf/pull/333))
+- **core:** a `BoundDate` in the year `i64::MIN` prints as `-9223372036854775808-01-01`, where it panicked in a debug build and printed `--9223372036854775808-01-01` in a release build ([#333](https://github.com/monumental-archive/edtf/pull/333))
 - **normalize:** ranges read the same inside an "or" list as alone, "or" takes any number of alternatives, and alternatives share a stated year: `1914 or 1915 or 1916` is `[1914,1915,1916]` and `0050 - 60` is `0050/0060` (both were refused), and `June or July 1940` is `[1940-06,1940-07]` (was `XXXX-06` or `1940-07`) ([#335](https://github.com/monumental-archive/edtf/pull/335))
 - **normalize:** "before" and "after" take a span and read it by its near end: `before 1914-1918` is `[..1913]` (was refused) and `before early 19th century` is `[..1799]` (was `../18XX`); a sub-year code is read inside a phrase: `1985-21 to 1990` is `1985-21/1990` (was refused) ([#339](https://github.com/monumental-archive/edtf/pull/339))
 - **normalize:** `0-19th centuries` is refused in every build, where a build with overflow checks panicked ([#346](https://github.com/monumental-archive/edtf/pull/346))
+- **normalize:** an impossible date at one end of a range is reported as one: `1990 to February 30 1985` is `ImpossibleDate` (was `OutOfGrammar`) ([#385](https://github.com/monumental-archive/edtf/pull/385))
 - **normalize:** a typed `XXXX` year takes the year stated beside it, as a month name does: `from XXXX-01 to 1985` is `1985-01/1985` (was refused) ([#399](https://github.com/monumental-archive/edtf/pull/399))
 - **normalize:** a range is never split inside an ISO date: `1985-04-1990` is `1985-04/1990` (was `1985/1990-04`), and `1985-4-1990`, which splits two ways, reports both readings (was `1985/1990-04` alone) ([#403](https://github.com/monumental-archive/edtf/pull/403))
 - **normalize:** "before" and "after" refuse a span only when the end they read has no year: `after xxxx to 1900` is `[1901..]` and `before 1900 to xxxx` is `[..1899]` (both were refused) ([#406](https://github.com/monumental-archive/edtf/pull/406))
@@ -90,10 +100,14 @@ Tagged, never published; its changes ship in 2.0.3.
 ### Dependencies
 
 - lock file maintenance ([#352](https://github.com/monumental-archive/edtf/pull/352))
-- **postgres:** move to pgrx 0.20.0; building the extension needs Rust 1.99.1 ([#293](https://github.com/monumental-archive/edtf/pull/293))
+- **postgres:** move to pgrx 0.20.0; building the extension needs Rust 1.99.1 (was 1.96) ([#293](https://github.com/monumental-archive/edtf/pull/293))
 - **postgres:** update pgrx to 0.20.1 ([#344](https://github.com/monumental-archive/edtf/pull/344))
 
 ## [1.3.5](https://github.com/monumental-archive/edtf/compare/v1.3.4...v1.3.5) - 2026-11-16
+
+### Changed
+
+- **postgres:** the released library is stripped, with its debug information in a `-debug.tar.gz` beside each tarball, and the tarball no longer carries the `cnpgroot/` copy; the image's `COPY --from` paths are `/lib/` and `/share/extension/`, a layout 1.3.4's image already had ([#256](https://github.com/monumental-archive/edtf/pull/256))
 
 ### Documentation
 
@@ -114,6 +128,7 @@ Tagged, never published; its changes ship in 2.0.3.
 ### Changed
 
 - **postgres:** the crate's source is restructured to meet the org's lints: locals renamed, imports named and the test harness in its own file; the SQL surface and its results are unchanged ([#200](https://github.com/monumental-archive/edtf/pull/200))
+- **postgres:** building the extension needs Rust 1.96 (was 1.82) ([#237](https://github.com/monumental-archive/edtf/pull/237))
 
 ### Documentation
 
@@ -126,20 +141,32 @@ Tagged, never published; its changes ship in 2.0.3.
 
 ## [1.3.2](https://github.com/monumental-archive/edtf/compare/v1.3.1...v1.3.2) - 2026-08-24
 
+This version reached npm alone, as `@monumental-archive/edtf-wasm`: crates.io
+has no 1.3.2.
+
 ### Dependencies
 
 - lock file maintenance ([#195](https://github.com/monumental-archive/edtf/pull/195))
 
-## [1.3.1](https://github.com/monumental-archive/edtf/compare/v1.3.0...v1.3.1) - 2026-08-21
+## [1.3.1](https://github.com/monumental-archive/edtf/compare/v1.3.0...v1.3.1) - 2026-08-21 [BURNED]
 
-No published crate's behaviour changed. 1.3.0 failed in its publish run and
-was never published, and this version was cut to replace it.
+Tagged, never published. It was cut to replace 1.3.0, whose publish run failed,
+and changed no published crate's behaviour. What it carried first shipped in
+1.3.2 on npm and 1.3.3 on crates.io.
 
-## [1.3.0](https://github.com/monumental-archive/edtf/compare/v1.2.3...v1.3.0) - 2026-08-21
+## [1.3.0](https://github.com/monumental-archive/edtf/compare/v1.2.3...v1.3.0) - 2026-08-21 [BURNED]
+
+Tagged, never published. Its changes first shipped in 1.3.2 on npm and, on
+crates.io, in 1.3.3 for edtf-core, edtf-calendars, edtf-normalize and
+edtf-cli, 1.3.4 for edtf-wasm and 1.3.5 for edtf-postgres.
 
 ### Added
 
-- **postgres:** a second image per Postgres major, `:<version>-pg<major>-artifact`, holds only the extension's files, for `COPY --from` in a build and for mounting as a CloudNativePG extension volume ([#156](https://github.com/monumental-archive/edtf/pull/156))
+- **postgres:** an image per Postgres major, `:<version>-pg<major>-artifact`, that holds only the extension's files, for `COPY --from` in a build and for mounting as a CloudNativePG extension volume ([#156](https://github.com/monumental-archive/edtf/pull/156))
+
+### Changed
+
+- **wasm:** the npm package is `@monumental-archive/edtf-wasm` (was `edtf-wasm`); the old name stops at 1.2.3 ([#170](https://github.com/monumental-archive/edtf/pull/170))
 
 ### Documentation
 
