@@ -9,29 +9,11 @@
 //! yields a semantically identical value; spellings that mean the same
 //! thing (`?2004-?06-?11` vs `2004-06-11?`) normalize to one form.
 
-#![expect(
-    clippy::arithmetic_side_effects,
-    reason = "every flagged operation is bounded where it stands: slice indices by a length guard on the line above, digit values to 0-9 by the match arm that binds them, and the JDN forms by being computed in i128 so any i64 year fits. The operations that genuinely could leave range already use checked_/saturating_ and return an error rather than wrapping"
-)]
-#![expect(
-    clippy::indexing_slicing,
-    reason = "each index is preceded by the bounds check that justifies it, or indexes a fixed-size array whose length is in its type"
-)]
-#![expect(
-    clippy::let_underscore_must_use,
-    reason = "the result is deliberately discarded at a point where the error is already reported"
-)]
-#![expect(
-    clippy::as_conversions,
-    reason = "the operands are proven in range by the guard or type immediately above each cast, and try_from at these sites would add an unreachable error path"
-)]
-#![expect(
-    clippy::unreachable,
-    reason = "an unreachable! whose comment names the caller-side check that makes it unreachable — a deliberate assertion of an invariant, not an unhandled case"
-)]
-
-use alloc::{string::String, vec::Vec};
-use core::fmt::{self, Display, Formatter, Write as _};
+use alloc::vec::Vec;
+use core::{
+    fmt::{self, Display, Formatter, Write as _},
+    iter,
+};
 
 use crate::types::{
     Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Qualifier, Set, SetElement,
@@ -49,100 +31,99 @@ impl Display for Edtf {
     }
 }
 
-/// The single character EDTF writes for a qualifier (`?`, `~`, `%`).
-fn qual_symbol(q: Qualifier) -> char {
+/// The single character EDTF writes for a qualifier (`?`, `~`, `%`), or
+/// `None` for no qualification.
+const fn qual_symbol(q: Qualifier) -> Option<char> {
     match (q.uncertain, q.approximate) {
-        (true, true) => '%',
-        (true, false) => '?',
-        (false, true) => '~',
-        (false, false) => unreachable!("caller checks is_qualified"),
+        (true, true) => Some('%'),
+        (true, false) => Some('?'),
+        (false, true) => Some('~'),
+        (false, false) => None,
+    }
+}
+
+/// The qualifier's symbol, or nothing for no qualification.
+fn write_qualifier(f: &mut Formatter<'_>, q: Qualifier) -> fmt::Result {
+    qual_symbol(q).map_or(Ok(()), |symbol| f.write_char(symbol))
+}
+
+/// One hyphen-separated part of a date, without its qualifier.
+enum Part<'date> {
+    /// The year, in the form it was written.
+    Year(&'date Year),
+    /// The month or the day.
+    Field(DateField),
+}
+
+impl Display for Part<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Year(year) => write_year(f, year),
+            Self::Field(field) => write_digits(f, &field.digits()),
+        }
     }
 }
 
 /// The year's digits in the form the level requires, without its qualifier.
-fn year_body(year: &Year) -> String {
-    let mut s = String::new();
+fn write_year(f: &mut Formatter<'_>, year: &Year) -> fmt::Result {
     match year.kind() {
         YearKind::Standard { negative, digits } => {
             if negative {
-                s.push('-');
+                f.write_char('-')?;
             }
-            for d in digits {
-                match d {
-                    Some(v) => s.push((b'0' + v) as char),
-                    None => s.push('X'),
-                }
-            }
+            write_digits(f, &digits)?;
         }
-        YearKind::Big { value } => {
-            let _ = write!(s, "Y{value}");
-        }
+        YearKind::Big { value } => write!(f, "Y{value}")?,
         YearKind::Exponential {
             significand,
             exponent,
-        } => {
-            let _ = write!(s, "Y{significand}E{exponent}");
-        }
+        } => write!(f, "Y{significand}E{exponent}")?,
     }
-    if let Some(p) = year.significant_digits() {
-        let _ = write!(s, "S{p}");
+    if let Some(count) = year.significant_digits() {
+        write!(f, "S{count}")?;
     }
-    s
+    Ok(())
 }
 
-/// A date field's two digits, with `X` in every masked position.
-fn field_body(f: DateField) -> String {
-    let mut s = String::new();
-    for d in f.digits() {
-        match d {
-            Some(v) => s.push((b'0' + v) as char),
-            None => s.push('X'),
-        }
-    }
-    s
+/// Each digit in turn, with `X` in every masked position.
+fn write_digits(f: &mut Formatter<'_>, digits: &[Option<u8>]) -> fmt::Result {
+    digits.iter().try_for_each(|digit| match digit {
+        Some(value) => write!(f, "{value}"),
+        None => f.write_char('X'),
+    })
 }
 
 /// Index of the last leading part sharing the year's qualifier `q0` — the
-/// reach of one group marker. Every uniformly qualified date reaches the
-/// length guard from the `Display` impl for `Date`: its every part shares
-/// `q0`, so the scan walks to the last index and stops there rather than
-/// indexing past the end.
-fn qualified_prefix_end(parts: &[(String, Qualifier)], q0: Qualifier) -> usize {
-    let mut end = 0;
-    while end + 1 < parts.len() && parts[end + 1].1 == q0 {
-        end += 1;
-    }
-    end
+/// reach of one group marker. The first part is the year itself, so a
+/// uniformly qualified date's marker reaches its last part.
+fn qualified_prefix_end<T>(parts: &[(T, Qualifier)], q0: Qualifier) -> usize {
+    parts.iter().skip(1).take_while(|(_, q)| *q == q0).count()
 }
 
 impl Display for Date {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        let mut parts: Vec<(String, Qualifier)> = Vec::new();
-        parts.push((year_body(&self.year()), self.year().qualifier()));
-        if let Some(m) = self.month() {
-            parts.push((field_body(m), m.qualifier()));
-        }
-        if let Some(d) = self.day() {
-            parts.push((field_body(d), d.qualifier()));
-        }
+        let year = self.year();
+        let q0 = year.qualifier();
+        let fields = [self.month(), self.day()].into_iter().flatten();
+        let parts: Vec<(Part<'_>, Qualifier)> = iter::once((Part::Year(&year), q0))
+            .chain(fields.map(|field| (Part::Field(field), field.qualifier())))
+            .collect();
 
-        // Longest qualified prefix sharing the year's qualifier becomes one
-        // group marker; anything after it gets individual (left) qualifiers.
+        // The longest prefix sharing the year's qualifier takes one group
+        // marker after it; each part beyond it takes its own, on its left.
         // A uniformly qualified date's prefix spans every part, so it gets
-        // one trailing symbol; an unqualified date gets none.
-        let q0 = parts[0].1;
-        let prefix_end = q0.is_qualified().then(|| qualified_prefix_end(&parts, q0));
-        for (i, (body, q)) in parts.iter().enumerate() {
+        // one trailing symbol; an unqualified part gets none.
+        let prefix_end = qualified_prefix_end(&parts, q0);
+        for (i, (part, q)) in parts.iter().enumerate() {
             if i > 0 {
                 f.write_char('-')?;
             }
-            let in_prefix = prefix_end.is_some_and(|end| i <= end);
-            if !in_prefix && q.is_qualified() {
-                f.write_char(qual_symbol(*q))?;
+            if i > prefix_end {
+                write_qualifier(f, *q)?;
             }
-            f.write_str(body)?;
-            if prefix_end == Some(i) {
-                f.write_char(qual_symbol(q0))?;
+            part.fmt(f)?;
+            if i == prefix_end {
+                write_qualifier(f, q0)?;
             }
         }
         Ok(())
@@ -223,7 +204,7 @@ impl Display for Set {
 
 #[cfg(test)]
 mod tests {
-    use alloc::format;
+    use alloc::{format, string::String};
 
     use super::*;
 
@@ -232,13 +213,11 @@ mod tests {
         approximate: false,
     };
 
-    /// `qual_symbol` has no symbol for "no qualification": the caller must
-    /// filter on `is_qualified` first, and misuse is a panic rather than a
-    /// silently wrong character in the output.
+    /// `qual_symbol` has no symbol for "no qualification", so an unqualified
+    /// part can put no character in the output.
     #[test]
-    #[should_panic(expected = "caller checks is_qualified")]
     fn unqualified_has_no_symbol() {
-        qual_symbol(Qualifier::default());
+        assert_eq!(qual_symbol(Qualifier::default()), None);
     }
 
     /// The prefix scan's length guard: parts that all share `q0` walk to the

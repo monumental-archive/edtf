@@ -28,18 +28,7 @@
 //! - Bounds are day-granular (time of day refines within a day), so same-day
 //!   datetimes are definitely equal.
 
-#![expect(
-    clippy::absolute_paths,
-    reason = "a one-use std path written in full at the call site is clearer than an import that only appears once"
-)]
-#![expect(
-    clippy::exhaustive_enums,
-    reason = "these enums enumerate what ISO 8601-2 defines; the spec fixes the variants, so non_exhaustive would promise additions the format cannot make"
-)]
-#![expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the wildcard covers variants the arm above has already narrowed by construction; naming them would be dead code the compiler cannot check"
-)]
+use core::fmt::{self, Display, Formatter};
 
 use crate::{
     bounds::{Bound, BoundDate},
@@ -105,18 +94,6 @@ impl Relation {
             Self::Equal => "equal",
         }
     }
-
-    /// The relation's index into a modality table.
-    const fn idx(self) -> usize {
-        match self {
-            Self::Before => 0,
-            Self::After => 1,
-            Self::Overlaps => 2,
-            Self::Contains => 3,
-            Self::Within => 4,
-            Self::Equal => 5,
-        }
-    }
 }
 
 /// How firmly a relation holds across the completions of two expressions.
@@ -178,7 +155,15 @@ impl Relations {
     /// The modality of one relation.
     #[must_use]
     pub const fn modality(self, r: Relation) -> Modality {
-        self.modalities[r.idx()]
+        let [before, after, overlaps, contains, within, equal] = self.modalities;
+        match r {
+            Relation::Before => before,
+            Relation::After => after,
+            Relation::Overlaps => overlaps,
+            Relation::Contains => contains,
+            Relation::Within => within,
+            Relation::Equal => equal,
+        }
     }
 
     /// True if the relation holds for at least one completion pair
@@ -216,19 +201,20 @@ impl Relations {
     }
 }
 
-impl core::fmt::Display for Relations {
+impl Display for Relations {
     /// Comma-separated non-impossible relations, e.g. `definitely before`
     /// or `possibly before, possibly overlaps, possibly within`.
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let mut first = true;
         for r in self.possible() {
             if !first {
                 write!(f, ", ")?;
             }
             first = false;
-            let adverb = match self.modality(r) {
-                Modality::Definite => "definitely",
-                _ => "possibly",
+            let adverb = if self.is_definite(r) {
+                "definitely"
+            } else {
+                "possibly"
             };
             write!(f, "{adverb} {}", r.as_str())?;
         }
