@@ -434,6 +434,9 @@ fn phrases_holding_or_read_as_their_meaning() {
     ok("1985 or later approx", "[1985~..]", 2);
     ok("1985 or later maybe", "[1985?..]", 2);
     ok("1985 at the latest?", "[..1985?]", 2);
+    // Inside a list it scopes its own alternative.
+    ok("1985 or later? or 1990", "[1985?..,1990]", 2);
+    ok("1985 or later approx or 1990", "[1985~..,1990]", 2);
     // The operand is refused as under every other row (N9, N14).
     refused("30 February 1985 or later", NoMatchReason::ImpossibleDate);
     refused("June or later", NoMatchReason::OutOfGrammar);
