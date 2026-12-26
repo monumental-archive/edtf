@@ -3,8 +3,8 @@
 
 //! Edge-of-grammar inputs: each test pins a refusal or acceptance path that
 //! the trap list does not reach — attached modifiers, malformed numerics,
-//! range endpoints that must fail closed, and preprocessing quirks. Same
-//! N-decision authority as `traps.rs`.
+//! range endpoints that must fail closed, and what the lexer cuts and folds.
+//! Same N-decision authority as `traps.rs`.
 
 #[path = "support/english.rs"]
 pub mod english;

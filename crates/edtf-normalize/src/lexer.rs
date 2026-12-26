@@ -1190,6 +1190,16 @@ mod tests {
             range.get(2..).map(opened),
             Some(vec![(1, text("1918"), false)])
         );
+        // After a hyphen stands a range's end, which is one date: a longer
+        // interval is read at a word's start only.
+        let after_hyphen = en("1-1985-04-12/1990-05-06");
+        assert_eq!(
+            after_hyphen.get(2..).map(opened),
+            Some(vec![
+                (1, text("1985-04"), false),
+                (3, text("1985-04-12/1990"), false)
+            ])
+        );
         // What stands inside a word opens nothing.
         let lettered = ru("хххв");
         assert_eq!(lettered.get(1..).map(opened), Some(vec![]));
@@ -1210,7 +1220,7 @@ mod tests {
             fields(&[(12, 2), (4, 2), (1985, 4)])
         );
         assert_eq!(kind(&en("4.1985"), 0), fields(&[(4, 1), (1985, 4)]));
-        for word in ["1.2.3.4", "12.04.", "1.2x", "."] {
+        for word in ["1.2.3.4", "12.04.", "1.2x", ".", "+4.1985", "123456.1985"] {
             assert_eq!(kind(&en(word), 0), Some(Kind::Word), "{word}");
         }
         assert_eq!(cut(&en("12.04/1985")), ["12.04", "/", "1985"]);
@@ -1314,6 +1324,7 @@ mod tests {
         assert_eq!(cut(&en("later-than")), ["later", "-", "than"]);
         assert_eq!(cut(&en("1/later than")), ["1", "/", "later", "[ ]", "than"]);
         assert_eq!(cut(&en("later than/")), ["later", "[ ]", "than", "/"]);
+        assert_eq!(kind(&en("before"), 0), Some(Kind::Word));
         // The blank before a phrase is a token of its own.
         assert_eq!(cut(&en(" later than")), ["[ ]", "later than"]);
         assert_eq!(cut(&en("1, later than")), ["1", "[,]", "[ ]", "later than"]);
