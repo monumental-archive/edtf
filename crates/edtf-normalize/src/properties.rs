@@ -271,7 +271,10 @@ fn open_templates(lang: &Lang) -> Vec<OpenTemplate> {
         held_to: row.join(" "),
     });
     let after = lang.open_postfixes.iter().filter_map(|&(row, meaning)| {
-        let (same, _) = lang.open_phrases.iter().find(|phrase| phrase.1 == meaning)?;
+        let (same, _) = lang
+            .open_phrases
+            .iter()
+            .find(|phrase| phrase.1 == meaning)?;
         Some(OpenTemplate {
             phrase: row.join(" "),
             after: true,
