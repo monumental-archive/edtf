@@ -16,15 +16,6 @@
 //!   "numericOrder": "dayFirst"|"monthFirst", "defaultCentury": 1900}` — all
 //!   fields optional.
 
-#![expect(
-    clippy::exhaustive_structs,
-    reason = "these types are the public data model of an ISO 8601-2 value; the spec fixes their fields, so a non_exhaustive that promised future additions would be a promise this format cannot make"
-)]
-#![expect(
-    clippy::exhaustive_enums,
-    reason = "these enums enumerate what ISO 8601-2 defines; the spec fixes the variants, so non_exhaustive would promise additions the format cannot make"
-)]
-
 use edtf_core::{Edtf, Relation, Summary};
 use edtf_normalize::{
     Century, Language, NoMatchReason, NumericOrder, Options, Outcome, normalize_with,
@@ -45,6 +36,7 @@ pub fn summarize(input: &str) -> Option<Summary> {
 /// `docs/spec-notes.md` D23 (possible-completions over bounds regions;
 /// Unknown bounds are possible-everything, never definite).
 #[derive(Debug, Serialize)]
+#[non_exhaustive]
 pub struct RelationSummary {
     /// A ends before B starts.
     pub before: &'static str,
@@ -80,6 +72,7 @@ pub fn relate(a: &str, b: &str) -> Option<RelationSummary> {
 /// ids inside notes: `docs/normalize-notes.md`.
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
+#[non_exhaustive]
 pub enum NormalizeSummary {
     /// One deterministic answer.
     #[serde(rename_all = "camelCase")]
@@ -112,6 +105,7 @@ pub enum NormalizeSummary {
 /// One note: the governing N-decision (or null) and a human-readable message.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct NoteJson {
     /// N-decision id in docs/normalize-notes.md, e.g. "N3".
     pub decision: Option<&'static str>,
@@ -122,6 +116,7 @@ pub struct NoteJson {
 /// One reading of an ambiguous input.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct InterpretationJson {
     /// Canonical EDTF for this reading.
     pub edtf: String,
@@ -282,24 +277,11 @@ pub fn relation(a: &str, b: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::default_numeric_fallback,
-        reason = "literal fixtures whose type the assertion already fixes"
-    )]
-    #![expect(
-        clippy::shadow_unrelated,
-        reason = "short-lived rebinding inside one assertion chain"
-    )]
-    #![expect(
-        clippy::unwrap_used,
-        reason = "test code: a panic here is the failure signal, not a crash path"
-    )]
-
     use super::*;
 
     #[test]
     fn summary_shape() {
-        let s = summarize("2004-06~-11").unwrap();
+        let s = summarize("2004-06~-11").expect("valid EDTF");
         assert_eq!(s.canonical, "2004-06~-11");
         assert_eq!(s.level, 2);
         assert_eq!(s.kind, "date");
@@ -313,7 +295,7 @@ mod tests {
 
     #[test]
     fn open_interval_summary() {
-        let s = summarize("1985-04-12/..").unwrap();
+        let s = summarize("1985-04-12/..").expect("valid EDTF");
         assert_eq!(s.kind, "interval");
         assert_eq!(s.earliest.as_deref(), Some("1985-04-12"));
         assert_eq!(s.latest.as_deref(), Some("infinity"));
@@ -321,24 +303,24 @@ mod tests {
 
     #[test]
     fn unknown_bound_is_null() {
-        let s = summarize("1986-04/").unwrap();
+        let s = summarize("1986-04/").expect("valid EDTF");
         assert_eq!(s.latest, None);
     }
 
     #[test]
     fn invalid_yields_none() {
         assert!(summarize("1985-02-30").is_none());
-        assert_eq!(level("1985-02-30"), -1);
+        assert_eq!(level("1985-02-30"), -1_i32);
         assert!(is_valid("1985-04-12"));
     }
 
     #[test]
     fn relation_shape() {
-        let r = relate("1985~", "199X").unwrap();
+        let r = relate("1985~", "199X").expect("valid EDTF");
         assert_eq!(r.before, "definite");
         assert_eq!(r.after, "impossible");
         assert_eq!(r.equal, "impossible");
-        let j = relation("198X", "1985").unwrap();
+        let j = relation("198X", "1985").expect("valid EDTF");
         assert_eq!(
             j,
             "{\"before\":\"possible\",\"after\":\"possible\",\
@@ -351,43 +333,52 @@ mod tests {
 
     #[test]
     fn normalize_shapes() {
-        let j = normalize("circa 1920", None).unwrap();
-        assert!(j.contains("\"kind\":\"normalized\""), "{j}");
-        assert!(j.contains("\"edtf\":\"1920~\""), "{j}");
-        assert!(j.contains("\"level\":1"), "{j}");
+        let normalized = normalize("circa 1920", None).expect("valid options");
+        assert!(
+            normalized.contains("\"kind\":\"normalized\""),
+            "{normalized}"
+        );
+        assert!(normalized.contains("\"edtf\":\"1920~\""), "{normalized}");
+        assert!(normalized.contains("\"level\":1"), "{normalized}");
 
-        let j = normalize("12/04/1985", None).unwrap();
-        assert!(j.contains("\"kind\":\"ambiguous\""), "{j}");
-        assert!(j.contains("\"1985-04-12\""), "{j}");
-        assert!(j.contains("\"1985-12-04\""), "{j}");
-        assert!(j.contains("\"decision\":\"N5\""), "{j}");
+        let ambiguous = normalize("12/04/1985", None).expect("valid options");
+        assert!(ambiguous.contains("\"kind\":\"ambiguous\""), "{ambiguous}");
+        assert!(ambiguous.contains("\"1985-04-12\""), "{ambiguous}");
+        assert!(ambiguous.contains("\"1985-12-04\""), "{ambiguous}");
+        assert!(ambiguous.contains("\"decision\":\"N5\""), "{ambiguous}");
 
-        let j = normalize("no idea", None).unwrap();
+        let out_of_grammar = normalize("no idea", None).expect("valid options");
         assert_eq!(
-            j,
+            out_of_grammar,
             "{\"kind\":\"noMatch\",\"reason\":\"outOfGrammar\",\"decision\":\"N11\"}"
         );
-        let j = normalize("unknown", None).unwrap();
-        assert!(j.contains("\"reason\":\"explicitNoDate\""), "{j}");
-        assert!(j.contains("\"decision\":\"N12\""), "{j}");
-        let j = normalize("30/02/1985", None).unwrap();
-        assert!(j.contains("\"reason\":\"impossibleDate\""), "{j}");
+        let no_date = normalize("unknown", None).expect("valid options");
+        assert!(
+            no_date.contains("\"reason\":\"explicitNoDate\""),
+            "{no_date}"
+        );
+        assert!(no_date.contains("\"decision\":\"N12\""), "{no_date}");
+        let impossible = normalize("30/02/1985", None).expect("valid options");
+        assert!(
+            impossible.contains("\"reason\":\"impossibleDate\""),
+            "{impossible}"
+        );
     }
 
     #[test]
     fn normalize_options() {
         let ru = Some(String::from("{\"language\":\"ru\"}"));
-        let j = normalize("около 1920 г.", ru).unwrap();
-        assert!(j.contains("\"edtf\":\"1920~\""), "{j}");
+        let russian = normalize("около 1920 г.", ru).expect("valid options");
+        assert!(russian.contains("\"edtf\":\"1920~\""), "{russian}");
 
         let df = Some(String::from("{\"numericOrder\":\"dayFirst\"}"));
-        let j = normalize("12/04/1985", df).unwrap();
-        assert!(j.contains("\"kind\":\"normalized\""), "{j}");
-        assert!(j.contains("\"edtf\":\"1985-04-12\""), "{j}");
+        let day_first = normalize("12/04/1985", df).expect("valid options");
+        assert!(day_first.contains("\"kind\":\"normalized\""), "{day_first}");
+        assert!(day_first.contains("\"edtf\":\"1985-04-12\""), "{day_first}");
 
         let dc = Some(String::from("{\"defaultCentury\":1900}"));
-        let j = normalize("the 80s", dc).unwrap();
-        assert!(j.contains("\"edtf\":\"198X\""), "{j}");
+        let decade = normalize("the 80s", dc).expect("valid options");
+        assert!(decade.contains("\"edtf\":\"198X\""), "{decade}");
 
         assert!(normalize("1985", Some(String::from("{\"language\":\"tlh\"}"))).is_none());
         assert!(normalize("1985", Some(String::from("not json"))).is_none());
@@ -398,27 +389,30 @@ mod tests {
 
     #[test]
     fn summary_kinds_and_precisions() {
-        let s = summarize("../1985").unwrap();
-        assert_eq!(s.earliest.as_deref(), Some("-infinity"));
-        let s = summarize("1985-04-12T10:00:00Z").unwrap();
-        assert_eq!(s.kind, "datetime");
-        assert_eq!(s.precision, Some("day"));
-        let s = summarize("[1985,1987]").unwrap();
-        assert_eq!(s.kind, "set");
-        assert_eq!(s.precision, None);
+        let open_start = summarize("../1985").expect("valid EDTF");
+        assert_eq!(open_start.earliest.as_deref(), Some("-infinity"));
+        let datetime = summarize("1985-04-12T10:00:00Z").expect("valid EDTF");
+        assert_eq!(datetime.kind, "datetime");
+        assert_eq!(datetime.precision, Some("day"));
+        let set = summarize("[1985,1987]").expect("valid EDTF");
+        assert_eq!(set.kind, "set");
+        assert_eq!(set.precision, None);
         for (input, precision) in [
             ("1985", "year"),
             ("1985-04", "month"),
             ("2001-21", "season"),
         ] {
-            assert_eq!(summarize(input).unwrap().precision, Some(precision));
+            assert_eq!(
+                summarize(input).expect("valid EDTF").precision,
+                Some(precision)
+            );
         }
     }
 
     #[test]
     fn month_first_option_and_invalid_order() {
         let mf = Some(String::from("{\"numericOrder\":\"monthFirst\"}"));
-        let j = normalize("12/04/1985", mf).unwrap();
+        let j = normalize("12/04/1985", mf).expect("valid options");
         assert!(j.contains("\"edtf\":\"1985-12-04\""), "{j}");
         // An out-of-domain value is an option error, never a noMatch.
         let bad = Some(String::from("{\"numericOrder\":\"yearFirst\"}"));
@@ -433,7 +427,7 @@ mod tests {
 
     #[test]
     fn json_is_camel_case() {
-        let j = parse("1985").unwrap();
+        let j = parse("1985").expect("valid EDTF");
         assert!(j.contains("\"canonical\":\"1985\""));
         assert!(!j.contains("\"level\":1"), "1985 is level 0: {j}");
         assert!(j.contains("\"level\":0"));
@@ -443,9 +437,9 @@ mod tests {
     fn valid_input_has_level_and_validity() {
         // A valid input reports its own level, never the invalid -1, and an
         // invalid one is not valid: each side of both exports is asserted.
-        assert_eq!(level("1985"), 0);
-        assert_eq!(level("1985~"), 1);
-        assert_eq!(level("2004-06~-11"), 2);
+        assert_eq!(level("1985"), 0_i32);
+        assert_eq!(level("1985~"), 1_i32);
+        assert_eq!(level("2004-06~-11"), 2_i32);
         assert!(!is_valid("1985-02-30"));
         assert!(!is_valid("junk"));
     }
@@ -454,11 +448,11 @@ mod tests {
     fn default_century_refuses_what_is_not_a_century() {
         // Only a century's first year is an option; anything else is an
         // option error, never a noMatch and never another century.
-        for first_year in [0, 1900, 9900] {
+        for first_year in [0_u16, 1900, 9900] {
             let ok = Some(format!("{{\"defaultCentury\":{first_year}}}"));
             assert!(normalize("the 80s", ok).is_some(), "{first_year}");
         }
-        for not_a_century in [1950, 9999, 10000, 12000] {
+        for not_a_century in [1950_u16, 9999, 10000, 12000] {
             let bad = Some(format!("{{\"defaultCentury\":{not_a_century}}}"));
             assert!(normalize("the 80s", bad).is_none(), "{not_a_century}");
         }

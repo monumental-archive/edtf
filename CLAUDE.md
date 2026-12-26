@@ -122,8 +122,7 @@ writes any missing seed; a crash the fuzzer finds is committed beside them.
 - `edtf-normalize` builds EDTF through `edtf-core`'s validating constructors
   (D31), so a refusal is its calendar check;
   ambiguous input (e.g. `12/04/1985`) returns every reading, never a guess.
-- `edtf-calendars` keeps the published Julian-Day-Number algorithms' own
-  variable names and computes in `i128`, so any `i64` year is safe.
+- `edtf-calendars` computes in `i128`, so any `i64` year is safe.
 - `tests/fixtures/legacy` pins the old edtf.js engine's verdicts as an
   oracle; where it disagrees with the Annex A reading the spec wins, and the
   divergence gets a note in `docs/spec-notes.md`.

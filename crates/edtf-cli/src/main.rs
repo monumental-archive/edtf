@@ -19,14 +19,10 @@
 //! A leading `--` after the command is skipped; inputs that begin with
 //! `-` need no `--`.
 
-#![expect(
-    clippy::absolute_paths,
-    reason = "a one-use std path written in full at the call site is clearer than an import that only appears once"
-)]
-
 use core::fmt::Arguments;
 use std::{
-    io::{BufRead, Write},
+    env::args,
+    io::{BufRead, Write, stderr, stdin, stdout},
     process::ExitCode,
 };
 
@@ -64,12 +60,12 @@ OPTIONS:
 ";
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let arguments: Vec<String> = args().skip(1).collect();
     run(
-        &args,
-        std::io::stdin().lock(),
-        &mut std::io::stdout().lock(),
-        &mut std::io::stderr().lock(),
+        &arguments,
+        stdin().lock(),
+        &mut stdout().lock(),
+        &mut stderr().lock(),
     )
 }
 
@@ -258,11 +254,6 @@ fn info_json(input: &str, parsed: &Edtf) -> String {
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::unwrap_used,
-        reason = "test code: a panic here is the failure signal, not a crash path"
-    )]
-
     use core::iter::repeat_n;
 
     use proptest::prelude::*;
@@ -284,8 +275,8 @@ mod tests {
         let code = run(&owned, stdin, &mut out, &mut err);
         Outcome {
             success: code == ExitCode::SUCCESS,
-            out: String::from_utf8(out).unwrap(),
-            err: String::from_utf8(err).unwrap(),
+            out: String::from_utf8(out).expect("stdout is UTF-8"),
+            err: String::from_utf8(err).expect("stderr is UTF-8"),
         }
     }
 
@@ -474,7 +465,7 @@ mod tests {
             let printed: Vec<serde_json::Value> = run
                 .out
                 .lines()
-                .map(|line| serde_json::from_str(line).unwrap())
+                .map(|line| serde_json::from_str(line).expect("each line is JSON"))
                 .collect();
             let expected: Vec<serde_json::Value> = inputs
                 .iter()
@@ -482,7 +473,7 @@ mod tests {
                 .map(|(input, parsed)| {
                     let mut json = serde_json::json!(parsed.summary());
                     json.as_object_mut()
-                        .unwrap()
+                        .expect("a summary is a JSON object")
                         .insert("input".into(), input.as_str().into());
                     json
                 })
@@ -577,7 +568,8 @@ mod tests {
         );
         let info = edtf(&["info", "1985"], b"");
         assert!(info.success);
-        let json: serde_json::Value = serde_json::from_str(info.out.trim()).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_str(info.out.trim()).expect("info prints JSON");
         assert_eq!(
             json.get("kind").and_then(serde_json::Value::as_str),
             Some("date")
