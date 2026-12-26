@@ -27,7 +27,6 @@ use core::fmt;
 
 use crate::types::{
     Date, DateField, Edtf, Interval, IntervalEndpoint, Set, SetElement, ValueError, Year, YearKind,
-    date_span,
 };
 
 /// The rule a [`BoundDate`] keeps: it names a real proleptic-Gregorian day.
@@ -264,7 +263,7 @@ impl Edtf {
 
 /// The earliest and latest calendar day a single date expression touches.
 const fn date_bounds(d: &Date) -> Bounds {
-    let (earliest, latest) = date_span(d);
+    let (earliest, latest) = d.span();
     Bounds {
         earliest: Bound::Date(earliest),
         latest: Bound::Date(latest),
@@ -484,12 +483,12 @@ const fn interval_bounds(iv: &Interval) -> Bounds {
     let earliest = match iv.start() {
         IntervalEndpoint::Open | IntervalEndpoint::OnOrBefore(_) => Bound::NegativeInfinity,
         IntervalEndpoint::Unknown => Bound::Unknown,
-        IntervalEndpoint::Date(d) | IntervalEndpoint::OnOrAfter(d) => Bound::Date(date_span(&d).0),
+        IntervalEndpoint::Date(d) | IntervalEndpoint::OnOrAfter(d) => Bound::Date(d.span().0),
     };
     let latest = match iv.end() {
         IntervalEndpoint::Open | IntervalEndpoint::OnOrAfter(_) => Bound::PositiveInfinity,
         IntervalEndpoint::Unknown => Bound::Unknown,
-        IntervalEndpoint::Date(d) | IntervalEndpoint::OnOrBefore(d) => Bound::Date(date_span(&d).1),
+        IntervalEndpoint::Date(d) | IntervalEndpoint::OnOrBefore(d) => Bound::Date(d.span().1),
     };
     Bounds { earliest, latest }
 }
@@ -501,12 +500,12 @@ fn set_bounds(s: &Set) -> Bounds {
     // latest.
     let sides = s.elements().iter().map(|e| match e {
         SetElement::Date(d) => {
-            let (lo, hi) = date_span(d);
+            let (lo, hi) = d.span();
             (Some(lo), Some(hi))
         }
-        SetElement::OnOrBefore(d) => (None, Some(date_span(d).1)),
-        SetElement::OnOrAfter(d) => (Some(date_span(d).0), None),
-        SetElement::Range(r) => (Some(date_span(&r.start()).0), Some(date_span(&r.end()).1)),
+        SetElement::OnOrBefore(d) => (None, Some(d.span().1)),
+        SetElement::OnOrAfter(d) => (Some(d.span().0), None),
+        SetElement::Range(r) => (Some(r.start().span().0), Some(r.end().span().1)),
     });
     // `Option`'s order puts `None` first, which is right for the earliest
     // side; the latest side ranks an infinite end above every day.

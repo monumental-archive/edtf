@@ -589,7 +589,6 @@ fn parse_set_element(whole: &str, element: &str) -> Result<SetElement, ParseErro
 
 #[cfg(test)]
 mod tests {
-
     use super::*;
 
     /// Every caller filters empty slices first; the fallback must still be a

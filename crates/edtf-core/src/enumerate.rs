@@ -53,10 +53,7 @@ use alloc::vec::Vec;
 
 use crate::{
     bounds::{day_candidates_of, is_leap, last_day, month_candidates_of},
-    types::{
-        Date, DateField, Edtf, Qualifier, SetElement, SetRange, ValueError, Year, YearKind,
-        date_span,
-    },
+    types::{Date, DateField, Edtf, Qualifier, SetElement, SetRange, ValueError, Year, YearKind},
 };
 
 /// Why [`Edtf::values`] cannot enumerate an expression (decisions D24–D25).
@@ -254,7 +251,7 @@ impl DateValues {
     fn new(d: &Date) -> Self {
         let year = d.year();
         if year.significant_digits().is_some() {
-            let (lo, hi) = date_span(d);
+            let (lo, hi) = d.span();
             return Self::Sweep {
                 cur: lo.year(),
                 hi: hi.year(),
@@ -350,7 +347,7 @@ impl Masked {
                 let n = u32::try_from(digits.iter().filter(|x| x.is_none()).count()).unwrap_or(4);
                 (MaskedYear::Pattern(digits), 10_u32.pow(n))
             }
-            _ => (MaskedYear::Fixed(date_span(d).0.year()), 1),
+            _ => (MaskedYear::Fixed(d.span().0.year()), 1),
         };
         Self {
             year,
@@ -469,7 +466,7 @@ impl RangeWalk {
         };
         // An unmasked date's earliest day carries its year, month and day.
         let position = |d: &Date| {
-            let first = date_span(d).0;
+            let first = d.span().0;
             (
                 first.year(),
                 if step == Step::Year { 0 } else { first.month() },

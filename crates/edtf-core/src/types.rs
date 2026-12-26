@@ -603,6 +603,12 @@ impl Date {
         self.day
     }
 
+    /// The earliest and latest calendar day this date touches. Every date
+    /// has both: one with no calendar completion is never built (D11).
+    pub(crate) const fn span(&self) -> (BoundDate, BoundDate) {
+        self.span
+    }
+
     /// This date with `q` merged into the qualifier of every component it
     /// has: whole-expression qualification (ISO 8601-2 §8.4).
     #[must_use]
@@ -662,12 +668,6 @@ impl Date {
             || self.month.is_some_and(DateField::has_unspecified)
             || self.day.is_some_and(DateField::has_unspecified)
     }
-}
-
-/// The earliest and latest calendar day a single date touches. Every date
-/// has both: one with no calendar completion is never built (D11).
-pub(crate) const fn date_span(d: &Date) -> (BoundDate, BoundDate) {
-    d.span
 }
 
 /// UTC designator or a numeric shift from UTC.
@@ -930,7 +930,7 @@ impl Interval {
 /// D18: `a` cannot precede-or-touch `b` — its earliest possible day is later
 /// than `b`'s latest possible day.
 fn out_of_order(a: &Date, b: &Date) -> bool {
-    date_span(a).0 > date_span(b).1
+    a.span().0 > b.span().1
 }
 
 /// `{…}` (all members) vs `[…]` (one member) — ISO 8601-2 §6.1–6.2.
