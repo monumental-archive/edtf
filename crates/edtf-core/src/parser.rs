@@ -694,6 +694,20 @@ mod tests {
         parse("XXX4-02-29").expect("a year ending in 4 can be leap");
     }
 
+    /// A zero is not zero-padded: `Y0` and a significand of zero each break
+    /// their own rule, and only a number with a digit to spare is refused
+    /// for its leading zeros (decision D20).
+    #[test]
+    fn a_zero_y_year_is_not_refused_for_leading_zeros() {
+        assert_err("Y0", ValueError::Y_TOO_SMALL, 1);
+        assert_err("Y0E5", ValueError::EXPONENT_ZERO, 1);
+        assert_err(
+            "Y012345",
+            "leading zeros are not allowed in Y-prefixed years",
+            1,
+        );
+    }
+
     /// The S-digit count must be at least 1 and within the digit count, and
     /// a missing count is refused rather than read as no suffix.
     #[test]
