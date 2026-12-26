@@ -290,12 +290,21 @@ pub(crate) fn last_word<'list, 'text>(
     whole.then(|| (trimmed(rest), last))
 }
 
-/// The tokens of a word that an arm reads whole: three numbers and the two
-/// hyphens between them.
+/// The most tokens of a word that an arm reads by its parts: the three
+/// numbers of a date written with hyphens and the two between them
+/// ("12-04-1985").
+///
+/// A longer word that reads does so another way: as one EDTF text
+/// ("1985-04-12/1990-05-06", [`edtf`]), or as a range, whose arm cuts it at
+/// a hyphen and reads each side ("9-1989-9-1990").
 const WORD_TOKENS: usize = 5;
 
-/// The words of `tokens`, left to right. A word longer than an arm reads is
-/// cut in two, so finding that out takes no longer for a longer one.
+/// The words of `tokens`, left to right.
+///
+/// A word is given up to one token more than [`WORD_TOKENS`], which is
+/// enough to tell that no arm reads it, and the rest of it as further
+/// words. Every hyphen of a long word is tried as a range, so reading the
+/// whole word each time would take the square of its length.
 pub(crate) fn words<'list, 'text>(
     tokens: &'list [Token<'text>],
 ) -> impl Iterator<Item = &'list [Token<'text>]> {
@@ -833,20 +842,22 @@ fn phrase_at(tokens: &[Token<'_>], lang: &Lang) -> Option<(&'static [&'static st
 }
 
 /// How many tokens `row` takes where `tokens` start with its words, each a
-/// whole word.
+/// whole word. Blanks may stand between two of them, never before the first.
 fn row_length(tokens: &[Token<'_>], row: &[&str], stops: Stops) -> Option<usize> {
+    let mut len = 0;
     let mut rest = tokens;
     for word in row {
-        let (first, after_word) = after_blanks(rest).split_first()?;
+        let (first, after_word) = rest.split_first()?;
         let ends = after_word
             .first()
             .is_none_or(|next| next.is_cut() || matches!(next.kind, Kind::Symbol(_)));
         if !first.is(word, stops) || !ends {
             return None;
         }
-        rest = after_word;
+        len = tokens.len().checked_sub(after_word.len())?;
+        rest = after_blanks(after_word);
     }
-    tokens.len().checked_sub(rest.len())
+    Some(len)
 }
 
 #[cfg(test)]
@@ -1234,6 +1245,10 @@ mod tests {
         assert_eq!(cut(&en("later-than")), ["later", "-", "than"]);
         assert_eq!(cut(&en("1/later than")), ["1", "/", "later", "[ ]", "than"]);
         assert_eq!(cut(&en("later than/")), ["later", "[ ]", "than", "/"]);
+        // The blank before a phrase is a token of its own.
+        assert_eq!(cut(&en(" later than")), ["[ ]", "later than"]);
+        assert_eq!(cut(&en("1, later than")), ["1", "[,]", "[ ]", "later than"]);
+        assert_eq!(cut(&en("1- later than")), ["1", "-", "[ ]", "later than"]);
         // Its full stops count as the arm that reads the row counts them.
         assert_eq!(cut(&en("no. date")), ["no.", "[ ]", "date"]);
         assert_eq!(cut(&en("no. later than.")), ["no. later than."]);
