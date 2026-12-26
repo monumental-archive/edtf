@@ -131,7 +131,13 @@ against the N-number.
   locale) resolves it; the *language's* convention resolves it (Russian
   `12.04.1985` is day-first by national convention). Year-first
   (`1985/04/12`) is inherently unambiguous. Bare two-digit years
-  ("12/04/85", "90") are not adopted: the century is unknowable.
+  ("12/04/85", "90") are not adopted: the century is unknowable. A month
+  number and a four-digit year joined by a hyphen read as they do with a
+  solidus, in either order: "9-1989", "09-1989" and "1989-9" are
+  `1989-09`, as "9/1989" is. ISO 8601 writes the year first with a
+  two-digit month, so these are prose, not ISO. A shortened end year needs
+  two digits (N4), so "1914-9" has no range reading: it is `1914-09`. A
+  first field over 12 ("13-1989") or a two-digit year ("9-89") is refused.
 
 - **N6 — decades:** "1980s"/"1980-е" → `198X`. Two forms are inherently
   ambiguous and reported as such: "**1900s**" is the 1900–1909 decade
@@ -190,16 +196,18 @@ against the N-number.
   span — a
   one-of range, or an interval with two dated ends — gives the `lo` of its
   start and the `hi` of its end: "before 1914-1918" → `[..1913]`, "after
-  early 19th century" → `[1830..]`. For the two period rows `X` is the
-  operand itself when it is one date ("until the 1980s" → `../198X`) and
-  its `hi` or `lo` when it is a span. A season has no predecessor or
-  successor (N7), so strictly before or after one is refused; the other
-  rows use the season date itself ("no later than spring 1920" →
-  `[..1920-21]`). A **year-less operand** — a year with no specified
-  digit, as a standalone month reads under N9 ("June" is `XXXX-06`) or
-  `xxxx` — is refused for the four set rows: its units would be read off
-  core's 0000–9999 bounds (`[..0000-05]` for "before June"), stating a
-  year the prose never gave. "until" and "since" take it as written
+  early 19th century" → `[1830..]`. A month before a year range belongs
+  to the span's start ("June 1980-1984" is `1980-06/1984`), so "before
+  June 1980-1984" is before that span, `[..1980-05]`. For the two period
+  rows `X` is the operand itself when it is one date ("until the 1980s" →
+  `../198X`) and its `hi` or `lo` when it is a span. A season has no
+  predecessor or successor (N7), so strictly before or after one is
+  refused; the other rows use the season date itself ("no later than
+  spring 1920" → `[..1920-21]`). A **year-less operand** — a year with no
+  specified digit, as a standalone month reads under N9 ("June" is
+  `XXXX-06`) or `xxxx` — is refused for the four set rows: its units
+  would be read off core's 0000–9999 bounds (`[..0000-05]` for "before
+  June"), stating a year the prose never gave. "until" and "since" take it as written
   ("until June" → `../XXXX-06`). A span is read by one end per set
   row, so a row refuses it only when the end the row reads is year-less
   ("xxxx to 1900" is `XXXX/1900`): "before" and "on or after" read the
@@ -214,7 +222,8 @@ against the N-number.
   open interval `../1917` was chosen first for every row, as "a single
   event somewhere in an open span", and overruled by 6.3, under which
   `../1917` includes the year "before" excludes and one output served
-  three meanings.
+  three meanings. Recorded for the same reason: no reading distributes a
+  month over each year of a range, with or without a before/after phrase.
 
 - **N9 — missing years are masked:** a *standalone* month with no year
   ("January", "January 12", "апрель") gets year `XXXX`: `XXXX-01`,
@@ -280,8 +289,13 @@ against the N-number.
   1850" → `[1863,..1849]`, "1863 or early 19th century" →
   `[1863,1800..1829]`, "1914 or [1667,1668]" → `[1914,1667,1668]`. Equal
   elements are written once, and a set left with one plain date is that
-  date ("1914 or 1914" → `1914`). Year inheritance (N16) and qualifiers
-  apply before the set is built ("circa 1863 or 1864" → `[1863~,1864~]`).
+  date ("1914 or 1914" → `1914`). An element that another element contains
+  is kept as written ("no later than 1914 or 1914" → `[..1914,1914]`): ISO
+  8601-2 6.2 asks only for "one member of the set", dropping a contained
+  element would need a rule across precisions and qualifiers that ISO does
+  not give, and the set says what the prose says. Year inheritance
+  (N16) and qualifiers apply before the set is built ("circa 1863 or
+  1864" → `[1863~,1864~]`).
   An alternative with several readings gives one set per combination
   ("1863 or 1900s" → `[1863,190X]` or `[1863,19XX]`). When any alternative
   is a period (an interval), a datetime or an all-members set, no single
