@@ -6,7 +6,6 @@ members = [
   "crates/edtf-normalize",
   "crates/edtf-wasm",
   "crates/edtf-cli",
-  "crates/edtf-harness",
   "crates/edtf-postgres",
   "fuzz",
 ]
@@ -37,9 +36,6 @@ default-members = [
 # `cfg(fuzzing)` code, so they compile only with `--cfg fuzzing`, which
 # cargo-fuzz and the gate's lints add. The gate builds them on the stable
 # pin; only running them under the fuzzer needs nightly.
-#
-# edtf-harness is a member, so the gate lints and tests it, and is not a
-# default member: it is test tooling, never published (#351).
 
 [workspace.dependencies]
 edtf-core = { path = "crates/edtf-core", version = "2.0.4" }

@@ -1,0 +1,36 @@
+# The commands of `edtf` that `mise run audit:speed` times against the
+# last release's.
+#
+# A tracked input is large enough that a run is mostly reading it and not
+# the start of a process, and holds only lines the last release accepts
+# too: one refused line ends the command with a failure.
+#
+# expressions.txt is every EDTF string of the JSON files in tests/fixtures
+# that v2.0.4 accepts, forty times over. julian-dates.txt is every day of every third Julian
+# year from 1500 to 1917.
+build = ["cargo", "build", "--release", "--locked", "-p", "edtf-cli"]
+
+[[case]]
+name = "validate"
+run = ["target/release/edtf", "validate"]
+stdin = "tests/fixtures/speed/expressions.txt"
+
+[[case]]
+name = "canonical"
+run = ["target/release/edtf", "canonical"]
+stdin = "tests/fixtures/speed/expressions.txt"
+
+[[case]]
+name = "level"
+run = ["target/release/edtf", "level"]
+stdin = "tests/fixtures/speed/expressions.txt"
+
+[[case]]
+name = "info"
+run = ["target/release/edtf", "info"]
+stdin = "tests/fixtures/speed/expressions.txt"
+
+[[case]]
+name = "from-julian"
+run = ["target/release/edtf", "from-julian"]
+stdin = "tests/fixtures/speed/julian-dates.txt"
