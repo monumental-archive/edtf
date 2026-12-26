@@ -42,6 +42,10 @@ use crate::{
 /// `Equal`, proper containment (including a shared endpoint) is
 /// `Contains`/`Within`, and partial overlap is `Overlaps`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "decision D23 fixes these six as exhaustive and mutually exclusive: `ALL` is a public array of six, and a sole possible relation is definite only because there is no seventh"
+)]
 pub enum Relation {
     /// A ends before B starts (no shared day).
     Before,
@@ -98,6 +102,10 @@ impl Relation {
 
 /// How firmly a relation holds across the completions of two expressions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a relation holds for no pair of completions, for some or for all, and there is no fourth answer: a caller matches the three with no catch-all arm"
+)]
 pub enum Modality {
     /// Holds for no pair of completions.
     Impossible,

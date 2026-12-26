@@ -184,30 +184,31 @@ impl ElementValues {
     }
 }
 
+/// A value enumeration builds from a valid one. Every value it yields is a
+/// completion or a step of a valid value, so each constructor accepts it.
+#[expect(
+    clippy::unreachable,
+    reason = "an iterator has no error to give, so the alternative to this panic is a shorter enumeration nobody is told about"
+)]
+fn built<T>(value: Result<T, ValueError>) -> T {
+    value.unwrap_or_else(|e| unreachable!("enumeration builds only valid values: {e}"))
+}
+
 /// The date these numbers spell, at the precision of `source` and with each
 /// component carrying its counterpart's qualifier there (D28). The year
 /// takes its canonical form: four digits within ±9999 (D2: `-0000` cannot
 /// arise — the value would be 0), `Y`-prefixed beyond (D1).
-///
-/// Enumeration asks only for completions and steps of a valid `source`,
-/// which the constructors accept.
-fn concrete_date(
-    source: &Date,
-    year: i64,
-    month: Option<u8>,
-    day: Option<u8>,
-) -> Result<Date, ValueError> {
+fn concrete_date(source: &Date, year: i64, month: Option<u8>, day: Option<u8>) -> Date {
     let field = |value: Option<u8>, slot: Option<DateField>| {
         value
             .zip(slot)
-            .map(|(v, written)| Ok(DateField::from_value(v)?.with_qualifier(written.qualifier())))
-            .transpose()
+            .map(|(v, written)| built(DateField::from_value(v)).with_qualifier(written.qualifier()))
     };
-    Date::new(
-        Year::from_value(year)?.with_qualifier(source.year().qualifier()),
-        field(month, source.month())?,
-        field(day, source.day())?,
-    )
+    built(Date::new(
+        built(Year::from_value(year)).with_qualifier(source.year().qualifier()),
+        field(month, source.month()),
+        field(day, source.day()),
+    ))
 }
 
 /// Values of a single (possibly masked or significant-digit) date.
@@ -245,7 +246,7 @@ impl DateValues {
     fn next(&mut self) -> Option<Date> {
         match self {
             Self::Singleton(d) => d.take(),
-            Self::Sweep { source, years } => concrete_date(source, years.next()?, None, None).ok(),
+            Self::Sweep { source, years } => Some(concrete_date(source, years.next()?, None, None)),
             Self::Masked(walk) => walk.next(),
         }
     }
@@ -299,7 +300,7 @@ impl Masked {
         loop {
             let (year, month) = (self.year, self.month);
             if let Some(day) = self.days.find(|day| in_calendar(year, month, *day)) {
-                return concrete_date(&self.mask, year, month, day).ok();
+                return Some(concrete_date(&self.mask, year, month, day));
             }
             if let Some(next) = self.months.next() {
                 self.month = next;
@@ -323,12 +324,12 @@ fn in_calendar(year: i64, month: Option<u8>, day: Option<u8>) -> bool {
 
 /// Whether a year has every digit that `mask` specifies.
 fn completes(year: i64, mask: &Year) -> bool {
-    match (Year::from_value(year).map(|y| y.kind()), mask.kind()) {
+    match (built(Year::from_value(year)).kind(), mask.kind()) {
         (
-            Ok(YearKind::Standard {
+            YearKind::Standard {
                 digits,
                 negative: _,
-            }),
+            },
             YearKind::Standard {
                 digits: pattern,
                 negative: _,
@@ -388,20 +389,26 @@ impl RangeWalk {
             None
         };
         let (month, day) = (Some(first.month()), Some(first.day()));
-        concrete_date(&self.start, first.year(), month, day).ok()
+        Some(concrete_date(&self.start, first.year(), month, day))
     }
 
-    /// The first day of the value after the one `first` starts. A range
-    /// endpoint is never a season (D27), so a month is a calendar month.
+    /// The first day of the value after the one `first` starts, or `None`
+    /// past the last representable year. A range endpoint is never a season
+    /// (D27), so a month is a calendar month.
     fn after(&self, first: BoundDate) -> Option<BoundDate> {
-        let (year, month) = (first.year(), first.month());
         if self.start.day().is_some() {
-            first.next_day()
-        } else if self.start.month().is_some() && month < 12 {
-            BoundDate::new(year, month.checked_add(1)?, 1).ok()
-        } else {
-            BoundDate::new(year.checked_add(1)?, 1, 1).ok()
+            return first.next_day();
         }
+        let next_month = self
+            .start
+            .month()
+            .and_then(|_| first.month().checked_add(1))
+            .filter(|month| *month <= 12);
+        let (year, month) = match next_month {
+            Some(month) => (first.year(), month),
+            None => (first.year().checked_add(1)?, 1),
+        };
+        Some(built(BoundDate::new(year, month, 1)))
     }
 }
 
@@ -412,21 +419,13 @@ mod tests {
     use super::*;
 
     /// Enumeration rebuilds values from valid ones, so a constructor's
-    /// refusal is a broken invariant: it is returned, naming the rule,
-    /// rather than yield a wrong value.
+    /// refusal is a broken invariant: it panics, naming the rule, rather
+    /// than yield a wrong value or stop early.
     #[test]
-    fn a_refused_rebuild_is_an_error_naming_the_rule() {
-        let source = DateField::from_value(12).and_then(|day| {
-            Date::new(
-                Year::from_value(1985)?,
-                DateField::from_value(4).ok(),
-                Some(day),
-            )
-        });
-        let refused = source.map(|date| concrete_date(&date, 1985, None, Some(12)));
-        let rule = ValueError::new(ValueError::DAY_WITHOUT_MONTH);
-        assert_eq!(refused, Ok(Err(rule)));
-        assert_eq!(rule.message(), "a day requires a month");
+    #[should_panic(expected = "enumeration builds only valid values: a day requires a month")]
+    fn a_refused_rebuild_panics_naming_the_rule() {
+        let refused: Result<Date, ValueError> = Err(ValueError::new(ValueError::DAY_WITHOUT_MONTH));
+        let _refused = built(refused);
     }
 
     /// A winter ends in the year after its own (D12), and that year is not
