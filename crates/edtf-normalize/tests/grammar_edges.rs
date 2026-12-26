@@ -851,10 +851,10 @@ fn a_span_is_refused_only_by_a_year_less_end_its_row_reads() {
     // refuses the input, since `xxxx` has no unit of its own (N8).
     ok("xxxx to 1900", "XXXX/1900");
     ok("after xxxx to 1900", "[1901..]");
-    no_match("on or after xxxx to 1900");
+    no_match("no earlier than xxxx to 1900");
     no_match("before xxxx to 1900");
     ok("before 1900 to xxxx", "[..1899]");
-    no_match("on or before 1900 to xxxx");
+    no_match("no later than 1900 to xxxx");
 }
 
 #[test]
