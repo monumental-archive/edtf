@@ -20,8 +20,9 @@
 //! 2. "Or" composes, or is refused exactly when its alternatives' readings
 //!    combine in more ways than can be listed ([`check_or_composes`], N14,
 //!    N19).
-//! 3. Before and after compose: a form gives exactly the answers its phrase
-//!    gives over the operand's readings ([`check_open_composes`], N8).
+//! 3. Before and after compose: a form gives exactly the answers its row's
+//!    meaning gives over the operand's readings ([`check_open_composes`],
+//!    N8).
 //! 4. Letter case never changes an answer ([`check_case`], N18).
 //! 5. Every emitted string re-reads as itself ([`check_idempotent`], N13).
 //! 6. Whitespace never changes an answer ([`check_whitespace`]).
@@ -237,13 +238,55 @@ pub fn or_forms(left: &str, right: &str, language: Language) -> Vec<String> {
         .collect()
 }
 
-/// `operand` after each before/after phrase of the language.
+/// One before/after row of a language.
+struct OpenTemplate {
+    /// The row's phrase.
+    phrase: String,
+    /// Whether the phrase is read after its operand ("or later").
+    after: bool,
+    /// The phrase its answers are held to: its own, when it is read before
+    /// its operand. For one read after it, the first phrase of the same
+    /// meaning that is read before ("on or after"): held to itself, a row
+    /// with the wrong meaning would pass.
+    held_to: String,
+}
+
+impl OpenTemplate {
+    /// What the form of `operand` is pasted from.
+    fn parts<'text>(&'text self, operand: &'text str) -> [&'text str; 3] {
+        if self.after {
+            [operand, " ", &self.phrase]
+        } else {
+            [&self.phrase, " ", operand]
+        }
+    }
+}
+
+/// Every before/after row of the language: the phrases read before their
+/// operand, then those read after it (N8).
+fn open_templates(lang: &Lang) -> Vec<OpenTemplate> {
+    let before = lang.open_phrases.iter().map(|&(row, _)| OpenTemplate {
+        phrase: row.join(" "),
+        after: false,
+        held_to: row.join(" "),
+    });
+    let after = lang.open_postfixes.iter().filter_map(|&(row, meaning)| {
+        let (same, _) = lang.open_phrases.iter().find(|phrase| phrase.1 == meaning)?;
+        Some(OpenTemplate {
+            phrase: row.join(" "),
+            after: true,
+            held_to: same.join(" "),
+        })
+    });
+    before.chain(after).collect()
+}
+
+/// `operand` with each before/after phrase of the language.
 #[must_use]
 pub fn open_forms(operand: &str, language: Language) -> Vec<String> {
-    lang_for(language)
-        .open_phrases
-        .iter()
-        .map(|&(phrase, _)| format!("{} {operand}", phrase.join(" ")))
+    open_templates(lang_for(language))
+        .into_iter()
+        .map(|template| template.parts(operand).concat())
         .collect()
 }
 
@@ -278,6 +321,7 @@ fn level(word: &[Token<'_>], lang: &Lang) -> Option<Level> {
     } else if lang
         .open_phrases
         .iter()
+        .chain(lang.open_postfixes)
         .any(|&(row, _)| holds(row, Stops::EndIgnored))
     {
         Some(Level::Open)
@@ -500,17 +544,18 @@ pub fn check_or_composes(observation: &OrObservation) {
 // ---------------------------------------------------------------------------
 // 3. Before and after compose (N8)
 
-/// One before/after form of an operand: what it gave, and what the same
-/// phrase gives over each of the operand's readings, given back as its EDTF
-/// string.
+/// One before/after form of an operand: what it gave, and what a phrase of
+/// its meaning gives over each of the operand's readings, given back as its
+/// EDTF string.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct OpenForm {
-    /// The form, `phrase operand`.
+    /// The form: `phrase operand`, or `operand phrase`.
     pub input: String,
     /// What it gave.
     pub answer: Answer,
-    /// The answers `phrase reading` gives, over the operand's readings in
+    /// The answers `phrase reading` gives for the phrase the row is held
+    /// to (its own, when it is read before its operand), over the readings in
     /// order, each distinct one once.
     pub over_readings: Vec<Answer>,
 }
@@ -519,7 +564,7 @@ pub struct OpenForm {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct OpenObservation {
-    /// One per row of the language's before/after phrases.
+    /// One per before/after row of the language that keeps the tokens.
     pub forms: Vec<OpenForm>,
 }
 
@@ -558,7 +603,7 @@ fn is_operand(value: &Edtf) -> bool {
 /// Every before/after form of `operand`, read.
 ///
 /// Each form that keeps its parts' tokens ([`keeps_tokens`]) carries the
-/// answers its phrase gives over the operand's readings. `None` when the
+/// answers its meaning gives over the operand's readings. `None` when the
 /// operand holds a before/after phrase or a looser word, or unless every
 /// reading of the operand alone is a date that is not a season, or a span.
 #[must_use]
@@ -579,20 +624,21 @@ pub fn observe_open(operand: &str, language: Language) -> Option<OpenObservation
     if alone.is_empty() {
         return None;
     }
-    let forms = lang
-        .open_phrases
-        .iter()
-        .map(|&(words, _)| words.join(" "))
-        .filter(|phrase| keeps_tokens(&[phrase, " ", operand], lang))
-        .map(|phrase| {
+    let forms = open_templates(lang)
+        .into_iter()
+        .filter(|template| keeps_tokens(&template.parts(operand), lang))
+        .map(|template| {
             let mut answers: Vec<Answer> = Vec::new();
             for reading in &alone {
-                let answer = Answer::of(&normalize_with(&format!("{phrase} {reading}"), opts));
+                let answer = Answer::of(&normalize_with(
+                    &format!("{} {reading}", template.held_to),
+                    opts,
+                ));
                 if !answers.contains(&answer) {
                     answers.push(answer);
                 }
             }
-            let input = format!("{phrase} {operand}");
+            let input = template.parts(operand).concat();
             let answer = Answer::of(&normalize_with(&input, opts));
             OpenForm {
                 input,
@@ -605,7 +651,7 @@ pub fn observe_open(operand: &str, language: Language) -> Option<OpenObservation
 }
 
 /// Rule 3: each before/after meaning reads, and its readings are exactly
-/// the answers its phrase gives over the operand's readings, in order.
+/// the answers its meaning gives over the operand's readings, in order.
 ///
 /// # Panics
 ///
@@ -1116,8 +1162,57 @@ mod planted {
                 "until 1914",
                 "since 1914",
                 "by 1914",
+                "1914 at the earliest",
+                "1914 at the latest",
+                "1914 or later",
+                "1914 or earlier",
             ]
         );
+    }
+
+    #[test]
+    fn every_phrase_read_after_its_operand_has_one_read_before_it() {
+        for language in LANGUAGES {
+            let lang = lang_for(language);
+            for (row, meaning) in lang.open_postfixes {
+                assert!(
+                    lang.open_phrases.iter().any(|phrase| phrase.1 == *meaning),
+                    "{language:?} {row:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_phrase_read_after_its_operand_is_held_to_its_meaning() {
+        let observation = observe_open("1985", Language::English).expect("a date is an operand");
+        assert!(observation.forms.contains(&OpenForm {
+            input: String::from("1985 or later"),
+            answer: read(&["[1985..]"]),
+            over_readings: vec![read(&["[1985..]"])],
+        }));
+        assert_eq!(
+            open_templates(lang_for(Language::English))
+                .into_iter()
+                .filter(|template| template.after)
+                .map(|template| template.held_to)
+                .collect::<Vec<_>>(),
+            ["on or after", "on or before", "on or after", "on or before"]
+        );
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "before/after does not compose: \"1985 or later\" gives Read([\"[..1985]\"]), not [Read([\"[1985..]\"])]"
+    )]
+    fn a_phrase_read_after_its_operand_with_another_meaning_fails() {
+        check_open_composes(&OpenObservation {
+            forms: vec![OpenForm {
+                input: String::from("1985 or later"),
+                answer: read(&["[..1985]"]),
+                over_readings: vec![read(&["[1985..]"])],
+            }],
+        });
     }
 
     /// The unspaced forms of `left` and `right`.
@@ -1173,6 +1268,17 @@ mod planted {
         assert_eq!(
             levels("before no later than 1914", en),
             [Some(Level::Open), Some(Level::Open), None]
+        );
+        assert_eq!(
+            levels("on or after 1914 or 1918 or later", en),
+            [
+                Some(Level::Open),
+                None,
+                Some(Level::Alternative),
+                None,
+                Some(Level::Open)
+            ],
+            "an \"or\" inside a phrase is the phrase's"
         );
         assert_eq!(
             levels("1914 or or. 1918", en),
@@ -1621,6 +1727,16 @@ mod planted {
         assert_eq!(
             alternatives("[1667,1668] or 1914", Language::English),
             ["[1667,1668]", "1914"]
+        );
+        // An "or" inside a before/after phrase ends no alternative (N14).
+        assert_eq!(
+            alternatives("1863 or on or after 1900", Language::English),
+            ["1863", "on or after 1900"]
+        );
+        assert_eq!(
+            combinations("1863", "1900 or later", Language::English),
+            1,
+            "two alternatives of one reading each"
         );
         for (ambiguous, count, answer) in [
             (3, 64, read(&["[1914-01-02,1914-02-01]"])),
