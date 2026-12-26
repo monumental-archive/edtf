@@ -861,7 +861,6 @@ pub fn check_order(seen: &OrderObservation) {
 /// mutant of one, fails here.
 #[cfg(test)]
 mod planted {
-    #![expect(clippy::panic, reason = "a panic in a test IS the failure signal")]
 
     use alloc::{string::String, vec, vec::Vec};
 
@@ -880,22 +879,21 @@ mod planted {
 
     /// A fixture the parser accepts.
     fn parsed(text: &str) -> Edtf {
-        Edtf::parse(text).unwrap_or_else(|e| panic!("fixture {text:?}: {e}"))
+        Edtf::parse(text).expect("the fixture is EDTF")
     }
 
     /// A date fixture the parser accepts.
     fn date(text: &str) -> Date {
         match parsed(text) {
-            Edtf::Date(d) => d,
-            Edtf::DateTime(_) | Edtf::Interval(_) | Edtf::Set(_) => {
-                panic!("fixture {text:?} is not a date")
-            }
+            Edtf::Date(d) => Some(d),
+            Edtf::DateTime(_) | Edtf::Interval(_) | Edtf::Set(_) => None,
         }
+        .expect("the fixture is a date")
     }
 
     /// A bound-day fixture.
     fn day(year: i64, month: u8, day_of_month: u8) -> BoundDate {
-        BoundDate::new(year, month, day_of_month).unwrap_or_else(|e| panic!("fixture day: {e}"))
+        BoundDate::new(year, month, day_of_month).expect("the fixture is a real day")
     }
 
     /// A value's observation, enumerating up to the planted cap.
