@@ -985,7 +985,9 @@ fn combine(
 
 /// Before and after (N8): six meanings, one per row of the language's
 /// `open_phrases` table, read before the operand, and of its
-/// `open_postfixes` table, read after it.
+/// `open_postfixes` table, read after it. A text may start with a row and
+/// end with one ("с 1914 по 1918 или позже", where "с" opens the range): it
+/// is read under each, and every reading is reported.
 ///
 /// Strictly before and after, and on or before and after, are one-of sets
 /// (ISO 8601-2 6.3 a, b); "until" and "since" state a period, an open
@@ -1000,21 +1002,28 @@ fn parse_open(
     opts: Options,
     lang: &Lang,
 ) -> Result<Option<Reading>, TooManyReadings> {
-    let phrase = leading_row(tokens, lang.open_phrases)
-        .or_else(|| trailing_row(tokens, lang.open_postfixes, Stops::EndIgnored));
-    let Some((open, rest)) = phrase else {
-        return Ok(None);
+    let phrases = [
+        leading_row(tokens, lang.open_phrases),
+        trailing_row(tokens, lang.open_postfixes, Stops::EndIgnored),
+    ];
+    let under = |(open, rest)| {
+        let (inner, q) = strip_qualifiers(rest, lang);
+        let Some(operand) = parse_operand(inner, opts, lang)? else {
+            return Ok(None);
+        };
+        combine([operand], |parts| {
+            let [mut c] = <[Candidate; 1]>::try_from(parts).ok()?;
+            c.expr = open_expr(open, &c.expr, q)?;
+            c.notes.push(Note::BeforeAfter);
+            Some(vec![c])
+        })
     };
-    let (inner, q) = strip_qualifiers(rest, lang);
-    let Some(operand) = parse_operand(inner, opts, lang)? else {
-        return Ok(None);
-    };
-    combine([operand], |parts| {
-        let [mut c] = <[Candidate; 1]>::try_from(parts).ok()?;
-        c.expr = open_expr(open, &c.expr, q)?;
-        c.notes.push(Note::BeforeAfter);
-        Some(vec![c])
-    })
+    let readings: Vec<Reading> = phrases
+        .into_iter()
+        .flatten()
+        .filter_map(|phrase| under(phrase).transpose())
+        .collect::<Result<_, _>>()?;
+    Ok((!readings.is_empty()).then(|| readings.concat()))
 }
 
 /// An operand's first and last date, and whether it is one date.

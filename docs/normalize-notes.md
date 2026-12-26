@@ -215,10 +215,13 @@ hyphens apart, and then with its letters folded (N18).
   "or" separates alternatives and "later than 1990" is its own row,
   `[1985,1991..]`, with a comma before "than" or without. A trailing
   qualifier comes after the expression (N10), so "1985 or later?" is
-  `[1985?..]`, as "no earlier than 1985?" is. A postfix phrase before its operand
-  ("at the earliest 1985") is refused. Both kinds of phrase treat their
-  operand alike. "1984 or later" is ISO's own reading of `1984..`, 1984 or
-  a year after it (ISO 8601-2 6.3 b).
+  `[1985?..]`, as "no earlier than 1985?" is. A text that starts with a
+  prefix phrase and ends with a postfix phrase is read under each, and
+  every reading is reported: "с 1914 по 1918 или позже" is `[1914..]`,
+  because "с" opens the range there and is not "since". A postfix phrase
+  before its operand ("at the earliest 1985") is refused. Both kinds of
+  phrase treat their operand alike. "1984 or later" is ISO's own reading
+  of `1984..`, 1984 or a year after it (ISO 8601-2 6.3 b).
 
   "before 1917" names one year before 1917, so it is the one-of set
   `[..1916]`: ISO 8601-2 6.3 a reads `..1984` as 1984 or a year before it,

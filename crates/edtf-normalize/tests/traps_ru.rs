@@ -296,6 +296,17 @@ fn phrases_holding_or_read_as_their_meaning() {
     ok("1985 или ранее", "[..1985]", 2);
     ok("1985 г. или позже", "[1985..]", 2);
     ok("1985 или позже?", "[1985?..]", 2);
+    // "с" is "since" and also opens a range: the text is read under each
+    // row, and gives what "не ранее с 1914 по 1918" does.
+    ok("с 1914 по 1918 или позже", "[1914..]", 2);
+    ok("с 1914 до 1918 или позже", "[1914..]", 2);
+    ok("с 1914 по 1918 или раньше", "[..1918]", 2);
+    ok("не ранее с 1914 по 1918", "[1914..]", 2);
+    ok("не позднее с 1914 по 1918", "[..1918]", 2);
+    // A phrase inside another reads under neither.
+    no_match("с 1914 или позже");
+    no_match("до 1914 или позже");
+    no_match("не ранее 1914 или позже");
     // Before a date the same words are an alternative and a prefix phrase.
     ok("1985 или позже 1990", "[1985,1991..]", 2);
     ok("1985 или раньше 1980", "[1985,..1979]", 2);
