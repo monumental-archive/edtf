@@ -65,6 +65,12 @@ fn cyrillic_lookalike_roman_numerals() {
     assert_normalized("хл век", ru(), "39XX");
 }
 
+#[test]
+fn the_99th_century_is_the_last_one_read() {
+    ok("99th century", "98XX");
+    no_match("100th century");
+}
+
 // ---------------------------------------------------------------------------
 // Decades and modifiers
 
@@ -418,6 +424,13 @@ fn numeric_field_widths_are_enforced() {
 #[test]
 fn top_level_collision_requires_digits_on_both_sides() {
     no_match("1985-2a");
+}
+
+/// "XX" is a Roman numeral in Russian, so 1985 to the 20th century would
+/// read as a range: only a two-digit code can be an elided end (N13).
+#[test]
+fn an_unspecified_month_is_not_an_elided_range_in_russian() {
+    assert_normalized("1985-XX", ru(), "1985-XX");
 }
 
 #[test]
