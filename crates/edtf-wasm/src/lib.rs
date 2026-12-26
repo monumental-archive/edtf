@@ -398,14 +398,15 @@ mod tests {
         )) {
             let summary = summarize(field(&line, "input")).expect("valid EDTF");
             let out = match field(&line, "fn") {
-                "canonical" => Value::from(summary.canonical),
-                "level" => Value::from(summary.level),
-                "min" => Value::from(summary.earliest),
-                "max" => Value::from(summary.latest),
-                // The record gained a function this test does not read.
-                _ => Value::Null,
+                "canonical" => Some(Value::from(summary.canonical)),
+                "level" => Some(Value::from(summary.level)),
+                "min" => Some(Value::from(summary.earliest)),
+                "max" => Some(Value::from(summary.latest)),
+                // A function this test does not read agrees with no line, one
+                // whose `out` is null included.
+                _ => None,
             };
-            assert_eq!(Some(&out), line.get("out"), "{line}");
+            assert_eq!(out.as_ref(), line.get("out"), "{line}");
         }
         for line in record(include_str!(
             "../../../tests/fixtures/outputs/core-refused.jsonl"
