@@ -12,11 +12,6 @@
 //! lowercase (input is lowercased in preprocessing) and dotless where the
 //! comparison strips dots (era phrases, trailing noise).
 
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "pub(crate) states the intended visibility even where the module tree makes it redundant today"
-)]
-
 use crate::NumericOrder;
 
 /// Which part of a century a modifier selects (N1).

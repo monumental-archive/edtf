@@ -39,6 +39,17 @@ fn era_qualified_non_years_fail_closed() {
     no_match("19th BC"); // era after something that is not a plain year
 }
 
+/// Dropping noise words takes no stack for each: the caller supplies the
+/// text, and its length must never abort the process.
+#[test]
+fn any_number_of_noise_words_is_dropped() {
+    let many = 30_000;
+    let after_a_modifier = format!("early {}19th century", "of ".repeat(many));
+    ok(&after_a_modifier, "[1800..1829]");
+    let before_an_era = format!("44 {}до н. э.", "г. ".repeat(many));
+    assert_normalized(&before_an_era, ru(), "-0043");
+}
+
 // ---------------------------------------------------------------------------
 // Roman numerals (Cyrillic lookalikes included, N15)
 
@@ -52,6 +63,12 @@ fn cyrillic_lookalike_roman_numerals() {
     assert_no_match("дм век", ru());
     // L (50) alone is a syntactically fine century ordinal.
     assert_normalized("хл век", ru(), "39XX");
+}
+
+#[test]
+fn the_99th_century_is_the_last_one_read() {
+    ok("99th century", "98XX");
+    no_match("100th century");
 }
 
 // ---------------------------------------------------------------------------
@@ -409,6 +426,13 @@ fn top_level_collision_requires_digits_on_both_sides() {
     no_match("1985-2a");
 }
 
+/// "XX" is a Roman numeral in Russian, so 1985 to the 20th century would
+/// read as a range: only a two-digit code can be an elided end (N13).
+#[test]
+fn an_unspecified_month_is_not_an_elided_range_in_russian() {
+    assert_normalized("1985-XX", ru(), "1985-XX");
+}
+
 #[test]
 fn sub_year_codes_that_cannot_elide_pass_through_as_edtf() {
     // 1985-21 reads only as spring 1985: 1921 < 1985 is no range (N13).
@@ -507,6 +531,21 @@ fn no_match_reasons_cite_their_decisions() {
     assert_eq!(NoMatchReason::OutOfGrammar.decision(), "N11");
     assert_eq!(NoMatchReason::ExplicitNoDate.decision(), "N12");
     assert_eq!(NoMatchReason::ImpossibleDate.decision(), "N14");
+}
+
+#[test]
+fn an_out_of_grammar_reason_is_named() {
+    assert_eq!(NoMatchReason::OutOfGrammar.name(), "outOfGrammar");
+}
+
+#[test]
+fn an_explicit_no_date_reason_is_named() {
+    assert_eq!(NoMatchReason::ExplicitNoDate.name(), "explicitNoDate");
+}
+
+#[test]
+fn an_impossible_date_reason_is_named() {
+    assert_eq!(NoMatchReason::ImpossibleDate.name(), "impossibleDate");
 }
 
 #[test]
@@ -736,22 +775,13 @@ fn a_range_end_reads_as_it_reads_alone() {
         Options::default(),
         NoMatchReason::ImpossibleDate,
     );
-    assert_normalized(
-        "June - 12/04/1985",
-        Options {
-            numeric_order: Some(NumericOrder::MonthFirst),
-            ..Options::default()
-        },
-        "1985-06/1985-12-04",
-    );
+    let mut month_first = Options::default();
+    month_first.numeric_order = Some(NumericOrder::MonthFirst);
+    assert_normalized("June - 12/04/1985", month_first, "1985-06/1985-12-04");
     no_match("June - the 80s");
-    assert_no_match(
-        "June - the 80s",
-        Options {
-            default_century: Century::new(1900),
-            ..Options::default()
-        },
-    );
+    let mut in_the_1900s = Options::default();
+    in_the_1900s.default_century = Century::new(1900);
+    assert_no_match("June - the 80s", in_the_1900s);
     // A range ambiguous on both sides reports every combination.
     ambiguous(
         "12/04/1985 - 11/05/1986",
