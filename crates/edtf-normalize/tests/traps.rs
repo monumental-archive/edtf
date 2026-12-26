@@ -17,6 +17,16 @@ use edtf_normalize::{
 use english::{ambiguous, no_match};
 use outcome::assert_normalized;
 
+/// Assert that `input` is refused for exactly this reason.
+#[track_caller]
+fn refused(input: &str, expected: NoMatchReason) {
+    let outcome = normalize(input);
+    assert!(
+        matches!(outcome, Outcome::NoMatch { reason } if reason == expected),
+        "expected NoMatch({expected:?}) for {input:?}, got {outcome:?}"
+    );
+}
+
 /// Assert a Normalized outcome with the given canonical EDTF and level.
 #[track_caller]
 fn ok(input: &str, expected: &str, want: u8) {
@@ -202,6 +212,7 @@ fn before_after_take_iso_forms() {
     ok("before 19th century", "[..1799]", 2);
     ok("before early 19th century", "[..1799]", 2);
     ok("no later than early 19th century", "[..1829]", 2);
+    ok("no later than early 19th century~", "[..1829~]", 2);
     ok("after early 19th century", "[1830..]", 2);
     ok("before 1914-1918", "[..1913]", 2);
     ok("after 1914-1918", "[1919..]", 2);
@@ -393,18 +404,45 @@ fn negated_and_prior_spellings_read_as_their_meaning() {
     ok("prior to 1985", "[..1984]", 2);
     ok("not before March 30 1985", "[1985-03-30..]", 2);
     // An impossible operand is refused as impossible (N14).
-    let outcome = normalize("not before 30 February 1985");
-    assert!(
-        matches!(
-            outcome,
-            Outcome::NoMatch {
-                reason: NoMatchReason::ImpossibleDate
-            }
-        ),
-        "got {outcome:?}"
-    );
+    refused("not before 30 February 1985", NoMatchReason::ImpossibleDate);
     // A year-less operand has no unit of its own (N9).
     no_match("not before January");
+}
+
+#[test]
+fn phrases_holding_or_read_as_their_meaning() {
+    // N8: the "or" inside a before/after phrase is part of the phrase, not
+    // an alternative (N14); both forms include the date (ISO 8601-2 6.3 a,
+    // b).
+    ok("on or after 1985", "[1985..]", 2);
+    ok("1985 or later", "[1985..]", 2);
+    ok("1985 at the earliest", "[1985..]", 2);
+    ok("on or before 1985", "[..1985]", 2);
+    ok("1985 or earlier", "[..1985]", 2);
+    ok("1985 at the latest", "[..1985]", 2);
+    ok("on or after March 30 1985", "[1985-03-30..]", 2);
+    // A postfix phrase ends an alternative: the end of the expression or
+    // an "or" word follows it.
+    ok("1985 or later or 1990", "[1985..,1990]", 2);
+    ok("1985 or later, or 1990", "[1985..,1990]", 2);
+    ok("1863 or on or after 1900", "[1863,1900..]", 2);
+    // Before anything else its "or" separates alternatives (N14).
+    ok("1985 or later than 1990", "[1985,1991..]", 2);
+    ok("1985 or later, than 1990", "[1985,1991..]", 2);
+    // A trailing qualifier scopes the whole expression, as it does after a
+    // prefix phrase (N10).
+    ok("1985 or later?", "[1985?..]", 2);
+    ok("1985 or later approx", "[1985~..]", 2);
+    ok("1985 or later maybe", "[1985?..]", 2);
+    ok("1985 at the latest?", "[..1985?]", 2);
+    // Inside a list it scopes its own alternative.
+    ok("1985 or later? or 1990", "[1985?..,1990]", 2);
+    ok("1985 or later approx or 1990", "[1985~..,1990]", 2);
+    // The operand is refused as under every other row (N9, N14).
+    refused("30 February 1985 or later", NoMatchReason::ImpossibleDate);
+    refused("June or later", NoMatchReason::OutOfGrammar);
+    // A postfix phrase follows its operand.
+    refused("at the earliest 1985", NoMatchReason::OutOfGrammar);
 }
 
 #[test]
@@ -483,24 +521,9 @@ fn default_century_holds_only_a_century() {
 #[test]
 fn no_match_reasons_discriminate() {
     // N11/N12/N14: bulk-import triage routes on the reason.
-    assert!(matches!(
-        normalize("unknown"),
-        Outcome::NoMatch {
-            reason: NoMatchReason::ExplicitNoDate
-        }
-    ));
-    assert!(matches!(
-        normalize("birthday in 1872"),
-        Outcome::NoMatch {
-            reason: NoMatchReason::OutOfGrammar
-        }
-    ));
-    assert!(matches!(
-        normalize("30/02/1985"),
-        Outcome::NoMatch {
-            reason: NoMatchReason::ImpossibleDate
-        }
-    ));
+    refused("unknown", NoMatchReason::ExplicitNoDate);
+    refused("birthday in 1872", NoMatchReason::OutOfGrammar);
+    refused("30/02/1985", NoMatchReason::ImpossibleDate);
 }
 
 /// N14: a date the calendar refuses is refused as impossible wherever it
@@ -520,15 +543,7 @@ fn an_impossible_date_is_impossible_inside_any_construct() {
         "until February 30 1985",
         "29 February 1985 or 1986",
     ] {
-        assert!(
-            matches!(
-                normalize(input),
-                Outcome::NoMatch {
-                    reason: NoMatchReason::ImpossibleDate
-                }
-            ),
-            "{input:?}"
-        );
+        refused(input, NoMatchReason::ImpossibleDate);
     }
 }
 

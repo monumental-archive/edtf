@@ -14,7 +14,11 @@ use core::ops::RangeInclusive;
 use alloc::{format, string::String, vec, vec::Vec};
 
 use edtf_core::{Edtf, SetElement, SetKind};
-use proptest::{prelude::*, sample::select, strategy::Union};
+use proptest::{
+    prelude::*,
+    sample::{Index, select},
+    strategy::Union,
+};
 
 use super::*;
 use crate::{normalize, tables::Lang};
@@ -91,6 +95,16 @@ fn atom(language: Language) -> BoxedStrategy<String> {
         (1_u32..=9, select(lang.decade_suffixes.to_vec()))
             .prop_map(|(decade, suffix)| format!("{decade}0{suffix}"))
             .boxed(),
+        (
+            select(lang.modifiers.to_vec()),
+            1_u32..=21,
+            select(lang.ordinal_suffixes.to_vec()),
+            centuries.clone(),
+        )
+            .prop_map(|((part, _), n, suffix, word)| {
+                format!("{} {n}{suffix} {word}", part.join(" "))
+            })
+            .boxed(),
         YEARS.prop_map(|y| format!("{y}")).boxed(),
         (1_u32..=28, 1_u32..=12, YEARS, select(vec!['/', '.']))
             .prop_map(|(day, month, y, sep)| format!("{day}{sep}{month}{sep}{y}"))
@@ -111,6 +125,23 @@ fn atom(language: Language) -> BoxedStrategy<String> {
         );
     }
     Union::new(kinds).boxed()
+}
+
+/// `operand` as it stands, and with each qualifier of the language at one
+/// of its edges: a word before it, a word after it, or a symbol.
+fn marked(operand: &str, language: Language) -> Vec<String> {
+    let lang: &'static Lang = lang_for(language);
+    let mut all = vec![String::from(operand)];
+    for word in lang.approx_leading.iter().chain(lang.uncertain_leading) {
+        all.push(format!("{word} {operand}"));
+    }
+    for word in lang.approx_trailing.iter().chain(lang.uncertain_trailing) {
+        all.push(format!("{operand} {word}"));
+    }
+    for symbol in ['?', '~', '%'] {
+        all.push(format!("{operand}{symbol}"));
+    }
+    all
 }
 
 /// An atom, or the EDTF an atom or a before/after form of it emits,
@@ -187,13 +218,16 @@ proptest! {
     }
 
     #[test]
-    fn before_and_after_compose((lang, left, right) in pair(), span in any::<bool>()) {
+    fn before_and_after_compose(
+        (lang, left, right) in pair(), span in any::<bool>(), mark in any::<Index>()
+    ) {
         let operand = if span {
             range_forms(&left, &right, lang).into_iter().next().unwrap_or(left)
         } else {
             left
         };
-        if let Some(observation) = observe_open(&operand, lang) {
+        let marks = marked(&operand, lang);
+        if let Some(observation) = observe_open(mark.get(&marks), lang) {
             check_open_composes(&observation);
         }
     }

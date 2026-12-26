@@ -16,6 +16,13 @@ against the N-number.
   one pattern. There is no substring extraction (N11) — pulling dates out of
   running prose is the job of the caller (a human, or an LLM triage step for
   bulk imports whose no-match rows escalate to a human).
+- Text is cut into tokens once, before any arm of the grammar runs.
+  `lexer.rs` is the one source of boundaries: it holds the character
+  repertoire (section 2), reads the language's words and suffixes from its
+  table and asks core what one date is (N4). A token carries its kind, its
+  text as typed and its folded text, and the arms in `engine.rs` read tokens
+  only. A range separator is a token of its own, so a range is never cut
+  inside a date or a suffixed number.
 - Values are built through `edtf-core`'s validating constructors (D31) and
   rendered by core's canonical `Display`. A constructor's refusal is the
   calendar check: a February 31, a February 29 a stated year lacks, or a
@@ -38,7 +45,37 @@ against the N-number.
 - Already-valid EDTF passes through untouched (canonicalized only, noted) —
   with one deliberate exception, N13.
 
-## 2. Decisions
+## 2. The character repertoire
+
+One table, `class` in `lexer.rs`, says what each character is. A character
+it does not name is a letter of a word.
+
+| Character | Read as |
+| --- | --- |
+| `0` to `9`, full-width `０` to `９` (U+FF10 to U+FF19) | a digit |
+| `-` (U+002D), `‐` (U+2010), `−` (U+2212), `‑` (U+2011), `﹣` (U+FE63), `－` (U+FF0D) | the hyphen |
+| `‒` (U+2012), `–` (U+2013), `—` (U+2014), `―` (U+2015) | a typographic dash: a range sign, a word of its own (N4) |
+| Unicode white space, the non-breaking space included | a space: separates words |
+| `,` | a comma: separates words, as a space does; inside a set it is EDTF's own (N18) |
+| `/` | the solidus of a numeric date (N5) or an interval |
+| `.` | the separator of a numeric date (N5); else noise at the end of a word ("jan.") and anywhere in an era phrase ("b.c.") |
+| `:` | noise at the end of a leading word ("circa: 1920") |
+| `'`, `’` (U+2019) | the apostrophe of a decade ("'80s", "1980's") |
+| `?`, `~`, `%` | a qualification symbol (N10) |
+
+The table is ISO's repertoire, extended by Unicode's own equivalences. ISO
+8601-1 §3.2.1 names the hyphen and the minus as date characters and maps
+both onto the hyphen-minus: U+2010, U+2212 and U+002D. Unicode gives U+2011,
+U+FE63 and U+FF0D a compatibility mapping to the hyphen or the hyphen-minus,
+and the full-width digits one to the ASCII digits. ISO 8601-1 §3.2.6 lists
+every separator, and no typographic dash is among them. The digits of any
+other script are letters here, because neither language writes dates with
+them.
+
+Letters are compared in lower case. Text is given to core as typed, its
+hyphens and digits in ASCII, and then with its letters folded (N18).
+
+## 3. Decisions
 
 - **N1 — early/mid/late and halves of centuries:** ISO 8601-2 is silent on
   prose; python-edtf silently *discards* these modifiers ("1857-mid 1860s" →
@@ -116,15 +153,36 @@ against the N-number.
   either, since its hyphen is the very question N13 answers. Nor does a
   unit end at a hyphen that opens one of the language's number suffixes
   (any `ordinal_suffixes` or `decade_suffixes` entry starting with `-`,
-  read from the tables): that hyphen binds the number before it, so
-  "1000-11-й век" is `1000/10XX`, not the month `1000-11`. Every other
-  hyphen is a candidate; one that reads is the answer, and several that
-  read give every split's readings, left to right (N14). The same scan
-  runs before lower-casing, so a piece between candidates that is EDTF
-  keeps its case as a whole EDTF token does (N18): "XXXX-01-1985" reads
-  exactly as "XXXX-01 - 1985", notes included. ISO's `--`
+  read from the tables): that hyphen is part of the number's token, so
+  "1000-11-й век" is `1000/10XX`, not the month `1000-11`. Cyrillic х is
+  Roman ten as well as the suffix `-х` (N15), so "5-х век" is refused and
+  not read as the 5th to the 10th century; a range with a separator of its
+  own still reads ("5 - х век" → `04XX/09XX`). A hyphen
+  inside a word of the tables ("twenty-first") is part of that word. Every
+  other hyphen is a token of its own, and each is a candidate; one that
+  reads is the answer, and several that read give every split's readings,
+  left to right (N14). The lexer finds units, suffixes and separators in
+  one pass over the text as typed, before any arm runs, so a unit beside a
+  separator reads as it does alone (N18): "XXXX-01-1985" reads exactly as
+  "XXXX-01 - 1985", notes included. ISO's `--`
   interval separator is not adopted ("by mutual agreement" only, and
   EDTF does not use it): "1985-04-12--1986" is refused.
+  Each hyphen of the repertoire (section 2) reads exactly as U+002D does,
+  inside a date and between two: "1985‐04" → `1985-04`, "−1000" →
+  `-1000`. A typographic dash is no ISO character, so it is a range sign
+  and never part of a date: "1000–12 january 1914" → `1000/1914-01-12`.
+  The rule that decides every case: **a typographic dash gives exactly
+  what the spaced hyphen " - " gives in its place.** So "1914–18" is
+  `1914/1918`, and "1914–21" keeps both readings N13 gives "1914 - 21". A
+  dash is refused as a date's own separator ("1985–04", "1985–04–12"), as
+  a minus ("–1000"), as a joiner ("9–1989", "mid–1930s") and before a
+  Russian number suffix ("1980–е"); "1930–1940-е", whose suffix has its
+  own hyphen, is `1930/194X`. Nor does a dash make a suffix of the letter
+  after it: "5–х век" is the range `04XX/09XX`, as "5 - х век" is.
+  Recorded so it is not re-proposed: an en dash read as a hyphen when the
+  result parses would make a character's meaning depend on what follows
+  it, and would report as valid EDTF an input that was not; "1985–04" read
+  as April with a note would pick between that and a mistyped range.
 
 - **N5 — all-numeric dates:** "12/04/1985" is DD/MM or MM/DD; without context
   the order is *unknowable* and the result is `Ambiguous` with both readings
@@ -167,16 +225,32 @@ against the N-number.
   successor: strictly before or after one has no form (N8).
 
 - **N8 — before and after take ISO's forms:** one table of phrases, each
-  row carrying its meaning, matched longest phrase first:
+  row carrying its meaning, matched longest phrase first. A prefix phrase
+  is read before its operand, a postfix phrase after it:
 
-  | Meaning | English | Russian | Output |
-  | --- | --- | --- | --- |
-  | strictly before | `earlier than`, `prior to`, `before` | `ранее`, `раньше`, `до` | `[..pred(lo)]` |
-  | on or before | `no later than`, `not later than`, `not after`, `by` | `не позднее`, `не позже` | `[..hi]` |
-  | period ending | `until` | none | `../X` |
-  | strictly after | `later than`, `after` | `после`, `позже`, `позднее` | `[succ(hi)..]` |
-  | on or after | `no earlier than`, `not earlier than`, `not before` | `не ранее`, `не раньше` | `[lo..]` |
-  | period starting | `since` | `начиная с`, `с` | `X/..` |
+  | Meaning | English | Russian | English postfix | Russian postfix | Output |
+  | --- | --- | --- | --- | --- | --- |
+  | strictly before | `earlier than`, `prior to`, `before` | `ранее`, `раньше`, `до` | none | none | `[..pred(lo)]` |
+  | on or before | `on or before`, `no later than`, `not later than`, `not after`, `by` | `не позднее`, `не позже` | `or earlier`, `at the latest` | `или раньше`, `или ранее` | `[..hi]` |
+  | period ending | `until` | none | none | none | `../X` |
+  | strictly after | `later than`, `after` | `после`, `позже`, `позднее` | none | none | `[succ(hi)..]` |
+  | on or after | `on or after`, `no earlier than`, `not earlier than`, `not before` | `не ранее`, `не раньше` | `or later`, `at the earliest` | `или позже`, `или позднее` | `[lo..]` |
+  | period starting | `since` | `начиная с`, `с` | none | none | `X/..` |
+
+  A postfix phrase ends an alternative (N14): it is one only when what
+  follows it is the end of the expression or an "or" word. A comma is
+  passed over as a space is. So "1985 or later or 1990" is two
+  alternatives, `[1985..,1990]`, while in "1985 or later than 1990" the
+  "or" separates alternatives and "later than 1990" is its own row,
+  `[1985,1991..]`, with a comma before "than" or without. A trailing
+  qualifier comes after the expression (N10), so "1985 or later?" is
+  `[1985?..]`, as "no earlier than 1985?" is. A text that starts with a
+  prefix phrase and ends with a postfix phrase is read under each, and
+  every reading is reported: "с 1914 по 1918 или позже" is `[1914..]`,
+  because "с" opens the range there and is not "since". A postfix phrase
+  before its operand ("at the earliest 1985") is refused. Both kinds of
+  phrase treat their operand alike. "1984 or later" is ISO's own reading
+  of `1984..`, 1984 or a year after it (ISO 8601-2 6.3 b).
 
   "before 1917" names one year before 1917, so it is the one-of set
   `[..1916]`: ISO 8601-2 6.3 a reads `..1984` as 1984 or a year before it,
@@ -195,9 +269,11 @@ against the N-number.
   a stepped or cut unit takes the one year form core accepts for its
   value, four digits within ±9999 and `Y`-prefixed beyond (4.7.2):
   "before Y10000" → `[..9999]`, "after 9999" → `[Y10000..]`. The unit
-  carries the operand's qualifier ("before circa 1917" → `[..1916~]`). A
-  span — a
-  one-of range, or an interval with two dated ends — gives the `lo` of its
+  carries the operand's qualifier ("before circa 1917" → `[..1916~]`),
+  and a phrase over a qualified century part keeps the part's edge ("no
+  later than early 19th century~" → `[..1829~]`), though the part alone
+  falls back to the century's mask (N1). A span — a one-of range, or an
+  interval with two dated ends — gives the `lo` of its
   start and the `hi` of its end: "before 1914-1918" → `[..1913]`, "after
   early 19th century" → `[1830..]`. A month before a year range belongs
   to the span's start ("June 1980-1984" is `1980-06/1984`), so "before
@@ -219,7 +295,10 @@ against the N-number.
   1900" is `[1901..]` and "no later than 1900 to xxxx" is refused, while
   "before 1900 to xxxx" is `[..1899]`. A partly masked year still reads
   ("before 19XX" → `[..1899]`). A set of several elements, a datetime and
-  an interval with an open or unknown end are refused as operands. An operand with
+  an interval with an open or unknown end are refused as operands. So is
+  another before/after phrase: "before before 1900" is outside the grammar,
+  and what it names is never read, so "before before 31 February 1900" is
+  out of grammar and not an impossible date. An operand with
   several readings gives one output per reading, and a reading with no
   form refuses the input (N14). Recorded so it is not re-proposed: the
   open interval `../1917` was chosen first for every row, as "a single
@@ -304,12 +383,14 @@ against the N-number.
   combinations N19 lists. When any alternative
   is a period (an interval), a datetime or an all-members set, no single
   expression exists and each alternative is reported as a reading:
-  "from 1914 to 1918 or 1920" is `1914/1918` or `1920`. "or" always
-  separates whole alternatives and never binds inside a range, and any
-  number of alternatives is read. When any reading of an input dies at the
-  calendar check ("31 June 1940 or 1 July 1940", a reversed masked range
-  like "1910s to 1900s"), or has no form, the whole input fails closed —
-  promoting the survivor would fake certainty the prose never had.
+  "from 1914 to 1918 or 1920" is `1914/1918` or `1920`. "or"
+  separates whole alternatives, except inside a before/after phrase of
+  N8's table, where no date follows the "or". It never binds inside a
+  range, and any number of alternatives is read. When any reading of an
+  input dies at the calendar check ("31 June 1940 or 1 July 1940", a
+  reversed masked range like "1910s to 1900s"), or has no form, the whole
+  input fails closed — promoting the survivor would fake certainty the
+  prose never had.
   Recorded so it is not re-proposed: the set was first rejected here as "a
   different claim" from two plain readings; ISO 8601-2 6.2 and 6.3 make it
   the claim.
@@ -374,11 +455,15 @@ against the N-number.
   language's table (`edtf_letters`): Russian х, у, е, т in either case
   stand for X, Y, E, T, the Cyrillic letters Unicode's confusables table
   (18.0.0) lists for them, so "хххх" → `XXXX` and "198х" → `198X`. English
-  has no such row, so English mode refuses both. The fold is tried only
-  on a token, and taken only when the folded text parses as EDTF, so prose
-  is never rewritten. The note `EdtfLettersNormalized` is attached exactly
+  has no such row, so English mode refuses both. The lexer is the one
+  place text is given to core. It tries the fold only on a whole word or
+  what a range's hyphen leaves of one, and takes it only when the folded
+  text parses as EDTF, so prose is never rewritten; it records on the token
+  whether the fold was needed. The note `EdtfLettersNormalized` is attached exactly
   when the fold (of case or script) changed the text, and
-  `AlreadyValidEdtf` only when the EDTF token is the whole input.
+  `AlreadyValidEdtf` only when the EDTF token is the whole input, noise
+  aside. What stands beside a token never changes its note: "until 198X,"
+  has the notes of "until 198X", and "198X," those of "198X".
 
 - **N19 — more readings than can be listed are refused:** a construct
   built from ambiguous parts has a reading for each combination of the
@@ -406,25 +491,25 @@ against the N-number.
   order; a limit the caller sets gives one input two answers; and the
   first 64 alone would drop readings without saying so.
 
-## 3. Test ceremony
+## 4. Test ceremony
 
 - `tests/traps.rs` / `tests/traps_ru.rs` — the acceptance trap lists; every
   expected output is re-parsed in core and its level asserted.
 - `src/properties.rs` — the composition rules, each asserted once
   (#368): range forms agree; "A or B" is the one-of set of A and B (N14), or
   is refused exactly when its readings are too many to list (N19);
-  before and after compose (N8); case and whitespace never change an
-  answer (N18); every emitted string re-reads as itself (N13); an option
-  changes only what it resolves (N5, N6); no `XXXX` beside a stated year
-  (N9); and every reading is canonical, reparses to its value and is
-  reported once. The proptest engine (`src/properties/proptests.rs`)
-  builds its atoms from every row of every language's tables and its
-  compositions from every range pair, "or" word and before/after phrase,
-  so a new row or language is covered without a new test; the `normalize`
-  fuzz target drives the same checks over arbitrary input. The
-  constructive tests live there too: for every century 2 to 20, century
-  parts partition ISO's century exactly as one-of ranges, and BC
-  arithmetic.
+  before and after compose, a qualifier at the operand's edge carried
+  through (N8); case and whitespace never change an answer (N18); every
+  emitted string re-reads as itself (N13); an option changes only what
+  it resolves (N5, N6); no `XXXX` beside a stated year (N9); and every
+  reading is canonical, reparses to its value and is reported once. The
+  proptest engine (`src/properties/proptests.rs`) builds its atoms from
+  every row of every language's tables and its compositions from every
+  range pair, "or" word and before/after phrase, so a new row or
+  language is covered without a new test; the `normalize` fuzz target
+  drives the same checks over arbitrary input. The constructive tests
+  live there too: for every century 2 to 20, century parts partition
+  ISO's century exactly as one-of ranges, and BC arithmetic.
 - `tests/oracle.rs` over
   `tests/fixtures/natlang/python-edtf-natlang.json` — the python-edtf
   corpus, bucketed: `agreements` (enforced equal), `divergences` (enforced
@@ -433,7 +518,7 @@ against the N-number.
   python-edtf is an **oracle, not an authority**: agreement is evidence,
   divergence is documented policy, and this crate takes precedence.
 
-## 4. Non-goals
+## 5. Non-goals
 
 Freeform NLP, sentence extraction, multilingual guessing without tables,
 wall-clock-relative dates ("last summer"), and any output that does not
