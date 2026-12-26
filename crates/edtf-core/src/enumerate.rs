@@ -35,7 +35,7 @@ use core::{
 };
 
 use crate::{
-    bounds::{BoundDate, date_span, day_candidates_of, month_candidates_of},
+    bounds::{BoundDate, day_candidates_of, month_candidates_of},
     types::{Date, DateField, Edtf, SetElement, SetRange, ValueError, Year, YearKind},
 };
 
@@ -253,8 +253,8 @@ impl DateValues {
 }
 
 /// The years a date's earliest and latest days span.
-fn years_of(d: &Date) -> RangeInclusive<i64> {
-    let (earliest, latest) = date_span(d);
+const fn years_of(d: &Date) -> RangeInclusive<i64> {
+    let (earliest, latest) = d.span();
     earliest.year()..=latest.year()
 }
 
@@ -371,12 +371,12 @@ struct RangeWalk {
 
 impl RangeWalk {
     /// Build a walker between a range's two endpoints.
-    fn new(r: &SetRange) -> Self {
+    const fn new(r: &SetRange) -> Self {
         let start = r.start();
         Self {
             start,
-            next: Some(date_span(&start).0),
-            last: date_span(&r.end()).0,
+            next: Some(start.span().0),
+            last: r.end().span().0,
         }
     }
 

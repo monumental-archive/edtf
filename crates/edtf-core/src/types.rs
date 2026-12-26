@@ -43,7 +43,7 @@
 
 use alloc::vec::Vec;
 
-use crate::bounds::{date_span, day_candidates_of, is_leap, month_candidates_of};
+use crate::bounds::{BoundDate, completion_span, month_candidates_of};
 
 /// Error returned when an input is not valid EDTF.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -512,6 +512,9 @@ pub struct Date {
     month: Option<DateField>,
     /// Calendar day of month.
     day: Option<DateField>,
+    /// The earliest and latest calendar day of its completions, which the
+    /// constructor found (D11).
+    span: (BoundDate, BoundDate),
 }
 
 impl Date {
@@ -534,17 +537,19 @@ impl Date {
         }
         match (month, day) {
             (None, Some(_)) => return Err(ValueError::new(ValueError::DAY_WITHOUT_MONTH)),
-            (Some(m), Some(d)) => {
-                if m.value().is_some_and(|v| v > 12) {
-                    return Err(ValueError::new(ValueError::SUB_YEAR_DAY));
-                }
-                if !day_has_valid_completion(year.kind, m, d) {
-                    return Err(ValueError::new(ValueError::DAY_RANGE));
-                }
+            (Some(m), Some(_)) if m.value().is_some_and(|v| v > 12) => {
+                return Err(ValueError::new(ValueError::SUB_YEAR_DAY));
             }
             _ => {}
         }
-        Ok(Self { year, month, day })
+        let span =
+            completion_span(&year, month, day).ok_or(ValueError::new(ValueError::DAY_RANGE))?;
+        Ok(Self {
+            year,
+            month,
+            day,
+            span,
+        })
     }
 
     /// The month rules a date checks before its day: only a four-digit year
@@ -596,6 +601,12 @@ impl Date {
     #[must_use]
     pub const fn day(&self) -> Option<DateField> {
         self.day
+    }
+
+    /// The earliest and latest calendar day this date touches. Every date
+    /// has both: one with no calendar completion is never built (D11).
+    pub(crate) const fn span(&self) -> (BoundDate, BoundDate) {
+        self.span
     }
 
     /// This date with `q` merged into the qualifier of every component it
@@ -657,72 +668,6 @@ impl Date {
             || self.month.is_some_and(DateField::has_unspecified)
             || self.day.is_some_and(DateField::has_unspecified)
     }
-}
-
-/// Decision D11: a (possibly masked) year-month-day needs at least one valid
-/// calendar completion.
-///
-/// Only a four-digit year reaches here, and only with
-/// a calendar month or a mask of calendar months (`check_month`).
-fn day_has_valid_completion(year: YearKind, m: DateField, d: DateField) -> bool {
-    let months = month_candidates_of(m);
-    let days = day_candidates_of(d);
-    let mut leap_possible: Option<bool> = None;
-    for &mm in &months {
-        for &dd in &days {
-            if month_admits_day(mm, dd, year, &mut leap_possible) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-/// Whether month `mm` can hold day `dd`.
-///
-/// Deliberately a predicate rather than
-/// a month-length function: February short-circuits to 28 for any day the
-/// 28th admits, so leap-ness is only asked once a later day forces the
-/// question, and `leap_possible` memoises that answer across the scan. A
-/// month outside 1-12 holds no day.
-fn month_admits_day(mm: u8, dd: u8, year: YearKind, leap_possible: &mut Option<bool>) -> bool {
-    let max = match mm {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if dd <= 28 {
-                28
-            } else {
-                let leap = *leap_possible.get_or_insert_with(|| year_leap_possible(year));
-                if leap { 29 } else { 28 }
-            }
-        }
-        _ => 0,
-    };
-    dd <= max
-}
-
-/// Whether any completion of this four-digit year could be a leap year. A
-/// negative year is fully specified (D21), and leap-ness is symmetric under
-/// negation, so the magnitude answers for it.
-fn year_leap_possible(year: YearKind) -> bool {
-    let YearKind::Standard {
-        digits,
-        negative: _,
-    } = year
-    else {
-        return false;
-    };
-    (0..=9999_i64).any(|y| year_matches(digits, y) && is_leap(y))
-}
-
-/// Whether `y` matches the year's digits, masked positions free.
-fn year_matches(digits: [Option<u8>; 4], y: i64) -> bool {
-    let actual = [1000, 100, 10, 1].map(|place: i64| y.div_euclid(place).rem_euclid(10));
-    digits
-        .iter()
-        .zip(actual)
-        .all(|(pat, a)| pat.is_none_or(|p| i64::from(p) == a))
 }
 
 /// UTC designator or a numeric shift from UTC.
@@ -985,7 +930,7 @@ impl Interval {
 /// D18: `a` cannot precede-or-touch `b` — its earliest possible day is later
 /// than `b`'s latest possible day.
 fn out_of_order(a: &Date, b: &Date) -> bool {
-    date_span(a).0 > date_span(b).1
+    a.span().0 > b.span().1
 }
 
 /// `{…}` (all members) vs `[…]` (one member) — ISO 8601-2 §6.1–6.2.
@@ -1380,22 +1325,27 @@ mod tests {
         assert_eq!(flags, Ok((false, false)));
     }
 
-    /// A month outside 1-12 holds no day: the completion scan only asks of
-    /// calendar months, and anything else answers no rather than some
-    /// month's length.
+    /// A month outside 1-12 holds no day: a sub-year code carrying one is
+    /// refused rather than given some month's length.
     #[test]
-    fn month_admits_day_refuses_a_month_outside_1_12() {
-        let year = YearKind::Standard {
-            negative: false,
-            digits: [Some(2), Some(0), Some(0), Some(1)],
-        };
-        assert!(!month_admits_day(21, 1, year, &mut None));
+    fn a_month_outside_1_12_holds_no_day() {
+        let date = Date::new(
+            Year::from_value(2001).expect("a four-digit year"),
+            DateField::from_value(21).ok(),
+            DateField::from_value(1).ok(),
+        );
+        assert_eq!(date, Err(ValueError::new(ValueError::SUB_YEAR_DAY)));
     }
 
-    /// Only a four-digit year carries a month, so leap-ness is never asked
-    /// of a `Y` year; asked anyway, it answers no rather than guess.
+    /// Only a four-digit year carries a month, so a `Y` year has no leap
+    /// day, one divisible by 400 included.
     #[test]
-    fn a_y_year_is_never_leap_possible() {
-        assert!(!year_leap_possible(YearKind::Big { value: 20_000 }));
+    fn a_y_year_has_no_leap_day() {
+        let date = Date::new(
+            Year::new(YearKind::Big { value: 20_000 }).expect("a year beyond 9999"),
+            DateField::from_value(2).ok(),
+            DateField::from_value(29).ok(),
+        );
+        assert_eq!(date, Err(ValueError::new(ValueError::Y_YEAR_ONLY)));
     }
 }
