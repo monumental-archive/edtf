@@ -137,10 +137,14 @@ against the N-number.
   dates with them. ISO 8601-1 §3.2.6 lists every separator, and no
   typographic dash is among them, so the figure dash, en dash, em dash
   and horizontal bar (U+2012 to U+2015) are range signs and never part of
-  a date: "1000–12 january 1914" → `1000/1914-01-12`. Their two sides go
-  through the same endpoint pairing as a hyphen's, so "1914–18" is
-  `1914/1918`, and "1985–04" is refused: 04 is no elided year, and the
-  dash cannot write April 1985. Recorded so it is not re-proposed: an en
+  a date: "1000–12 january 1914" → `1000/1914-01-12`. The rule that
+  decides every case: **a typographic dash gives exactly what the spaced
+  hyphen " - " gives in its place.** So "1914–18" is `1914/1918`, and
+  "1914–21" keeps both readings N13 gives "1914 - 21". A dash is refused
+  as a date's own separator ("1985–04", "1985–04–12"), as a minus
+  ("–1000"), as a joiner ("9–1989", "mid–1930s") and before a Russian
+  number suffix ("1980–е"); "1930–1940-е", whose suffix has its own
+  hyphen, is `1930/194X`. Recorded so it is not re-proposed: an en
   dash read as a hyphen when the result parses would make a character's
   meaning depend on what follows it, and would report as valid EDTF an
   input that was not; "1985–04" read as April with a note would pick

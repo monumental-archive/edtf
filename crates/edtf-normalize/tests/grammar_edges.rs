@@ -224,11 +224,11 @@ fn full_width_digits_read_as_ascii_and_other_scripts_are_refused() {
     no_match("\u{661}\u{669}\u{661}\u{664}");
 }
 
-/// The en and em dash are not ISO characters, so one is a range sign and is
+/// A typographic dash is no ISO character, so it is a range sign and is
 /// never inside a date (N4).
 #[test]
 fn a_typographic_dash_is_a_range_sign_and_never_inside_a_date() {
-    for dash in ["\u{2012}", "\u{2013}", "\u{2014}", "\u{2015}"] {
+    for dash in DASHES {
         ok(&format!("1914{dash}1918"), "1914/1918");
         ok(&format!("1914{dash}18"), "1914/1918");
         ok(&format!("1000{dash}12 january 1914"), "1000/1914-01-12");
@@ -241,6 +241,84 @@ fn a_typographic_dash_is_a_range_sign_and_never_inside_a_date() {
             NoMatchReason::OutOfGrammar,
         );
     }
+}
+
+/// The four typographic dashes, U+2012 to U+2015 (N4).
+const DASHES: [&str; 4] = ["\u{2012}", "\u{2013}", "\u{2014}", "\u{2015}"];
+
+/// Assert that each dash in place of `{}` gives what ` - ` gives there, and
+/// return that outcome.
+#[track_caller]
+fn dash_outcome(template: &str, opts: Options) -> Outcome {
+    let spaced = normalize_with(&template.replace("{}", " - "), opts);
+    for dash in DASHES {
+        assert_eq!(
+            normalize_with(&template.replace("{}", dash), opts),
+            spaced,
+            "{template:?} written with {dash:?}"
+        );
+    }
+    spaced
+}
+
+/// A dash is refused wherever a spaced hyphen is: it is no date separator,
+/// minus, joiner or suffix hyphen (N4).
+#[track_caller]
+fn refuses_a_dash(template: &str, opts: Options) {
+    assert_eq!(
+        dash_outcome(template, opts),
+        Outcome::NoMatch {
+            reason: NoMatchReason::OutOfGrammar
+        },
+        "input: {template:?}"
+    );
+}
+
+#[test]
+fn a_typographic_dash_is_no_date_separator() {
+    for template in [
+        "1985{}04{}12",
+        "1985{}04{}1990",
+        "before 1985{}04",
+        "1914 or 1985{}04",
+    ] {
+        refuses_a_dash(template, Options::default());
+    }
+}
+
+#[test]
+fn a_typographic_dash_is_no_minus() {
+    for template in ["{}1000", "{}1000{}1990"] {
+        refuses_a_dash(template, Options::default());
+    }
+}
+
+#[test]
+fn a_typographic_dash_joins_no_word_or_number() {
+    for template in ["9{}1989", "1989{}9", "12{}04{}1985", "mid{}1930s"] {
+        refuses_a_dash(template, Options::default());
+    }
+}
+
+#[test]
+fn a_typographic_dash_opens_no_number_suffix() {
+    for template in ["1980{}е", "в 1980{}х", "11{}й век", "1930{}1940{}е"] {
+        refuses_a_dash(template, ru());
+    }
+    // The suffix's own hyphen still binds after a dash that is a range sign.
+    assert!(
+        matches!(dash_outcome("1930{}1940-е", ru()), Outcome::Normalized(n) if n.edtf == "1930/194X")
+    );
+}
+
+#[test]
+fn a_typographic_dash_keeps_both_readings_of_a_collision() {
+    // N13 reports both from the endpoint pairing, not from the sign.
+    ambiguous("1914 - 21", &["1914-21", "1914/1921"]);
+    assert_eq!(
+        dash_outcome("1914{}21", Options::default()),
+        normalize("from 1914 to 21")
+    );
 }
 
 #[test]
