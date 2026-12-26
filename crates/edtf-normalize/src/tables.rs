@@ -8,9 +8,11 @@
 //! one `Lang` const (and its word tables), not touching the grammar.
 //!
 //! Every table is `&'static` so the crate stays `no_std` + zero-dep; lookup
-//! is linear scan, which beats hash machinery at these sizes. All entries are
-//! lowercase (input is lowercased in preprocessing) and dotless where the
-//! comparison strips dots (era phrases, trailing noise).
+//! is linear scan, which beats hash machinery at these sizes. The lexer
+//! (`lexer.rs`) reads the tables to find a token's suffix, and makes a row of
+//! several words one token. All entries are lower case, as a token's folded
+//! text is, and dotless where the comparison ignores dots (era phrases,
+//! trailing noise).
 
 use crate::NumericOrder;
 
@@ -71,8 +73,8 @@ pub(crate) struct Lang {
     pub noise_leading: &'static [&'static str],
     /// Trailing noise dropped before matching, dotless ("гг" for "1918 гг.").
     pub noise_trailing: &'static [&'static str],
-    /// Whole inputs that deliberately return `NoMatch` (N12).
-    pub explicit_no_date: &'static [&'static str],
+    /// Whole inputs that deliberately return `NoMatch` (N12), word by word.
+    pub explicit_no_date: &'static [&'static [&'static str]],
     /// Era phrases as dotless token sequences, longest first; `true` = BC.
     pub eras: &'static [(&'static [&'static str], bool)],
     /// Century keywords following an ordinal ("century", "век"), dotless.
@@ -100,6 +102,38 @@ pub(crate) struct Lang {
     /// Numeric day/month order implied by the language's convention, if any;
     /// "12.04.1985" is unambiguously day-first in Russian usage (N5).
     pub implied_numeric_order: Option<NumericOrder>,
+}
+
+impl Lang {
+    /// `letter` as EDTF writes it: a lookalike as the letter it stands for
+    /// (N18), an ASCII letter in upper case.
+    pub(crate) fn edtf_letter(&self, letter: char) -> char {
+        self.edtf_letters
+            .iter()
+            .find(|&&(lookalike, _)| lookalike == letter)
+            .map_or(letter, |&(_, edtf)| edtf)
+            .to_ascii_uppercase()
+    }
+
+    /// The value of a lower-case Roman digit, Latin or a lookalike of the
+    /// language's script (N15).
+    pub(crate) fn roman_digit(&self, letter: char) -> Option<u32> {
+        Some(match letter {
+            'i' => 1,
+            'v' => 5,
+            'x' => 10,
+            'l' => 50,
+            'c' => 100,
+            'd' => 500,
+            'm' => 1000,
+            other => {
+                self.roman_letters
+                    .iter()
+                    .find(|&&(lookalike, _)| lookalike == other)?
+                    .1
+            }
+        })
+    }
 }
 
 /// Table set for the requested language.
@@ -199,7 +233,13 @@ static EN: Lang = Lang {
     uncertain_trailing: &["maybe", "possibly", "perhaps", "uncertain", "guess"],
     noise_leading: &["the", "in", "on", "of", "year", "dated", "active"],
     noise_trailing: &[],
-    explicit_no_date: &["unknown", "undated", "no date", "n.d.", "n.d"],
+    explicit_no_date: &[
+        &["unknown"],
+        &["undated"],
+        &["no", "date"],
+        &["n.d."],
+        &["n.d"],
+    ],
     eras: &[
         (&["bce"], true),
         (&["bc"], true),
@@ -379,12 +419,15 @@ static RU: Lang = Lang {
         "\u{433}\u{43e}\u{434}\u{430}\u{445}",
     ],
     explicit_no_date: &[
-        "\u{43d}\u{435}\u{438}\u{437}\u{432}\u{435}\u{441}\u{442}\u{43d}\u{43e}",
-        "\u{43d}\u{435}\u{438}\u{437}\u{432}\u{435}\u{441}\u{442}\u{43d}\u{430}",
-        "\u{431}\u{435}\u{437} \u{434}\u{430}\u{442}\u{44b}",
-        "\u{43d}\u{435} \u{434}\u{430}\u{442}\u{438}\u{440}\u{43e}\u{432}\u{430}\u{43d}\u{43e}",
-        "\u{431}.\u{434}.",
-        "\u{431}.\u{434}",
+        &["\u{43d}\u{435}\u{438}\u{437}\u{432}\u{435}\u{441}\u{442}\u{43d}\u{43e}"],
+        &["\u{43d}\u{435}\u{438}\u{437}\u{432}\u{435}\u{441}\u{442}\u{43d}\u{430}"],
+        &["\u{431}\u{435}\u{437}", "\u{434}\u{430}\u{442}\u{44b}"],
+        &[
+            "\u{43d}\u{435}",
+            "\u{434}\u{430}\u{442}\u{438}\u{440}\u{43e}\u{432}\u{430}\u{43d}\u{43e}",
+        ],
+        &["\u{431}.\u{434}."],
+        &["\u{431}.\u{434}"],
     ],
     eras: &[
         (

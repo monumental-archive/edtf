@@ -1,0 +1,1272 @@
+// SPDX-FileCopyrightText: Copyright (c) the edtf contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The one source of boundaries.
+//!
+//! [`lex`] turns an input into tokens before any arm of the grammar runs;
+//! the arms in `engine.rs` read tokens and never the text. The lexer states
+//! which characters are digits, hyphens, spaces and marks ([`class`]),
+//! reads the language's words and suffixes from its [`Lang`] table, and
+//! asks core what one date is. It holds no grammar of its own.
+//!
+//! A *word* is what stands between two blanks: "12", "mid-1930s" and
+//! "c.1860" are one word each, of one, three and two tokens. No arm reads
+//! part of a word it was not cut at. The tokens' typed texts, joined, are
+//! the input.
+
+use core::iter;
+
+use alloc::{string::String, vec::Vec};
+
+use edtf_core::{Edtf, Qualifier};
+
+use crate::{engine::elided_end, tables::Lang};
+
+// ---------------------------------------------------------------------------
+// The character repertoire
+
+/// What a character is, before any word is known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Class {
+    /// Part of a number.
+    Digit,
+    /// Joins a date's components, or separates a range.
+    Hyphen,
+    /// Separates the fields of a numeric date, or an interval's ends.
+    Solidus,
+    /// Separates words, as a space does.
+    Comma,
+    /// Separates words.
+    Space,
+    /// Opens a shortened year ("'80s"), or joins a suffix to it ("1980's").
+    Apostrophe,
+    /// Ends an abbreviation ("jan."), or separates the fields of a numeric
+    /// date. Noise after a word.
+    Stop,
+    /// Noise after a leading word ("circa: 1920").
+    Colon,
+    /// EDTF's qualification symbols, with what each says.
+    Symbol(Qualifier),
+    /// Anything else: a letter of a word.
+    Letter,
+}
+
+/// The characters read as the hyphen: the hyphen-minus, the en dash and the
+/// em dash. Each may stand inside a date unit or separate a range.
+const HYPHENS: [char; 3] = ['-', '\u{2013}', '\u{2014}'];
+
+/// The repertoire: every character with a meaning of its own.
+///
+/// `docs/normalize-notes.md`, "The character repertoire", lists it.
+fn class(c: char) -> Class {
+    let symbol = |uncertain, approximate| {
+        Class::Symbol(Qualifier {
+            uncertain,
+            approximate,
+        })
+    };
+    match c {
+        '0'..='9' => Class::Digit,
+        '/' => Class::Solidus,
+        ',' => Class::Comma,
+        '\'' | '\u{2019}' => Class::Apostrophe,
+        '.' => Class::Stop,
+        ':' => Class::Colon,
+        '?' => symbol(true, false),
+        '~' => symbol(false, true),
+        '%' => symbol(true, true),
+        _ if HYPHENS.contains(&c) => Class::Hyphen,
+        _ if c.is_whitespace() => Class::Space,
+        _ => Class::Letter,
+    }
+}
+
+/// Whether `c` is a hyphen.
+fn is_hyphen(c: char) -> bool {
+    class(c) == Class::Hyphen
+}
+
+/// Whether `c` is a qualification symbol.
+fn is_symbol(c: char) -> bool {
+    matches!(class(c), Class::Symbol(_))
+}
+
+/// `c` as prose is compared: the repertoire's one hyphen and apostrophe,
+/// letters in lower case.
+fn fold(c: char) -> impl DoubleEndedIterator<Item = char> {
+    let one = if is_hyphen(c) {
+        '-'
+    } else if class(c) == Class::Apostrophe {
+        '\''
+    } else {
+        c
+    };
+    one.to_lowercase()
+}
+
+// ---------------------------------------------------------------------------
+// Tokens
+
+/// Digits as written: their number, and how many there are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Digits {
+    /// The number.
+    pub value: u32,
+    /// How many digits it is written with, five at most.
+    pub width: usize,
+}
+
+/// Which of the language's tables hold a number's suffix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Suffix {
+    /// `ordinal_suffixes` ("19th", "11-й").
+    pub ordinal: bool,
+    /// `decade_suffixes` ("1930s", "1980-е").
+    pub decade: bool,
+}
+
+/// What a token is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// A number, with the table suffix attached to it.
+    Number {
+        /// Its digits.
+        digits: Digits,
+        /// Its suffix, if it has one.
+        suffix: Option<Suffix>,
+    },
+    /// A date unit, or any other text core reads as EDTF ([`edtf`] gives the
+    /// value).
+    ///
+    /// `fields` are the numbers of a date unit written in digits alone
+    /// ("1985-04"), which a one-digit day may follow ("1985-04-1").
+    Date {
+        /// The numbers, left to right; none for any other text.
+        fields: Option<Vec<Digits>>,
+    },
+    /// A numeric date written with one of `/` and `.` ("12/04/1985").
+    Numeric {
+        /// Its two or three numbers, left to right.
+        fields: Vec<Digits>,
+    },
+    /// An approximate prefix written onto a number ("c.1860").
+    Prefix,
+    /// A word of the tables, or text nothing reads.
+    Word,
+    /// Several words that one table row holds ("no later than").
+    Phrase(&'static [&'static str]),
+    /// One qualification symbol at the end of a word ("1860?").
+    Symbol(Qualifier),
+    /// A hyphen that is neither inside a date unit nor part of a table word
+    /// or suffix: the only place a range is cut.
+    Hyphen,
+    /// A solidus between two texts that are not one date.
+    Solidus,
+    /// A comma, which separates words as a space does.
+    Comma,
+    /// White space.
+    Space,
+}
+
+/// EDTF that begins at a token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Written {
+    /// How many tokens it is written with: several where a sign ("-0044"),
+    /// a qualifier ("1984?") or an interval's own hyphens are tokens too.
+    pub len: usize,
+    /// The value core reads.
+    pub value: Edtf,
+    /// Whether core reads it only once its letters are folded (N18).
+    pub folded: bool,
+}
+
+/// One token of an input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Token<'text> {
+    /// What it is.
+    pub kind: Kind,
+    /// Its text as typed.
+    pub typed: &'text str,
+    /// Its text as the tables are compared with it: lower case, one hyphen,
+    /// one apostrophe. A phrase is its row's words.
+    pub folded: String,
+    /// Every EDTF text that begins here and that an arm may read whole.
+    pub written: Vec<Written>,
+}
+
+impl Token<'_> {
+    /// Whether it separates words.
+    pub(crate) const fn is_blank(&self) -> bool {
+        matches!(self.kind, Kind::Comma | Kind::Space)
+    }
+
+    /// Its digits and its suffix, if it is a number.
+    pub(crate) const fn number(&self) -> Option<(Digits, Option<Suffix>)> {
+        let Kind::Number { digits, suffix } = self.kind else {
+            return None;
+        };
+        Some((digits, suffix))
+    }
+
+    /// Whether an arm may cut the text here: at a blank or a hyphen.
+    const fn is_cut(&self) -> bool {
+        self.is_blank() || matches!(self.kind, Kind::Hyphen)
+    }
+
+    /// The folded text without its trailing full stops ("jan.", "гг.").
+    pub(crate) fn word(&self) -> &str {
+        self.folded.trim_end_matches('.')
+    }
+
+    /// The word of a token that opens a phrase, where a colon is noise too
+    /// ("circa: 1920").
+    pub(crate) fn heading(&self) -> &str {
+        self.folded.trim_end_matches(':').trim_end_matches('.')
+    }
+
+    /// Whether it is the table row `row`: the phrase itself, or the row's one
+    /// word.
+    pub(crate) fn is_row(&self, row: &[&str], stops: Stops) -> bool {
+        match (&self.kind, row) {
+            (Kind::Phrase(phrase), _) => *phrase == row,
+            (_, [word]) => self.is(word, stops),
+            _ => false,
+        }
+    }
+
+    /// Whether it is `word`.
+    pub(crate) fn is(&self, word: &str, stops: Stops) -> bool {
+        match stops {
+            Stops::Kept => self.folded == word,
+            Stops::EndIgnored => self.word() == word,
+            Stops::Ignored => self.folded.chars().filter(|&c| c != '.').eq(word.chars()),
+        }
+    }
+}
+
+/// What a token's full stops are when it is compared with a table word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stops {
+    /// Part of the word ("n.d.").
+    Kept,
+    /// Noise at its end ("jan.").
+    EndIgnored,
+    /// Noise anywhere: "н.э." is "нэ", "b.c." is "bc".
+    Ignored,
+}
+
+/// `tokens` without the blanks before them.
+fn after_blanks<'list, 'text>(mut tokens: &'list [Token<'text>]) -> &'list [Token<'text>] {
+    while let Some((_, rest)) = tokens.split_first().filter(|(first, _)| first.is_blank()) {
+        tokens = rest;
+    }
+    tokens
+}
+
+/// `tokens` without the blanks around them.
+pub(crate) fn trimmed<'list, 'text>(list: &'list [Token<'text>]) -> &'list [Token<'text>] {
+    let mut tokens = after_blanks(list);
+    while let Some((_, rest)) = tokens.split_last().filter(|(last, _)| last.is_blank()) {
+        tokens = rest;
+    }
+    tokens
+}
+
+/// The first word of `tokens` where it is one token, and what follows it.
+pub(crate) fn first_word<'list, 'text>(
+    tokens: &'list [Token<'text>],
+) -> Option<(&'list Token<'text>, &'list [Token<'text>])> {
+    let (first, rest) = after_blanks(tokens).split_first()?;
+    let whole = rest.first().is_none_or(Token::is_blank);
+    whole.then(|| (first, trimmed(rest)))
+}
+
+/// The last word of `tokens` where it is one token, and what precedes it.
+pub(crate) fn last_word<'list, 'text>(
+    tokens: &'list [Token<'text>],
+) -> Option<(&'list [Token<'text>], &'list Token<'text>)> {
+    let (last, rest) = trimmed(tokens).split_last()?;
+    let whole = rest.last().is_none_or(Token::is_blank);
+    whole.then(|| (trimmed(rest), last))
+}
+
+/// The most tokens of a word that an arm reads by its parts: the three
+/// numbers of a date written with hyphens and the two between them
+/// ("12-04-1985").
+///
+/// A longer word that reads does so another way: as one EDTF text
+/// ("1985-04-12/1990-05-06", [`edtf`]), or as a range, whose arm cuts it at
+/// a hyphen and reads each side ("9-1989-9-1990").
+const WORD_TOKENS: usize = 5;
+
+/// The words of `tokens`, left to right.
+///
+/// A word is given up to one token more than [`WORD_TOKENS`], which is
+/// enough to tell that no arm reads it, and the rest of it as further
+/// words. Every hyphen of a long word is tried as a range, so reading the
+/// whole word each time would take the square of its length.
+pub(crate) fn words<'list, 'text>(
+    tokens: &'list [Token<'text>],
+) -> impl Iterator<Item = &'list [Token<'text>]> {
+    let mut rest = after_blanks(tokens);
+    iter::from_fn(move || {
+        let held = rest.iter().take(WORD_TOKENS.saturating_add(1));
+        let end = held.take_while(|token| !token.is_blank()).count();
+        let (word, after_word) = rest.split_at_checked(end)?;
+        rest = after_blanks(after_word);
+        (!word.is_empty()).then_some(word)
+    })
+}
+
+/// What stands on each side of every token that `separates`: a whole word
+/// ("to", "or"), left to right.
+pub(crate) fn sides<'list, 'text>(
+    tokens: &'list [Token<'text>],
+    separates: impl Fn(&Token<'text>) -> bool,
+) -> impl Iterator<Item = [&'list [Token<'text>]; 2]> {
+    (0..tokens.len()).filter_map(move |at| {
+        let (left, from) = tokens.split_at_checked(at)?;
+        let (word, right) = from.split_first()?;
+        let whole =
+            left.last().is_none_or(Token::is_blank) && right.first().is_none_or(Token::is_blank);
+        (whole && separates(word)).then_some([left, right])
+    })
+}
+
+/// The EDTF value `tokens` are, taken whole.
+pub(crate) fn edtf<'list>(tokens: &'list [Token<'_>]) -> Option<&'list Written> {
+    let first = tokens.first()?;
+    first.written.iter().find(|w| w.len == tokens.len())
+}
+
+// ---------------------------------------------------------------------------
+// Text, compared with a table
+
+/// `text` cut before its first character that `keep` refuses.
+fn cut_while(text: &str, keep: impl Fn(char) -> bool) -> (&str, &str) {
+    text.split_at(text.find(|c| !keep(c)).unwrap_or(text.len()))
+}
+
+/// What follows `word` where `text`, folded, starts with it.
+fn after<'text>(text: &'text str, word: &str) -> Option<&'text str> {
+    let mut rest = text.chars();
+    let mut expected = word.chars();
+    while !expected.as_str().is_empty() {
+        for letter in fold(rest.next()?) {
+            if expected.next()? != letter {
+                return None;
+            }
+        }
+    }
+    Some(rest.as_str())
+}
+
+/// What precedes `word` where `text`, folded, ends with it.
+fn before<'text>(text: &'text str, word: &str) -> Option<&'text str> {
+    let mut rest = text.chars();
+    let mut expected = word.chars();
+    while !expected.as_str().is_empty() {
+        for letter in fold(rest.next_back()?).rev() {
+            if expected.next_back()? != letter {
+                return None;
+            }
+        }
+    }
+    Some(rest.as_str())
+}
+
+/// Whether `text`, folded, is `word`.
+fn is(text: &str, word: &str) -> bool {
+    after(text, word).is_some_and(str::is_empty)
+}
+
+/// `text` as digits: one to five of them and nothing else.
+fn digits(text: &str) -> Option<Digits> {
+    let width = text.len();
+    let all = text.chars().all(|c| class(c) == Class::Digit);
+    let value = text.parse().ok().filter(|_| all && width <= 5)?;
+    Some(Digits { value, width })
+}
+
+/// The one place text is read as EDTF (N18).
+///
+/// It is tried as typed, then folded: the language's lookalike letters read
+/// as the EDTF letters they stand for, and ASCII letters upper-cased. The
+/// flag says whether the fold was needed.
+fn read_edtf(text: &str, lang: &Lang) -> Option<(Edtf, bool)> {
+    let typed: String = text
+        .chars()
+        .map(|c| if is_hyphen(c) { '-' } else { c })
+        .collect();
+    if let Ok(value) = Edtf::parse(&typed) {
+        return Some((value, false));
+    }
+    let folded: String = typed.chars().map(|c| lang.edtf_letter(c)).collect();
+    if folded == typed {
+        return None;
+    }
+    Some((Edtf::parse(&folded).ok()?, true))
+}
+
+/// Whether `text` is `NNNN-NN` with a sub-year code 21 to 41 that is also
+/// an elided end year ("1914-21").
+///
+/// It is no EDTF token: the range grammar reads its hyphen, and gives both
+/// readings where a span may stand (N13).
+fn collides(text: &str) -> bool {
+    let (year, rest) = cut_while(text, |c| !is_hyphen(c));
+    let Some((start, end)) = digits(year).zip(rest.strip_prefix(is_hyphen).and_then(digits)) else {
+        return false;
+    };
+    start.width == 4
+        && end.width == 2
+        && u8::try_from(end.value).is_ok_and(|code| {
+            (21..=41).contains(&code) && elided_end(i64::from(start.value), code).is_some()
+        })
+}
+
+/// The most hyphens in one date: its sign, and one on each side of its
+/// month.
+const DATE_HYPHENS: usize = 3;
+
+/// `text` cut at each hyphen that can end one date, then at its own end:
+/// the pieces a date unit or a table word with a hyphen may be, shortest
+/// first, each with what follows it.
+fn heads(text: &str) -> impl DoubleEndedIterator<Item = (&str, &str)> {
+    let mut ends: Vec<usize> = text
+        .char_indices()
+        .filter(|&(_, c)| is_hyphen(c))
+        .map(|(at, _)| at)
+        .take(DATE_HYPHENS.saturating_add(1))
+        .collect();
+    if ends.len() <= DATE_HYPHENS {
+        ends.push(text.len());
+    }
+    ends.into_iter().map(|end| text.split_at(end))
+}
+
+// ---------------------------------------------------------------------------
+// The lexer
+
+/// `input` as tokens, by the tables of `lang`.
+pub(crate) fn lex<'text>(input: &'text str, lang: &Lang) -> Vec<Token<'text>> {
+    let mut lexer = Lexer {
+        lang,
+        tokens: Vec::new(),
+    };
+    let mut rest = input;
+    while !rest.is_empty() {
+        let (space, after_space) = cut_while(rest, |c| class(c) == Class::Space);
+        let (run, after_run) = cut_while(after_space, |c| class(c) != Class::Space);
+        lexer.push(Kind::Space, space);
+        lexer.run(run);
+        rest = after_run;
+    }
+    join_phrases(input, lexer.tokens, lang)
+}
+
+/// The tokens read so far.
+struct Lexer<'text, 'lang> {
+    /// The tables read from.
+    lang: &'lang Lang,
+    /// The tokens, left to right.
+    tokens: Vec<Token<'text>>,
+}
+
+impl<'text> Lexer<'text, '_> {
+    /// Add a token, unless its text is empty.
+    fn push(&mut self, kind: Kind, typed: &'text str) {
+        if !typed.is_empty() {
+            self.tokens.push(Token {
+                kind,
+                typed,
+                folded: typed.chars().flat_map(fold).collect(),
+                written: Vec::new(),
+            });
+        }
+    }
+
+    /// Read the text between two spaces.
+    ///
+    /// A set or a datetime is one token, its commas and hyphens its own
+    /// (N18); any other comma separates words.
+    fn run(&mut self, run: &'text str) {
+        if matches!(
+            read_edtf(run, self.lang),
+            Some((Edtf::Set(_) | Edtf::DateTime(_), _))
+        ) {
+            let first = self.tokens.len();
+            self.push(Kind::Date { fields: None }, run);
+            self.write(run, first);
+            return;
+        }
+        let mut rest = run;
+        while !rest.is_empty() {
+            let (word, after_word) = cut_while(rest, |c| class(c) != Class::Comma);
+            self.word(word);
+            let (comma, after_comma) = cut_while(after_word, |c| class(c) == Class::Comma);
+            self.push(Kind::Comma, comma);
+            rest = after_comma;
+        }
+    }
+
+    /// Read one word: its pieces and the hyphens between them.
+    fn word(&mut self, word: &'text str) {
+        let first = self.tokens.len();
+        let mut rest = self.piece(word);
+        while let Some(hyphen) = rest.chars().next() {
+            let (typed, after_hyphen) = rest.split_at(hyphen.len_utf8());
+            self.push(Kind::Hyphen, typed);
+            rest = self.piece(after_hyphen);
+        }
+        self.write(word, first);
+    }
+
+    /// Read what `text` starts with, up to a hyphen that may separate a
+    /// range or the end. What is left is empty or starts with that hyphen.
+    fn piece(&mut self, text: &'text str) -> &'text str {
+        let (prefix, number) = self.prefix(text).unwrap_or(("", text));
+        self.push(Kind::Prefix, prefix);
+        let found = heads(number).rfind(|&(unit, rest)| self.is_unit(unit, rest));
+        if let Some((unit, rest)) = found {
+            let date = unit.trim_end_matches(is_symbol);
+            let fields = date.split(is_hyphen).map(digits).collect();
+            self.push(Kind::Date { fields }, date);
+            self.symbols(unit, date);
+            return rest;
+        }
+        // A hyphen inside a suffix or a table word ("11-й", "twenty-first")
+        // is part of it.
+        let (piece, rest) = heads(number)
+            .rfind(|&(head, _)| {
+                let core = head.trim_end_matches(is_symbol);
+                self.numeral(core).is_some() || self.lettered(core).is_some()
+            })
+            .or_else(|| heads(number).next())
+            .unwrap_or((number, ""));
+        let core = piece.trim_end_matches(is_symbol);
+        self.core(core);
+        self.symbols(piece, core);
+        rest
+    }
+
+    /// Add the symbols `text` ends with, after `core`.
+    fn symbols(&mut self, text: &'text str, core: &str) {
+        let mut rest = text.strip_prefix(core).unwrap_or_default();
+        while let Some(symbol) = rest.chars().next() {
+            let (typed, after_symbol) = rest.split_at(symbol.len_utf8());
+            if let Class::Symbol(qualifier) = class(symbol) {
+                self.push(Kind::Symbol(qualifier), typed);
+            }
+            rest = after_symbol;
+        }
+    }
+
+    /// Read a piece without its symbols: one token, or the texts between
+    /// its solidi.
+    fn core(&mut self, core: &'text str) {
+        let whole = self
+            .numeral(core)
+            .or_else(|| read_edtf(core, self.lang).map(|_| Kind::Date { fields: None }))
+            .or_else(|| numeric(core));
+        if let Some(kind) = whole {
+            self.push(kind, core);
+            return;
+        }
+        let mut rest = core;
+        while !rest.is_empty() {
+            let (part, after_part) = cut_while(rest, |c| class(c) != Class::Solidus);
+            if let Some((ordinal, kind, letter)) = self.lettered(part) {
+                self.push(kind, ordinal);
+                self.push(Kind::Word, letter);
+            } else {
+                let kind = self.numeral(part).or_else(|| numeric(part));
+                self.push(kind.unwrap_or(Kind::Word), part);
+            }
+            let (solidus, after_solidus) = cut_while(after_part, |c| class(c) == Class::Solidus);
+            self.push(Kind::Solidus, solidus);
+            rest = after_solidus;
+        }
+    }
+
+    /// The approximate prefix written onto a number that `text` starts with
+    /// ("c.1860"), and what follows it.
+    fn prefix(&self, text: &'text str) -> Option<(&'text str, &'text str)> {
+        let number = self
+            .lang
+            .approx_attached
+            .iter()
+            .filter_map(|prefix| after(text, prefix))
+            .find(|rest| rest.starts_with(|c| class(c) == Class::Digit))?;
+        Some((text.strip_suffix(number)?, number))
+    }
+
+    /// Whether `unit`, its trailing symbols aside, is a date unit (N4).
+    ///
+    /// Core reads it as one date with a month, season or sub-year code. It
+    /// never ends at a hyphen that opens a number suffix.
+    fn is_unit(&self, unit: &str, rest: &str) -> bool {
+        let date = unit.trim_end_matches(is_symbol);
+        date.contains(is_hyphen)
+            && !self.opens_suffix(rest)
+            && !collides(date)
+            && matches!(
+                read_edtf(date, self.lang),
+                Some((Edtf::Date(value), _)) if value.month().is_some()
+            )
+    }
+
+    /// Whether `rest` starts with one of the language's hyphen suffixes
+    /// ("-й" in "11-й", "-е" in "1980-е"), whole. That hyphen binds the
+    /// number before it.
+    fn opens_suffix(&self, rest: &str) -> bool {
+        self.lang
+            .ordinal_suffixes
+            .iter()
+            .chain(self.lang.decade_suffixes)
+            .filter(|suffix| suffix.starts_with(is_hyphen))
+            .filter_map(|suffix| after(rest, suffix))
+            .any(|end| end.is_empty() || end.starts_with(|c| is_hyphen(c) || is_symbol(c)))
+    }
+
+    /// `text` as a number with or without a suffix, or as an ordinal word.
+    fn numeral(&self, text: &str) -> Option<Kind> {
+        self.number(text).or_else(|| {
+            let ordinals = self.lang.ordinal_words;
+            ordinals
+                .iter()
+                .any(|&(word, _)| is(text, word))
+                .then_some(Kind::Word)
+        })
+    }
+
+    /// `text` as a number: digits, and a suffix of the tables. An
+    /// apostrophe may open a decade ("'80s").
+    fn number(&self, text: &str) -> Option<Kind> {
+        let shortened = text.strip_prefix(|c| class(c) == Class::Apostrophe);
+        let (number, rest) = cut_while(shortened.unwrap_or(text), |c| class(c) == Class::Digit);
+        let held = |suffixes: &[&str]| suffixes.iter().any(|suffix| is(rest, suffix));
+        let suffix = Suffix {
+            ordinal: shortened.is_none() && held(self.lang.ordinal_suffixes),
+            decade: held(self.lang.decade_suffixes),
+        };
+        let suffixed = suffix.ordinal || suffix.decade;
+        let plain = shortened.is_none() && rest.is_empty();
+        (suffixed || plain).then_some(Kind::Number {
+            digits: digits(number)?,
+            suffix: suffixed.then_some(suffix),
+        })
+    }
+
+    /// `text` as an ordinal with a one-letter century word written onto it
+    /// ("19c", "XIXв."): the ordinal, its kind and the letter.
+    fn lettered(&self, text: &'text str) -> Option<(&'text str, Kind, &'text str)> {
+        let bare = text.trim_end_matches(|c| class(c) == Class::Stop);
+        let ordinal = self
+            .lang
+            .century_words
+            .iter()
+            .filter(|word| word.chars().count() == 1)
+            .find_map(|letter| before(bare, letter))?;
+        let kind = self
+            .numeral(ordinal)
+            .or_else(|| self.is_roman(ordinal).then_some(Kind::Word))?;
+        Some((ordinal, kind, text.strip_prefix(ordinal)?))
+    }
+
+    /// Whether `text` is letters the language reads as Roman digits (N15).
+    fn is_roman(&self, text: &str) -> bool {
+        self.lang.roman_centuries
+            && !text.is_empty()
+            && text
+                .chars()
+                .flat_map(fold)
+                .all(|letter| self.lang.roman_digit(letter).is_some())
+    }
+
+    /// Record every EDTF text in `word`, whose tokens start at `first`.
+    ///
+    /// One may begin where an arm may start to read: at the word's start,
+    /// after an approximate prefix or after a hyphen.
+    fn write(&mut self, word: &str, first: usize) {
+        let tokens = self.tokens.get(first..).unwrap_or_default();
+        let mut found = Vec::with_capacity(tokens.len());
+        let mut rest = word;
+        let mut before: Option<&Kind> = None;
+        for (at, token) in tokens.iter().enumerate() {
+            let from = tokens.get(at..).unwrap_or_default();
+            let whole = before.is_none_or(|kind| *kind == Kind::Prefix);
+            found.push(if whole || before == Some(&Kind::Hyphen) {
+                written(rest, from, whole, self.lang)
+            } else {
+                Vec::new()
+            });
+            rest = rest.strip_prefix(token.typed).unwrap_or_default();
+            before = Some(&token.kind);
+        }
+        for (token, texts) in self.tokens.iter_mut().skip(first).zip(found) {
+            token.written = texts;
+        }
+    }
+}
+
+/// Every EDTF text that begins at the first of `tokens`, which are `text`
+/// and end a word.
+///
+/// A text ends where an arm may cut: before a hyphen or at the word's end,
+/// with its trailing symbols or without them. A date that is no unit holds
+/// one hyphen token at most, its sign ("-0044") or the one before a
+/// colliding code ("1914-21?"), so two ends are enough; a `whole` word may
+/// be an interval, which holds more.
+fn written(text: &str, tokens: &[Token<'_>], whole: bool, lang: &Lang) -> Vec<Written> {
+    let len = tokens.len();
+    let hyphens = tokens
+        .iter()
+        .enumerate()
+        .skip(1)
+        .filter(|(_, token)| token.kind == Kind::Hyphen)
+        .map(|(at, _)| at);
+    let mut ends: Vec<usize> = hyphens.chain(iter::once(len)).take(2).collect();
+    if whole && !ends.contains(&len) {
+        ends.push(len);
+    }
+    let read = |count: usize| {
+        let width = tokens
+            .iter()
+            .take(count)
+            .map(|token| token.typed.len())
+            .sum();
+        let (edtf, _) = text.split_at_checked(width)?;
+        let (value, folded) = read_edtf(edtf, lang).filter(|_| !collides(edtf))?;
+        Some(Written {
+            len: count,
+            value,
+            folded,
+        })
+    };
+    ends.into_iter()
+        .filter_map(|end| tokens.get(..end))
+        .flat_map(|held| {
+            let symbols = held
+                .iter()
+                .rev()
+                .take_while(|token| matches!(token.kind, Kind::Symbol(_)))
+                .count();
+            // EDTF ends with one symbol at most ("1984?").
+            let bare = held.len().saturating_sub(symbols);
+            [Some(bare), (symbols > 0).then_some(bare.saturating_add(1))]
+        })
+        .flatten()
+        .filter_map(read)
+        .collect()
+}
+
+/// `text` as a numeric date: two or three numbers separated by one of `/`
+/// and `.`.
+fn numeric(text: &str) -> Option<Kind> {
+    [Class::Solidus, Class::Stop]
+        .into_iter()
+        .find_map(|separator| {
+            let fields: Vec<Digits> = text
+                .split(|c| class(c) == separator)
+                .map(digits)
+                .collect::<Option<_>>()?;
+            matches!(fields.len(), 2 | 3).then_some(Kind::Numeric { fields })
+        })
+}
+
+// ---------------------------------------------------------------------------
+// Phrases
+
+/// `tokens` with every run of words that one table row holds made one
+/// token, the longest row first.
+fn join_phrases<'text>(
+    input: &'text str,
+    tokens: Vec<Token<'text>>,
+    lang: &Lang,
+) -> Vec<Token<'text>> {
+    let mut joined: Vec<Token<'text>> = Vec::with_capacity(tokens.len());
+    let mut rest = tokens.into_iter();
+    let mut at = 0_usize;
+    loop {
+        let phrase = joined
+            .last()
+            .is_none_or(Token::is_cut)
+            .then(|| phrase_at(rest.as_slice(), lang))
+            .flatten();
+        let next = match phrase {
+            Some((row, len)) => {
+                let width = rest.by_ref().take(len).map(|token| token.typed.len()).sum();
+                input
+                    .split_at_checked(at)
+                    .and_then(|(_, from)| from.split_at_checked(width))
+                    .map(|(typed, _)| Token {
+                        kind: Kind::Phrase(row),
+                        typed,
+                        folded: row.join(" "),
+                        written: Vec::new(),
+                    })
+            }
+            None => rest.next(),
+        };
+        let Some(token) = next else {
+            return joined;
+        };
+        at = at.saturating_add(token.typed.len());
+        joined.push(token);
+    }
+}
+
+/// The longest row of several words that `tokens` start with, and how many
+/// tokens it takes.
+fn phrase_at(tokens: &[Token<'_>], lang: &Lang) -> Option<(&'static [&'static str], usize)> {
+    let eras = lang.eras.iter().map(|&(row, _)| (row, Stops::Ignored));
+    let modifiers = lang
+        .modifiers
+        .iter()
+        .map(|&(row, _)| (row, Stops::EndIgnored));
+    let opens = lang
+        .open_phrases
+        .iter()
+        .map(|&(row, _)| (row, Stops::EndIgnored));
+    let undated = lang.explicit_no_date.iter().map(|&row| (row, Stops::Kept));
+    eras.chain(modifiers)
+        .chain(opens)
+        .chain(undated)
+        .filter(|(row, _)| row.len() > 1)
+        .filter_map(|(row, stops)| Some((row, row_length(tokens, row, stops)?)))
+        .max_by_key(|(row, _)| row.len())
+}
+
+/// How many tokens `row` takes where `tokens` start with its words, each a
+/// whole word. Blanks may stand between two of them, never before the first.
+fn row_length(tokens: &[Token<'_>], row: &[&str], stops: Stops) -> Option<usize> {
+    let mut len = 0;
+    let mut rest = tokens;
+    for word in row {
+        let (first, after_word) = rest.split_first()?;
+        let ends = after_word
+            .first()
+            .is_none_or(|next| next.is_cut() || matches!(next.kind, Kind::Symbol(_)));
+        if !first.is(word, stops) || !ends {
+            return None;
+        }
+        len = tokens.len().checked_sub(after_word.len())?;
+        rest = after_blanks(after_word);
+    }
+    Some(len)
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::{format, string::ToString as _, vec};
+
+    use super::*;
+    use crate::{Language, tables::lang_for};
+
+    fn en(input: &str) -> Vec<Token<'_>> {
+        lex(input, lang_for(Language::English))
+    }
+
+    fn ru(input: &str) -> Vec<Token<'_>> {
+        lex(input, lang_for(Language::Russian))
+    }
+
+    /// Each token's typed text, a blank in square brackets.
+    fn cut(tokens: &[Token<'_>]) -> Vec<String> {
+        tokens
+            .iter()
+            .map(|token| {
+                if token.is_blank() {
+                    format!("[{}]", token.typed)
+                } else {
+                    String::from(token.typed)
+                }
+            })
+            .collect()
+    }
+
+    /// Every EDTF text the first token opens: its tokens, its value and
+    /// whether its letters were folded.
+    fn opened(tokens: &[Token<'_>]) -> Vec<(usize, String, bool)> {
+        let texts = tokens.first().map(|token| token.written.as_slice());
+        texts
+            .unwrap_or_default()
+            .iter()
+            .map(|w| (w.len, w.value.to_string(), w.folded))
+            .collect()
+    }
+
+    fn number(value: u32, width: usize, suffix: Option<Suffix>) -> Kind {
+        Kind::Number {
+            digits: Digits { value, width },
+            suffix,
+        }
+    }
+
+    fn kind(tokens: &[Token<'_>], at: usize) -> Option<Kind> {
+        tokens.get(at).map(|token| token.kind.clone())
+    }
+
+    #[test]
+    fn the_repertoire_is_what_the_notes_list() {
+        for hyphen in ['-', '\u{2013}', '\u{2014}'] {
+            assert_eq!(class(hyphen), Class::Hyphen);
+        }
+        // Not read as a hyphen: the hyphen U+2010, the minus sign U+2212.
+        for letter in ['\u{2010}', '\u{2212}', 'a', '\u{660}', '[', ';'] {
+            assert_eq!(class(letter), Class::Letter);
+        }
+        for space in [' ', '\t', '\n', '\u{a0}', '\u{2009}', '\u{3000}'] {
+            assert_eq!(class(space), Class::Space);
+        }
+        for digit in '0'..='9' {
+            assert_eq!(class(digit), Class::Digit);
+        }
+        for apostrophe in ['\'', '\u{2019}'] {
+            assert_eq!(class(apostrophe), Class::Apostrophe);
+        }
+        assert_eq!(
+            ['/', ',', '.', ':'].map(class),
+            [Class::Solidus, Class::Comma, Class::Stop, Class::Colon]
+        );
+        for (symbol, uncertain, approximate) in
+            [('?', true, false), ('~', false, true), ('%', true, true)]
+        {
+            assert_eq!(
+                class(symbol),
+                Class::Symbol(Qualifier {
+                    uncertain,
+                    approximate
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn the_typed_texts_joined_are_the_input() {
+        for input in [
+            "",
+            "  From 12 April, 1985 \u{2014} c.1990?? ",
+            "no,  LATER\tthan 1984?/2004~",
+            "[1667,1668..] or 1985-04-12T10:10:10Z",
+            "-1990--1985/,/x",
+            "до н. э.-первая половина XIXв.",
+        ] {
+            for tokens in [en(input), ru(input)] {
+                let joined: String = tokens.iter().map(|token| token.typed).collect();
+                assert_eq!(joined, input);
+            }
+        }
+    }
+
+    #[test]
+    fn folded_text_is_lower_case_with_one_hyphen_and_apostrophe() {
+        let tokens = en("JUNE\u{2013}1980\u{2019}S");
+        let folded: Vec<&str> = tokens.iter().map(|t| t.folded.as_str()).collect();
+        assert_eq!(folded, ["june", "-", "1980's"]);
+    }
+
+    #[test]
+    fn a_number_holds_its_suffix() {
+        let ordinal = Some(Suffix {
+            ordinal: true,
+            decade: false,
+        });
+        let decade = Some(Suffix {
+            ordinal: false,
+            decade: true,
+        });
+        let either = Some(Suffix {
+            ordinal: true,
+            decade: true,
+        });
+        for (input, expected) in [
+            ("1985", number(1985, 4, None)),
+            ("04", number(4, 2, None)),
+            ("12345", number(12345, 5, None)),
+            ("19th", number(19, 2, ordinal)),
+            ("1930s", number(1930, 4, decade)),
+            ("1930's", number(1930, 4, decade)),
+            ("'80s", number(80, 2, decade)),
+        ] {
+            assert_eq!(kind(&en(input), 0), Some(expected), "{input}");
+            assert_eq!(en(input).len(), 1, "{input}");
+        }
+        for (input, expected) in [
+            ("11-й", number(11, 2, ordinal)),
+            ("11\u{2013}Й", number(11, 2, ordinal)),
+            ("80-х", number(80, 2, decade)),
+            ("1980-е", number(1980, 4, either)),
+            // An apostrophe opens a decade only.
+            ("'80-е", number(80, 2, decade)),
+        ] {
+            assert_eq!(kind(&ru(input), 0), Some(expected), "{input}");
+            assert_eq!(ru(input).len(), 1, "{input}");
+        }
+        for word in ["123456", "'80", "19x", "19thx", "th", "''80s"] {
+            assert_eq!(kind(&en(word), 0), Some(Kind::Word), "{word}");
+        }
+    }
+
+    #[test]
+    fn a_hyphen_outside_a_unit_and_a_suffix_is_a_token() {
+        assert_eq!(cut(&en("9-1989")), ["9", "-", "1989"]);
+        assert_eq!(cut(&en("1914-9-1989")), ["1914", "-", "9", "-", "1989"]);
+        assert_eq!(cut(&en("mid-1930s")), ["mid", "-", "1930s"]);
+        assert_eq!(cut(&en("1985 -1990")), ["1985", "[ ]", "-", "1990"]);
+        assert_eq!(cut(&en("1--2-")), ["1", "-", "-", "2", "-"]);
+        assert_eq!(cut(&ru("11-й-12-й")), ["11-й", "-", "12-й"]);
+        assert_eq!(kind(&en("9\u{2014}1989"), 1), Some(Kind::Hyphen));
+    }
+
+    #[test]
+    fn a_date_unit_is_the_longest_date_with_a_month() {
+        for (input, expected) in [
+            ("1985-04-1990", vec!["1985-04", "-", "1990"]),
+            ("1985-04-12-1986", vec!["1985-04-12", "-", "1986"]),
+            ("-1985-04-12-1986", vec!["-1985-04-12", "-", "1986"]),
+            ("xxxx-01-1985", vec!["xxxx-01", "-", "1985"]),
+            ("1990-1985-04-12", vec!["1990", "-", "1985-04-12"]),
+            ("1985-04?-1990", vec!["1985-04", "?", "-", "1990"]),
+            // A colliding sub-year code is the range grammar's (N13); one
+            // that no elided year can be is not.
+            ("1914-21", vec!["1914", "-", "21"]),
+            ("1985-21", vec!["1985-21"]),
+            ("1914-41", vec!["1914", "-", "41"]),
+            ("1941-41", vec!["1941-41"]),
+            ("0000-21", vec!["0000-21"]),
+        ] {
+            assert_eq!(cut(&en(input)), expected, "{input}");
+        }
+        let digits = |value, width| Digits { value, width };
+        assert_eq!(
+            kind(&en("1985-04-1"), 0),
+            Some(Kind::Date {
+                fields: Some(vec![digits(1985, 4), digits(4, 2)])
+            })
+        );
+        assert_eq!(kind(&en("198X-04"), 0), Some(Kind::Date { fields: None }));
+    }
+
+    #[test]
+    fn a_unit_never_ends_before_a_number_suffix() {
+        for (input, expected) in [
+            ("1000-11-й", vec!["1000", "-", "11-й"]),
+            ("1000-11-й-12", vec!["1000", "-", "11-й", "-", "12"]),
+            ("1000-11-й?", vec!["1000", "-", "11-й", "?"]),
+            ("1000-11-йв", vec!["1000-11", "-", "йв"]),
+            ("1000-11-12", vec!["1000-11-12"]),
+        ] {
+            assert_eq!(cut(&ru(input)), expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn edtf_that_is_no_unit_is_one_token_too() {
+        for input in [
+            "198X",
+            "1984/2004",
+            "1984?/2004",
+            "[1667-12-01,1668]",
+            "{1667,1668-12..}",
+            "1985-04-12T10:10:10-05:00",
+        ] {
+            let tokens = en(input);
+            assert_eq!(cut(&tokens), [input]);
+            assert_eq!(kind(&tokens, 0), Some(Kind::Date { fields: None }));
+            assert_eq!(opened(&tokens), [(1, String::from(input), false)]);
+        }
+        // A comma after one separates it, as after any word.
+        assert_eq!(cut(&en("1984/2004,")), ["1984/2004", "[,]"]);
+    }
+
+    #[test]
+    fn edtf_written_with_several_tokens_is_known_at_its_first() {
+        let text = String::from;
+        for (input, expected) in [
+            ("1985", vec![(1, text("1985"), false)]),
+            ("-0044", vec![(2, text("-0044"), false)]),
+            (
+                "-0044~",
+                vec![(2, text("-0044"), false), (3, text("-0044~"), false)],
+            ),
+            (
+                "1984??",
+                vec![(1, text("1984"), false), (2, text("1984?"), false)],
+            ),
+            ("y-17000", vec![(3, text("Y-17000"), true)]),
+            (
+                "1914-21?",
+                vec![(1, text("1914"), false), (4, text("1914-21?"), false)],
+            ),
+            // An interval's own hyphens may still separate a range.
+            (
+                "1985-04-12/1990-05-06",
+                vec![
+                    (1, text("1985-04"), false),
+                    (3, text("1985-04-12/1990"), false),
+                    (7, text("1985-04-12/1990-05-06"), false),
+                ],
+            ),
+            ("19", vec![]),
+        ] {
+            assert_eq!(opened(&en(input)), expected, "{input}");
+        }
+        let range = en("1914-1918");
+        assert_eq!(
+            range.get(2..).map(opened),
+            Some(vec![(1, text("1918"), false)])
+        );
+        // After a hyphen stands a range's end, which is one date: a longer
+        // interval is read at a word's start only.
+        let after_hyphen = en("1-1985-04-12/1990-05-06");
+        assert_eq!(
+            after_hyphen.get(2..).map(opened),
+            Some(vec![
+                (1, text("1985-04"), false),
+                (3, text("1985-04-12/1990"), false)
+            ])
+        );
+        // What stands inside a word opens nothing.
+        let lettered = ru("хххв");
+        assert_eq!(lettered.get(1..).map(opened), Some(vec![]));
+    }
+
+    #[test]
+    fn a_numeric_date_has_two_or_three_fields_and_one_separator() {
+        let fields = |numbers: &[(u32, usize)]| {
+            Some(Kind::Numeric {
+                fields: numbers
+                    .iter()
+                    .map(|&(value, width)| Digits { value, width })
+                    .collect(),
+            })
+        };
+        assert_eq!(
+            kind(&en("12/04/1985"), 0),
+            fields(&[(12, 2), (4, 2), (1985, 4)])
+        );
+        assert_eq!(kind(&en("4.1985"), 0), fields(&[(4, 1), (1985, 4)]));
+        for word in ["1.2.3.4", "12.04.", "1.2x", ".", "+4.1985", "123456.1985"] {
+            assert_eq!(kind(&en(word), 0), Some(Kind::Word), "{word}");
+        }
+        assert_eq!(cut(&en("12.04/1985")), ["12.04", "/", "1985"]);
+        assert_eq!(cut(&en("june//july/")), ["june", "//", "july", "/"]);
+        assert_eq!(kind(&en("june/july"), 1), Some(Kind::Solidus));
+    }
+
+    #[test]
+    fn a_prefix_is_cut_from_the_number_it_is_written_onto() {
+        assert_eq!(cut(&en("ca.1860-c1865")), ["ca.", "1860", "-", "c", "1865"]);
+        assert_eq!(cut(&en("Circa1860")), ["Circa", "1860"]);
+        assert_eq!(kind(&en("c.1860"), 0), Some(Kind::Prefix));
+        assert_eq!(cut(&en("c.1985-04-1990")), ["c.", "1985-04", "-", "1990"]);
+        // The whole word is EDTF as well, and so is what the prefix leaves.
+        let whole = en("~1985-04/1990");
+        assert_eq!(
+            opened(&whole),
+            [
+                (2, String::from("1985~"), false),
+                (4, String::from("1985~-04/1990"), false)
+            ]
+        );
+        assert_eq!(
+            whole.get(1..).map(opened),
+            Some(vec![
+                (1, String::from("1985"), false),
+                (3, String::from("1985-04/1990"), false)
+            ])
+        );
+        assert_eq!(kind(&en("ca.june"), 0), Some(Kind::Word));
+    }
+
+    #[test]
+    fn a_century_letter_is_cut_from_its_ordinal() {
+        for input in ["19c", "19c.", "19thc", "nineteenthc", "twenty-firstc."] {
+            let tokens = en(input);
+            assert_eq!(tokens.len(), 2, "{input}");
+            assert_eq!(tokens.last().map(Token::word), Some("c"), "{input}");
+        }
+        assert_eq!(cut(&ru("XIXв.-ХХв")), ["XIX", "в.", "-", "ХХ", "в"]);
+        assert_eq!(cut(&ru("11-йв")), ["11-й", "в"]);
+        for word in ["xixc", "c", "public"] {
+            assert_eq!(cut(&en(word)), [word]);
+        }
+        for word in ["в", "вв.", "нв"] {
+            assert_eq!(cut(&ru(word)), [word]);
+        }
+    }
+
+    #[test]
+    fn a_table_word_keeps_its_hyphen() {
+        assert_eq!(
+            cut(&en("nineteenth-Twenty-First century")),
+            ["nineteenth", "-", "Twenty-First", "[ ]", "century"]
+        );
+        assert_eq!(cut(&en("twenty-one")), ["twenty", "-", "one"]);
+    }
+
+    #[test]
+    fn trailing_symbols_are_tokens() {
+        let tokens = en("1860?~");
+        assert_eq!(cut(&tokens), ["1860", "?", "~"]);
+        assert_eq!(
+            kind(&tokens, 1),
+            Some(Kind::Symbol(Qualifier {
+                uncertain: true,
+                approximate: false
+            }))
+        );
+        assert_eq!(cut(&en("?1860")), ["?1860"]);
+        assert_eq!(cut(&en("?")), ["?"]);
+    }
+
+    #[test]
+    fn a_row_of_several_words_is_one_token() {
+        for (input, row) in [
+            ("No  later, than", &["no", "later", "than"][..]),
+            ("later than", &["later", "than"]),
+            ("first half", &["first", "half"]),
+            ("no date", &["no", "date"]),
+        ] {
+            let tokens = en(input);
+            assert_eq!(cut(&tokens), [input]);
+            assert!(
+                matches!(tokens.as_slice(), [t] if t.kind == Kind::Phrase(row)),
+                "{tokens:?}"
+            );
+            assert_eq!(
+                tokens.first().map(|t| t.folded.clone()),
+                Some(row.join(" "))
+            );
+        }
+        assert_eq!(cut(&ru("44 До Н. Э.")), ["44", "[ ]", "До Н. Э."]);
+        assert_eq!(cut(&ru("до нашей эры?")), ["до нашей эры", "?"]);
+        // A phrase stands on either side of a range's hyphen, never across
+        // one, and its words are whole.
+        assert_eq!(
+            cut(&ru("до н. э.-первая половина")),
+            ["до н. э.", "-", "первая половина"]
+        );
+        assert_eq!(cut(&en("later-than")), ["later", "-", "than"]);
+        assert_eq!(cut(&en("1/later than")), ["1", "/", "later", "[ ]", "than"]);
+        assert_eq!(cut(&en("later than/")), ["later", "[ ]", "than", "/"]);
+        assert_eq!(kind(&en("before"), 0), Some(Kind::Word));
+        // The blank before a phrase is a token of its own.
+        assert_eq!(cut(&en(" later than")), ["[ ]", "later than"]);
+        assert_eq!(cut(&en("1, later than")), ["1", "[,]", "[ ]", "later than"]);
+        assert_eq!(cut(&en("1- later than")), ["1", "-", "[ ]", "later than"]);
+        // Its full stops count as the arm that reads the row counts them.
+        assert_eq!(cut(&en("no. date")), ["no.", "[ ]", "date"]);
+        assert_eq!(cut(&en("no. later than.")), ["no. later than."]);
+        assert_eq!(cut(&en("n.o later than")), ["n.o", "[ ]", "later than"]);
+    }
+
+    #[test]
+    fn a_word_longer_than_an_arm_reads_is_cut() {
+        let tokens = en("  1-2-3 1-2-3-4,x");
+        let lengths: Vec<usize> = words(&tokens).map(<[_]>::len).collect();
+        assert_eq!(lengths, [5, 6, 1, 1]);
+    }
+}
