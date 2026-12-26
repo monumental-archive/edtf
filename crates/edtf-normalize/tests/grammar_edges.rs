@@ -138,6 +138,21 @@ fn year_then_single_digit_month() {
 }
 
 #[test]
+fn a_hyphen_joins_a_month_number_and_a_year_as_a_solidus_does() {
+    // Either order reads, padded or not (N5).
+    for input in ["9-1989", "09-1989", "1989-9", "9/1989"] {
+        ok(input, "1989-09");
+    }
+    ok("11-1919", "1919-11");
+    // An elided end year needs two digits (N4), so this is only a month.
+    ok("1914-9", "1914-09");
+    // 13 is no month, and a two-digit year has no known century.
+    for input in ["13-1989", "9-89"] {
+        no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
+    }
+}
+
+#[test]
 fn hyphenated_year_pair_rejects_non_ranges() {
     no_match("1914-13"); // not a month, not a later elided year
     no_match("1914-100"); // three digits: neither a month nor an elided year
@@ -226,6 +241,13 @@ fn open_ranges_take_a_span_by_its_near_edge() {
     // Both readings of "1900s" start in 1900: one answer.
     ok("before 1900s", "[..1899]");
     ambiguous("after 1900s", &["[1910..]", "[2000..]"]);
+}
+
+#[test]
+fn a_month_before_a_year_range_belongs_to_its_start() {
+    // The month is never read into each year of the range (N8).
+    ok("June 1980-1984", "1980-06/1984");
+    ok("before June 1980-1984", "[..1980-05]");
 }
 
 #[test]
@@ -319,6 +341,12 @@ fn or_needs_an_expression_on_both_sides() {
 fn or_reports_each_reading_of_an_alternative() {
     // "1900s" is itself two readings: one set per combination (N14).
     ambiguous("1863 or 1900s", &["[1863,190X]", "[1863,19XX]"]);
+}
+
+#[test]
+fn an_element_another_contains_is_kept() {
+    // Only equal elements are written once (N14).
+    ok("no later than 1914 or 1914", "[..1914,1914]");
 }
 
 // ---------------------------------------------------------------------------
