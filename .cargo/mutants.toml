@@ -1,7 +1,9 @@
 # Mutation testing (canon #1355, edtf #107): tracking this file adopts the
-# belt's `audit:mutants` Rust leg, run weekly by
-# .github/workflows/mutants.yml (the canon's repo-mutants.yml) and never in
-# the gate or the audit. Every crate is mutated, edtf-postgres included.
+# belt's Rust mutation. The gate mutates what a pull request changes
+# (`test:rust-mutants`), unless the repository's Actions variable
+# GATE_MUTANTS is `off`; .github/workflows/mutants.yml (the canon's
+# repo-mutants.yml) mutates every crate weekly (`audit:mutants`),
+# edtf-postgres included.
 # The measure is no unexplained surviving mutant: kill a survivor with an
 # assertion, or record it as equivalent AT ITS SITE, on the line directly
 # above the mutant, so the record moves with the code (canon #1987):
