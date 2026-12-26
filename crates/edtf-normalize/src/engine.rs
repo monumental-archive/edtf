@@ -862,7 +862,7 @@ fn split_modifier<'list, 'text>(
         }
         lang.modifiers
             .iter()
-            .find(|(row, _)| head.is_row(row, Stops::Kept))
+            .find(|(row, _)| matches!(row, [word] if head.is(word, Stops::Kept)))
             .map(|&(_, span)| (span, rest))
     })?;
     Some((span, trim_leading(rest, lang.noise_leading)))
@@ -1770,4 +1770,26 @@ pub(crate) fn run(input: &str, opts: Options) -> Outcome {
         }
     }
     outcome_from(reading)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One modifier word may be written onto what it modifies; a modifier of
+    /// several words stands apart from it.
+    #[test]
+    fn only_a_one_word_modifier_is_attached() {
+        let read = |input| match run(input, Options::default()) {
+            Outcome::Normalized(n) => Some(n.edtf),
+            Outcome::Ambiguous(_) | Outcome::NoMatch { reason: _ } => None,
+        };
+        assert_eq!(read("early-19th century").as_deref(), Some("[1800..1829]"));
+        assert_eq!(
+            read("first half 19th century").as_deref(),
+            Some("[1800..1849]")
+        );
+        assert_eq!(read("first half-19th century"), None);
+        assert_eq!(read("first half-1930s"), None);
+    }
 }
