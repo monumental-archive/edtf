@@ -520,24 +520,9 @@ fn default_century_holds_only_a_century() {
 #[test]
 fn no_match_reasons_discriminate() {
     // N11/N12/N14: bulk-import triage routes on the reason.
-    assert!(matches!(
-        normalize("unknown"),
-        Outcome::NoMatch {
-            reason: NoMatchReason::ExplicitNoDate
-        }
-    ));
-    assert!(matches!(
-        normalize("birthday in 1872"),
-        Outcome::NoMatch {
-            reason: NoMatchReason::OutOfGrammar
-        }
-    ));
-    assert!(matches!(
-        normalize("30/02/1985"),
-        Outcome::NoMatch {
-            reason: NoMatchReason::ImpossibleDate
-        }
-    ));
+    refused("unknown", NoMatchReason::ExplicitNoDate);
+    refused("birthday in 1872", NoMatchReason::OutOfGrammar);
+    refused("30/02/1985", NoMatchReason::ImpossibleDate);
 }
 
 /// N14: a date the calendar refuses is refused as impossible wherever it
@@ -557,15 +542,7 @@ fn an_impossible_date_is_impossible_inside_any_construct() {
         "until February 30 1985",
         "29 February 1985 or 1986",
     ] {
-        assert!(
-            matches!(
-                normalize(input),
-                Outcome::NoMatch {
-                    reason: NoMatchReason::ImpossibleDate
-                }
-            ),
-            "{input:?}"
-        );
+        refused(input, NoMatchReason::ImpossibleDate);
     }
 }
 
