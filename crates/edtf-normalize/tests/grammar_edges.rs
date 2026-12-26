@@ -1009,3 +1009,34 @@ fn readings_that_are_equal_count_once() {
         "[1941-24..]",
     );
 }
+
+// ---------------------------------------------------------------------------
+// Long inputs (#410)
+
+/// `input`'s outcome, read on a thread of its own with the default stack: an
+/// error unless it comes within ten seconds.
+fn answer_in_time(input: String) -> Result<Outcome, mpsc::RecvTimeoutError> {
+    let (answered, answer) = mpsc::channel();
+    thread::spawn(move || answered.send(normalize(&input)).is_ok());
+    answer.recv_timeout(Duration::from_secs(10))
+}
+
+/// The caller supplies the text, so its length must neither hold the caller
+/// nor abort the process.
+#[test]
+fn a_long_input_is_read_in_bounded_time() {
+    let out_of_grammar = Ok(Outcome::NoMatch {
+        reason: NoMatchReason::OutOfGrammar,
+    });
+    let years: Vec<String> = (1000_u32..5096).map(|year| year.to_string()).collect();
+    let listed = answer_in_time(years.join(" or "));
+    let set = format!("[{}]", years.join(","));
+    assert!(
+        matches!(&listed, Ok(Outcome::Normalized(n)) if n.edtf == set),
+        "got {listed:?}"
+    );
+    assert_eq!(answer_in_time(years.join(" - ")), out_of_grammar);
+    // A before/after phrase opens a date or a range, never another phrase.
+    let nested = format!("{}1900", "before ".repeat(6_000));
+    assert_eq!(answer_in_time(nested), out_of_grammar);
+}
