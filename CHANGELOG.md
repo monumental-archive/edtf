@@ -166,6 +166,7 @@ edtf-cli, 1.3.4 for edtf-wasm and 1.3.5 for edtf-postgres.
 
 ### Changed
 
+- **postgres:** the image is at `ghcr.io/monumental-archive/edtf-postgres` (was `ghcr.io/carlallenn/edtf-postgres`), from 1.3.4 on; the old address stops at 1.2.3, its floating `pg<major>` tags included, and the new one holds only `<version>-pg<major>-artifact` tags, with no floating tag and no runnable image ([#170](https://github.com/monumental-archive/edtf/pull/170))
 - **wasm:** the npm package is `@monumental-archive/edtf-wasm` (was `edtf-wasm`); the old name stops at 1.2.3 ([#170](https://github.com/monumental-archive/edtf/pull/170))
 
 ### Documentation
