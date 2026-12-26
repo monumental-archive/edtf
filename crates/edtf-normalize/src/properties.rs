@@ -20,9 +20,8 @@
 //! 2. "Or" composes, or is refused exactly when its alternatives' readings
 //!    combine in more ways than can be listed ([`check_or_composes`], N14,
 //!    N19).
-//! 3. Before and after compose, with as many readings as there are
-//!    distinct answers among the operand's readings ([`check_open_composes`],
-//!    N8).
+//! 3. Before and after compose: a form gives exactly the answers its phrase
+//!    gives over the operand's readings ([`check_open_composes`], N8).
 //! 4. Letter case never changes an answer ([`check_case`], N18).
 //! 5. Every emitted string re-reads as itself ([`check_idempotent`], N13).
 //! 6. Whitespace never changes an answer ([`check_whitespace`]).
@@ -529,9 +528,9 @@ pub fn check_or_composes(observation: &OrObservation) {
 // ---------------------------------------------------------------------------
 // 3. Before and after compose (N8)
 
-/// One before/after form of an operand: what it gave, and how many
-/// distinct answers the same phrase gives over the operand's readings, each
-/// given back as its EDTF string.
+/// One before/after form of an operand: what it gave, and what the same
+/// phrase gives over each of the operand's readings, given back as its EDTF
+/// string.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct OpenForm {
@@ -539,9 +538,9 @@ pub struct OpenForm {
     pub input: String,
     /// What it gave.
     pub answer: Answer,
-    /// The distinct answers among `phrase reading`, over the operand's
-    /// readings.
-    pub distinct: usize,
+    /// The answers `phrase reading` gives, over the operand's readings in
+    /// order, each distinct one once.
+    pub over_readings: Vec<Answer>,
 }
 
 /// Each before/after form of an operand.
@@ -586,8 +585,8 @@ fn is_operand(value: &Edtf) -> bool {
 
 /// Every before/after form of `operand`, read.
 ///
-/// Each form carries the distinct answers its phrase gives over the
-/// operand's readings. `None` unless every reading of the operand alone is
+/// Each form carries the answers its phrase gives over the operand's
+/// readings. `None` unless every reading of the operand alone is
 /// a date that is not a season, or a span.
 #[must_use]
 pub fn observe_open(operand: &str, language: Language) -> Option<OpenObservation> {
@@ -620,27 +619,34 @@ pub fn observe_open(operand: &str, language: Language) -> Option<OpenObservation
             OpenForm {
                 input,
                 answer,
-                distinct: answers.len(),
+                over_readings: answers,
             }
         })
         .collect();
     Some(OpenObservation { forms })
 }
 
-/// Rule 3: each before/after meaning reads, with as many readings as there
-/// are distinct answers among the operand's readings.
+/// Rule 3: each before/after meaning reads, and its readings are exactly
+/// the answers its phrase gives over the operand's readings, in order.
 ///
 /// # Panics
 ///
-/// When a form is refused or reads with another number of readings.
+/// When a form is refused, or gives any other readings.
 pub fn check_open_composes(observation: &OpenObservation) {
     for form in &observation.forms {
+        let read: Vec<Answer> = form
+            .answer
+            .clone()
+            .strings()
+            .into_iter()
+            .map(|edtf| Answer::Read(vec![edtf]))
+            .collect();
         assert!(
-            form.answer.clone().strings().len() == form.distinct,
-            "before/after does not compose: {:?} gives {:?}, not {} readings",
+            read == form.over_readings,
+            "before/after does not compose: {:?} gives {:?}, not {:?}",
             form.input,
             form.answer,
-            form.distinct
+            form.over_readings
         );
     }
 }
@@ -1249,6 +1255,92 @@ mod planted {
     }
 
     #[test]
+    fn an_operand_listing_alternatives_is_not_observed() {
+        // N14: "or" binds more loosely than a before/after phrase, so
+        // "until 1863 or 1863" is `../1863` or `1863`.
+        let mut observed = vec![
+            ("1863 or 1863", Language::English),
+            ("1914 - 1918 or 1920", Language::English),
+            ("1863 \u{438}\u{43b}\u{438} 1863", Language::Russian),
+        ];
+        observed.retain(|&(operand, language)| observe_open(operand, language).is_some());
+        assert_eq!(observed, []);
+    }
+
+    #[test]
+    fn an_operand_holding_a_range_composes() {
+        // The near misses of the row above: a range binds more tightly than
+        // a before/after phrase.
+        for (operand, language) in [
+            ("from 1914 to 1918", Language::English),
+            ("1914 - 1918", Language::English),
+            ("\u{441} 1914 \u{43f}\u{43e} 1918", Language::Russian),
+        ] {
+            check_open_composes(&observe_open(operand, language).expect("the operand is one span"));
+        }
+    }
+
+    #[test]
+    fn a_range_side_listing_alternatives_is_not_observed() {
+        let mut observed = vec![("1914 or 1914", "1920"), ("1911", "1914 or 1914")];
+        observed
+            .retain(|&(left, right)| observe_range_forms(left, right, Language::English).is_some());
+        assert_eq!(observed, []);
+    }
+
+    #[test]
+    fn a_range_side_holding_a_range_candidate_is_not_observed() {
+        // N4: the hyphen of "1914-9", which reads alone as 1914-09, is a
+        // range candidate.
+        let mut observed = vec![("1914-9", "1989"), ("1911", "9-1989")];
+        observed
+            .retain(|&(left, right)| observe_range_forms(left, right, Language::English).is_some());
+        assert_eq!(observed, []);
+    }
+
+    #[test]
+    fn a_range_side_holding_a_bound_hyphen_or_word_is_compared_in_every_form() {
+        // The near misses: a suffix's hyphen, a date's own hyphen, and the
+        // range word inside an era phrase.
+        for (left, right, language) in [
+            ("1980-\u{435}", "1990", Language::Russian),
+            ("1985-04", "1990", Language::English),
+            ("1984", "1985-04", Language::English),
+            (
+                "44 \u{434}\u{43e} \u{43d}. \u{44d}.",
+                "1990",
+                Language::Russian,
+            ),
+        ] {
+            let forms = observe_range_forms(left, right, language).expect("the sides are dates");
+            assert_eq!(
+                forms.len(),
+                range_forms(left, right, language).len(),
+                "{left:?} {right:?}"
+            );
+            check_range_forms_agree(&forms);
+        }
+    }
+
+    // #423, the crash inputs: each unspaced join writes a date, or part of
+    // one, that neither side holds.
+
+    #[test]
+    fn a_join_that_writes_a_date_before_a_comma_is_not_compared() {
+        assert_only_unspaced_left_out("1985", "\u{425}\u{425},", Language::Russian);
+    }
+
+    #[test]
+    fn a_join_that_writes_a_date_before_a_solidus_is_not_compared() {
+        assert_only_unspaced_left_out("1911", "11/1919", Language::English);
+    }
+
+    #[test]
+    fn a_join_that_writes_a_negative_year_is_not_compared() {
+        assert_only_unspaced_left_out("january ", "1200-12", Language::English);
+    }
+
+    #[test]
     fn range_forms_are_observed_between_two_dates_only() {
         let forms = observe_range_forms("1914", "1920", Language::English);
         assert_eq!(forms.as_ref().map(Vec::len), Some(10), "every form is read");
@@ -1319,7 +1411,7 @@ mod planted {
         assert!(observation.forms.contains(&OpenForm {
             input: String::from("before 12/04/1985"),
             answer: read(&["[..1985-04-11]", "[..1985-12-03]"]),
-            distinct: 2,
+            over_readings: vec![read(&["[..1985-04-11]"]), read(&["[..1985-12-03]"])],
         }));
         assert!(
             observation
@@ -1336,7 +1428,7 @@ mod planted {
         assert!(merged.forms.contains(&OpenForm {
             input: String::from("no earlier than from 1st century to 10's"),
             answer: read(&["[0000..]"]),
-            distinct: 1,
+            over_readings: vec![read(&["[0000..]"])],
         }));
         for operand in [
             "1914",
@@ -1604,14 +1696,29 @@ mod planted {
 
     #[test]
     #[should_panic(
-        expected = "before/after does not compose: \"before x\" gives Read([\"[..1913]\"]), not 2 readings"
+        expected = "before/after does not compose: \"before x\" gives Read([\"[..1913]\"]), not [Read([\"[..1913]\"]), Read([\"[..1899]\"])]"
     )]
     fn before_and_after_with_too_few_readings_fail() {
         check_open_composes(&OpenObservation {
             forms: vec![OpenForm {
                 input: String::from("before x"),
                 answer: read(&["[..1913]"]),
-                distinct: 2,
+                over_readings: vec![read(&["[..1913]"]), read(&["[..1899]"])],
+            }],
+        });
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "before/after does not compose: \"before x\" gives Read([\"[..1913]\", \"[..1900]\"])"
+    )]
+    fn before_and_after_with_one_wrong_reading_fail() {
+        // As many readings as the operand has, one of them wrong.
+        check_open_composes(&OpenObservation {
+            forms: vec![OpenForm {
+                input: String::from("before x"),
+                answer: read(&["[..1913]", "[..1900]"]),
+                over_readings: vec![read(&["[..1913]"]), read(&["[..1899]"])],
             }],
         });
     }
@@ -1623,7 +1730,7 @@ mod planted {
             forms: vec![OpenForm {
                 input: String::from("before x"),
                 answer: Answer::Refused(NoMatchReason::OutOfGrammar),
-                distinct: 1,
+                over_readings: vec![read(&["[..1913]"])],
             }],
         });
     }
@@ -1634,7 +1741,7 @@ mod planted {
             forms: vec![OpenForm {
                 input: String::from("before x"),
                 answer: read(&["[..1899]", "[..1799]"]),
-                distinct: 2,
+                over_readings: vec![read(&["[..1899]"]), read(&["[..1799]"])],
             }],
         });
     }
