@@ -1776,20 +1776,67 @@ pub(crate) fn run(input: &str, opts: Options) -> Outcome {
 mod tests {
     use super::*;
 
+    /// The one reading of an English input.
+    fn read(input: &str) -> Option<String> {
+        match run(input, Options::default()) {
+            Outcome::Normalized(n) => Some(n.edtf),
+            Outcome::Ambiguous(_) | Outcome::NoMatch { reason: _ } => None,
+        }
+    }
+
     /// One modifier word may be written onto what it modifies; a modifier of
     /// several words stands apart from it.
     #[test]
     fn only_a_one_word_modifier_is_attached() {
-        let read = |input| match run(input, Options::default()) {
-            Outcome::Normalized(n) => Some(n.edtf),
-            Outcome::Ambiguous(_) | Outcome::NoMatch { reason: _ } => None,
-        };
-        assert_eq!(read("early-19th century").as_deref(), Some("[1800..1829]"));
-        assert_eq!(
-            read("first half 19th century").as_deref(),
-            Some("[1800..1849]")
-        );
-        assert_eq!(read("first half-19th century"), None);
-        assert_eq!(read("first half-1930s"), None);
+        for (input, expected) in [
+            ("early-19th century", Some("[1800..1829]")),
+            ("first half 19th century", Some("[1800..1849]")),
+            ("first half-19th century", None),
+            ("first half-1930s", None),
+            ("early-1930s", Some("193X")),
+            // Only a hyphen attaches it, and to what follows at once.
+            ("early/1930s", None),
+            ("early- 1930s", None),
+        ] {
+            assert_eq!(read(input).as_deref(), expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn a_qualifier_said_twice_is_said() {
+        for (input, expected) in [
+            ("circa about 1920", "1920~"),
+            ("possibly perhaps 1920", "1920?"),
+            ("1920 approx approximately", "1920~"),
+            ("1920 maybe perhaps", "1920?"),
+            ("circa possibly c1920", "1920%"),
+        ] {
+            assert_eq!(read(input).as_deref(), Some(expected), "{input}");
+        }
+    }
+
+    #[test]
+    fn a_separator_word_stands_between_blanks() {
+        assert_eq!(read("1863 or 1864").as_deref(), Some("[1863,1864]"));
+        assert_eq!(read("1863 or-1864"), None);
+        assert_eq!(read("1863 to-1864"), None);
+    }
+
+    #[test]
+    fn an_ordinal_is_no_decade() {
+        assert_eq!(read("10th"), None);
+        assert_eq!(read("1980th"), None);
+    }
+
+    #[test]
+    fn an_elided_end_follows_a_start_of_the_common_era() {
+        assert_eq!(elided_end(1914, 18), Some(1918));
+        assert_eq!(elided_end(1, 13), Some(13));
+        assert_eq!(elided_end(0, 13), None);
+        assert_eq!(elided_end(-43, 13), None);
+        // 01 to 12 are months, and an end comes after its start.
+        assert_eq!(elided_end(1900, 12), None);
+        assert_eq!(elided_end(1918, 18), None);
+        assert_eq!(elided_end(1918, 14), None);
     }
 }
