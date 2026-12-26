@@ -66,7 +66,7 @@ copied into this repository.
 - `mise run bench` — the criterion benchmarks the README quotes
 - `mise run audit:speed` — the belt's: each case of `speed.toml` timed
   against the last release, both built here; red above 1.25 times as
-  long. It runs with the `deep-tests` workflow, never in the gate. Run
+  long. Nightly, by the `deep-tests` workflow, never in the gate. Run
   nothing heavy beside it
 - `mise run wasm:pack` — the wasm artifact, as the npm-ready package
 
