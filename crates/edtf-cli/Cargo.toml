@@ -2,7 +2,7 @@
 name = "edtf-cli"
 version.workspace = true
 readme = "README.md"
-description = "Command-line EDTF (ISO 8601-2) validator: validate, canonicalize, level, bounds, temporal relations and Julian (Old Style) conversion."
+description = "Command-line EDTF (ISO 8601-2) validator: validate, canonicalize, level, bounds, temporal relations, prose-date normalization and Julian (Old Style) conversion."
 keywords = ["edtf", "date", "iso8601", "cli", "validator"]
 categories = ["command-line-utilities", "date-and-time"]
 edition.workspace = true
@@ -20,7 +20,11 @@ path = "src/main.rs"
 [dependencies]
 edtf-core = { workspace = true, features = ["serde"] }
 edtf-calendars = { workspace = true }
+edtf-normalize = { workspace = true, features = ["serde"] }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+# The tests hold `normalize` to the wasm binding's output. A path with no
+# version: Cargo leaves it out of the published manifest.
+edtf-wasm = { path = "../edtf-wasm" }
 proptest = { workspace = true }

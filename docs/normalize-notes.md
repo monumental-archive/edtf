@@ -28,6 +28,9 @@ against the N-number.
   N-decision, and `NoMatchReason` discriminates out-of-grammar (N11),
   explicitly-undated (N12), impossible-date (N14) and too-many-readings
   (N19) failures so a bulk-import triage step can route them differently.
+- What a surface prints for an outcome is defined once, by
+  `Outcome::summary()`: the wasm `normalize` and `edtf normalize` both
+  serialise it.
 - Pattern tables are per-language (`Language::English`, `Language::Russian`).
   The grammar in `engine.rs` is language-neutral; a locale is one `Lang`
   const in `tables.rs` (word tables, era phrases, modifier phrases, range
@@ -147,10 +150,10 @@ against the N-number.
   known era. It holds a `Century` named by its first year: only a multiple
   of 100 from 0 to 9900 constructs (`Century::new(1900)` is the 1900s), so
   `1950` is refused rather than read as `1900`, and the wasm
-  `defaultCentury` option reports such a value as an option error. The
-  two-digit ISO 8601-1 century (`19` for the 1900s) is rejected: it reads
-  as "the 19th century", which is the 1800s. A decade tied to an explicit
-  century is not ambiguous at all: "60-е годы XIX века" → `186X`
+  `defaultCentury` option and the CLI's `--century` report such a value as
+  an option error. The two-digit ISO 8601-1 century (`19` for the 1900s) is
+  rejected: it reads as "the 19th century", which is the 1800s. A decade
+  tied to an explicit century is not ambiguous at all: "60-е годы XIX века" → `186X`
   (`DecadeOfCentury`), the idiom behind «шестидесятники». python-edtf is
   internally inconsistent here ("1800s" → `18XX` but "c1900s" → `190X~`) —
   recorded, not adopted.

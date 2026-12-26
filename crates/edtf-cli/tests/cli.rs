@@ -15,7 +15,7 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// What one run of the binary printed, and how it exited.
 struct Run {
@@ -86,6 +86,31 @@ fn info(input: &str) -> Result<Value, Box<dyn Error>> {
         return Err(run.stderr.into());
     }
     Ok(serde_json::from_str(run.stdout.trim())?)
+}
+
+/// The JSON objects `run` printed, one a line.
+///
+/// # Errors
+///
+/// A line is not JSON.
+fn objects(run: &Run) -> serde_json::Result<Vec<Value>> {
+    run.stdout.lines().map(serde_json::from_str).collect()
+}
+
+/// The `edtf` field of what `edtf normalize` prints for one input, given
+/// as its last argument.
+///
+/// # Errors
+///
+/// The run fails, or does not print one JSON object holding `edtf`.
+fn normalized(args: &[&str]) -> Result<String, Box<dyn Error>> {
+    let run = edtf(args)?;
+    if !run.success {
+        return Err(format!("{}{}", run.stdout, run.stderr).into());
+    }
+    let object: Value = serde_json::from_str(run.stdout.trim())?;
+    let edtf = object.get("edtf").and_then(Value::as_str);
+    Ok(edtf.ok_or("no edtf field")?.to_owned())
 }
 
 #[test]
@@ -389,5 +414,258 @@ fn a_non_utf8_relation_operand_is_refused() {
         assert_eq!(run.code, Some(1_i32), "stderr: {}", run.stderr);
         assert_eq!(run.stderr, "\u{fffd}: not valid UTF-8\n");
         assert_eq!(run.stdout, "");
+    }
+}
+
+#[test]
+fn normalize_prints_a_normalized_object() {
+    let run = edtf(&["normalize", "circa 1920"]).expect("edtf runs");
+    assert_eq!(run.code, Some(0_i32), "stderr: {}", run.stderr);
+    assert_eq!(
+        objects(&run).expect("JSON lines"),
+        [json!({
+            "input": "circa 1920",
+            "kind": "normalized",
+            "edtf": "1920~",
+            "level": 1_i32,
+            "notes": [],
+        })]
+    );
+}
+
+#[test]
+fn normalize_prints_both_readings_and_succeeds() {
+    let run = edtf(&["normalize", "12/04/1985"]).expect("edtf runs");
+    assert_eq!(run.code, Some(0_i32), "stderr: {}", run.stderr);
+    let object: Value = serde_json::from_str(run.stdout.trim()).expect("one JSON object");
+    assert_eq!(object.get("kind"), Some(&"ambiguous".into()));
+    let readings: Vec<_> = object
+        .get("interpretations")
+        .and_then(Value::as_array)
+        .expect("an ambiguous object lists its readings")
+        .iter()
+        .map(|reading| reading.get("edtf").and_then(Value::as_str))
+        .collect();
+    assert_eq!(readings, [Some("1985-04-12"), Some("1985-12-04")]);
+}
+
+/// A `noMatch` is printed with the other answers, and shows in the exit
+/// code alone.
+#[test]
+fn normalize_fails_on_prose_it_does_not_read() {
+    let run = edtf(&["normalize", "no idea", "circa 1920"]).expect("edtf runs");
+    assert_eq!(run.code, Some(1_i32));
+    assert_eq!(run.stderr, "");
+    let printed = objects(&run).expect("JSON lines");
+    assert_eq!(
+        printed.first(),
+        Some(&json!({
+            "input": "no idea",
+            "kind": "noMatch",
+            "reason": "outOfGrammar",
+            "decision": "N11",
+        }))
+    );
+    assert_eq!(
+        printed.get(1).and_then(|object| object.get("edtf")),
+        Some(&"1920~".into()),
+        "the inputs after it are still read"
+    );
+}
+
+#[test]
+fn normalize_takes_its_options() {
+    for (args, expected) in [
+        (["normalize", "--lang=en", "circa 1920"], "1920~"),
+        (["normalize", "--lang=ru", "около 1920 г."], "1920~"),
+        (
+            ["normalize", "--order=day-first", "12/04/1985"],
+            "1985-04-12",
+        ),
+        (
+            ["normalize", "--order=month-first", "12/04/1985"],
+            "1985-12-04",
+        ),
+        (["normalize", "--century=1900", "the 80s"], "198X"),
+    ] {
+        assert_eq!(
+            normalized(&args).expect("one reading"),
+            expected,
+            "{args:?}"
+        );
+    }
+    let all = [
+        "normalize",
+        "--century=1800",
+        "--order=month-first",
+        "--lang=ru",
+        "80-е",
+    ];
+    assert_eq!(normalized(&all).expect("one reading"), "188X");
+}
+
+/// Before the first input, `--` and `-0500` both end the options; after it
+/// nothing is an option.
+#[test]
+fn normalize_reads_options_only_before_the_first_input() {
+    assert_eq!(
+        normalized(&["normalize", "--lang=en", "-0500"]).expect("one reading"),
+        "-0500"
+    );
+    for (args, inputs) in [
+        (
+            ["normalize", "--lang=ru", "--", "--order=x"].as_slice(),
+            ["--order=x"].as_slice(),
+        ),
+        (&["normalize", "--", "--lang=ru"], &["--lang=ru"]),
+        (&["normalize", "1985", "--lang=ru"], &["1985", "--lang=ru"]),
+        (&["normalize", "--language=ru"], &["--language=ru"]),
+    ] {
+        let run = edtf(args).expect("edtf runs");
+        assert_eq!(run.stderr, "", "{args:?}");
+        let printed: Vec<_> = objects(&run)
+            .expect("JSON lines")
+            .iter()
+            .map(|object| object.get("input").cloned())
+            .collect();
+        let expected: Vec<_> = inputs.iter().map(|&input| Some(input.into())).collect();
+        assert_eq!(printed, expected, "{args:?}");
+    }
+}
+
+#[test]
+fn normalize_reads_stdin_after_its_options() {
+    for args in [
+        ["normalize", "--lang=ru"].as_slice(),
+        &["normalize", "--lang=ru", "-"],
+        &["normalize", "--lang=ru", "--", "-"],
+    ] {
+        let run = edtf_reading(args, "около 1920 г.\n\nXIX век\n".as_bytes()).expect("edtf runs");
+        assert_eq!(run.code, Some(0_i32), "stderr: {}", run.stderr);
+        let printed: Vec<_> = objects(&run)
+            .expect("JSON lines")
+            .iter()
+            .map(|object| object.get("edtf").cloned())
+            .collect();
+        assert_eq!(
+            printed,
+            [Some("1920~".into()), Some("18XX".into())],
+            "{args:?}"
+        );
+    }
+}
+
+/// An option error is reported with the usage, and nothing is normalised.
+#[test]
+fn normalize_refuses_a_bad_option() {
+    let lang = "expected --lang=en|ru";
+    let order = "expected --order=day-first|month-first";
+    let century = "expected --century=<FIRST YEAR>, a multiple of 100 from 0 to 9900";
+    let twice = "the option is given twice";
+    for (options, refused, why) in [
+        // A value the option does not take.
+        (["--lang=tlh"].as_slice(), "--lang=tlh", lang),
+        (&["--lang="], "--lang=", lang),
+        (&["--order=dayFirst"], "--order=dayFirst", order),
+        (&["--century=1950"], "--century=1950", century),
+        (&["--century=10000"], "--century=10000", century),
+        (&["--century=19th"], "--century=19th", century),
+        // No `=`: the next argument is not its value.
+        (&["--lang", "ru"], "--lang", lang),
+        (&["--order", "day-first"], "--order", order),
+        (&["--century", "1900"], "--century", century),
+        // Twice, whether or not the values agree.
+        (&["--lang=en", "--lang=ru"], "--lang=ru", twice),
+        (&["--lang=ru", "--lang=ru"], "--lang=ru", twice),
+        (
+            &["--order=day-first", "--lang=ru", "--order=month-first"],
+            "--order=month-first",
+            twice,
+        ),
+        (
+            &["--century=1900", "--century=1900"],
+            "--century=1900",
+            twice,
+        ),
+    ] {
+        let run = edtf(&[&["normalize"], options, &["около 1920 г."]].concat()).expect("edtf runs");
+        assert_eq!(run.code, Some(1_i32), "{options:?}");
+        assert_eq!(run.stdout, "", "{options:?}");
+        assert!(
+            run.stderr
+                .starts_with(&format!("edtf: {refused}: {why}\n\nedtf ")),
+            "{options:?} got {:?}",
+            run.stderr
+        );
+        assert!(run.stderr.contains("USAGE"), "{options:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn normalize_refuses_bytes_that_are_not_utf8() {
+    let command = OsStr::new("normalize");
+    let input =
+        edtf(&[command, OsStr::from_bytes(b"\xff"), OsStr::new("1985")]).expect("edtf runs");
+    assert_eq!(input.code, Some(1_i32));
+    assert_eq!(input.stderr, "\u{fffd}: not valid UTF-8\n");
+    assert_eq!(objects(&input).expect("JSON lines").len(), 1);
+
+    let option = edtf(&[
+        command,
+        OsStr::from_bytes(b"--lang=\xff"),
+        OsStr::new("1985"),
+    ])
+    .expect("edtf runs");
+    assert_eq!(option.code, Some(1_i32));
+    assert_eq!(option.stdout, "");
+    assert!(
+        option
+            .stderr
+            .starts_with("edtf: --lang=\u{fffd}: expected --lang=en|ru\n"),
+        "got {:?}",
+        option.stderr
+    );
+}
+
+/// One definition, two surfaces: the input apart, the command prints the
+/// object the wasm binding returns.
+#[test]
+fn normalize_prints_the_wasm_object() {
+    let russian = "{\"language\":\"ru\"}";
+    let day_first = "{\"numericOrder\":\"dayFirst\"}";
+    let nineteen_hundreds = "{\"defaultCentury\":1900}";
+    for (option, wasm_options, input, kind) in [
+        (None, None, "circa 1920", "normalized"),
+        (None, None, "12/04/1985", "ambiguous"),
+        (None, None, "no idea", "noMatch"),
+        (Some("--lang=ru"), Some(russian), "XIX век", "normalized"),
+        (Some("--lang=ru"), Some(russian), "80-е", "ambiguous"),
+        (Some("--lang=ru"), Some(russian), "без даты", "noMatch"),
+        (
+            Some("--order=day-first"),
+            Some(day_first),
+            "12/04/1985",
+            "normalized",
+        ),
+        (
+            Some("--century=1900"),
+            Some(nineteen_hundreds),
+            "the 80s",
+            "normalized",
+        ),
+    ] {
+        let mut args = vec!["normalize"];
+        args.extend(option);
+        args.push(input);
+        let run = edtf(&args).expect("edtf runs");
+        let mut printed: Value = serde_json::from_str(run.stdout.trim()).expect("one JSON object");
+        let object = printed.as_object_mut().expect("one JSON object");
+        assert_eq!(object.remove("input"), Some(input.into()), "{args:?}");
+        assert_eq!(object.get("kind"), Some(&kind.into()), "{args:?}");
+        let returned = edtf_wasm::normalize(input, wasm_options.map(str::to_owned))
+            .expect("the options are valid");
+        let expected: Value = serde_json::from_str(&returned).expect("the binding returns JSON");
+        assert_eq!(printed, expected, "{args:?}");
     }
 }

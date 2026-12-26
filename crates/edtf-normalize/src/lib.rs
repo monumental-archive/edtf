@@ -19,6 +19,9 @@
 //! N-decision in `docs/normalize-notes.md`, cited from the [`Note`] values
 //! attached to results.
 //!
+//! [`Outcome::summary`] is what the CLI and the WebAssembly binding print
+//! for a result; it serialises to JSON behind the optional `serde` feature.
+//!
 //! ```
 //! use edtf_normalize::{Outcome, normalize};
 //!
@@ -42,7 +45,10 @@ use edtf_core::Edtf;
 mod engine;
 #[cfg(any(test, fuzzing))]
 pub mod properties;
+mod summary;
 mod tables;
+
+pub use summary::{InterpretationSummary, NoteSummary, Summary};
 
 /// Which pattern-table set to match against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

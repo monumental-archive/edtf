@@ -313,6 +313,8 @@ version = "2.0.4"
 dependencies = [
  "edtf-calendars",
  "edtf-core",
+ "edtf-normalize",
+ "edtf-wasm",
  "proptest",
  "serde_json",
 ]
@@ -342,6 +344,7 @@ version = "2.0.4"
 dependencies = [
  "edtf-core",
  "proptest",
+ "serde",
  "serde_json",
 ]
 
