@@ -134,6 +134,11 @@ writes any missing seed; a crash the fuzzer finds is committed beside them.
 - Conventional commits, imperative and lowercase, enforced by the org's
   `committed` config at commit-msg, pre-push and in CI. Every commit carries
   a DCO sign-off (`git commit -s`); the gate refuses one without.
+- A commit's scope names a shipped part: `core`, `calendars`, `normalize`,
+  `cli`, `wasm` or `postgres`, or `deps` or `canon` for a dependency or
+  canon bump. Internal work (tests, CI, the fuzz targets, the release path)
+  takes a type and no scope: `test: …`, `ci: …`. The list is
+  `ORG_COMMIT_SCOPES` in `mise.toml`, and the commit lint refuses any other.
 - Branch from `origin/main`; PRs are squash-merged, so the PR title and body
   become the permanent commit.
 - Releases go through the org's two-phase path: `release.yml` derives the

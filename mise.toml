@@ -18,6 +18,11 @@ lockfile = true
 # -Zsanitizer, which stable refuses. Must match the dated nightly in the
 # rust pin below. This is the one pin in the org Renovate cannot bump.
 FUZZ_TOOLCHAIN = "nightly-2026-07-20"
+# The scopes a commit title may carry, which the belt's commit lint holds
+# and a changelog entry prints: the six published crates by their short
+# names, `deps` for Renovate's updates and `canon` for a canon bump. Work
+# on tests, CI, the fuzz targets or the release path takes no scope.
+ORG_COMMIT_SCOPES = "core,calendars,normalize,cli,wasm,postgres,deps,canon"
 
 [tools]
 # Four toolchains, all locked by mise. The stable pin builds and
