@@ -179,11 +179,14 @@ against the N-number.
   | on or after | `on or after`, `no earlier than`, `not earlier than`, `not before` | `не ранее`, `не раньше` | `or later`, `at the earliest` | `или позже`, `или позднее` | `[lo..]` |
   | period starting | `since` | `начиная с`, `с` | none | none | `X/..` |
 
-  A postfix phrase ends an alternative (N14): it is one only when the next
-  token is the end of the input, a comma or an "or" word. So "1985 or
-  later or 1990" is two alternatives, `[1985..,1990]`, while in "1985 or
-  later than 1990" the "or" separates alternatives and "later than 1990"
-  is its own row, `[1985,1991..]`. A postfix phrase before its operand
+  A postfix phrase ends an alternative (N14): it is one only when what
+  follows it is the end of the expression or an "or" word. A comma is
+  passed over as a space is. So "1985 or later or 1990" is two
+  alternatives, `[1985..,1990]`, while in "1985 or later than 1990" the
+  "or" separates alternatives and "later than 1990" is its own row,
+  `[1985,1991..]`, with a comma before "than" or without. A trailing
+  qualifier comes after the expression (N10), so "1985 or later?" is
+  `[1985?..]`, as "no earlier than 1985?" is. A postfix phrase before its operand
   ("at the earliest 1985") is refused. Both kinds of phrase treat their
   operand alike. "1984 or later" is ISO's own reading of `1984..`, 1984 or
   a year after it (ISO 8601-2 6.3 b).

@@ -813,7 +813,9 @@ fn phrase_at(tokens: &[Token<'_>], lang: &Lang) -> Option<(&'static [&'static st
 }
 
 /// Whether `tokens` start with `row` and nothing of the same alternative
-/// follows it: the input ends there, or a comma or an "or" word is next (N8).
+/// follows it: an "or" word is next, or the expression ends there (N8). A
+/// comma separates words as a space does, and a trailing qualifier comes
+/// after the expression (N10).
 ///
 /// In "1985 or later than 1990" the words "or later" are no phrase, so that
 /// "or" separates two alternatives.
@@ -823,11 +825,13 @@ fn ends_alternative(tokens: &[Token<'_>], row: &[&str], stops: Stops, lang: &Lan
         .is_some_and(|after_row| {
             after_row
                 .iter()
-                .find(|token| token.kind != Kind::Space)
-                .is_none_or(|next| {
-                    next.kind == Kind::Comma
-                        || lang.or_words.iter().any(|word| next.is(word, Stops::Kept))
+                .find(|token| {
+                    !token.is_blank()
+                        && !matches!(token.kind, Kind::Symbol(_))
+                        && !lang.approx_trailing.contains(&token.word())
+                        && !lang.uncertain_trailing.contains(&token.word())
                 })
+                .is_none_or(|next| lang.or_words.iter().any(|word| next.is(word, Stops::Kept)))
         })
 }
 

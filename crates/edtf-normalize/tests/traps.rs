@@ -420,13 +420,20 @@ fn phrases_holding_or_read_as_their_meaning() {
     ok("1985 or earlier", "[..1985]", 2);
     ok("1985 at the latest", "[..1985]", 2);
     ok("on or after March 30 1985", "[1985-03-30..]", 2);
-    // A postfix phrase ends an alternative: the end of the input, a comma
-    // or an "or" word follows it.
+    // A postfix phrase ends an alternative: the end of the expression or
+    // an "or" word follows it.
     ok("1985 or later or 1990", "[1985..,1990]", 2);
     ok("1985 or later, or 1990", "[1985..,1990]", 2);
     ok("1863 or on or after 1900", "[1863,1900..]", 2);
     // Before anything else its "or" separates alternatives (N14).
     ok("1985 or later than 1990", "[1985,1991..]", 2);
+    ok("1985 or later, than 1990", "[1985,1991..]", 2);
+    // A trailing qualifier scopes the whole expression, as it does after a
+    // prefix phrase (N10).
+    ok("1985 or later?", "[1985?..]", 2);
+    ok("1985 or later approx", "[1985~..]", 2);
+    ok("1985 or later maybe", "[1985?..]", 2);
+    ok("1985 at the latest?", "[..1985?]", 2);
     // The operand is refused as under every other row (N9, N14).
     refused("30 February 1985 or later", NoMatchReason::ImpossibleDate);
     refused("June or later", NoMatchReason::OutOfGrammar);
