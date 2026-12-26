@@ -305,6 +305,10 @@ fn a_typographic_dash_opens_no_number_suffix() {
     for template in ["1980{}е", "в 1980{}х", "11{}й век", "1930{}1940{}е"] {
         refuses_a_dash(template, ru());
     }
+    // Nor is "х" a suffix after a dash: it is the Roman ten, a range's end.
+    assert!(
+        matches!(dash_outcome("5{}х век", ru()), Outcome::Normalized(n) if n.edtf == "04XX/09XX")
+    );
     // The suffix's own hyphen still binds after a dash that is a range sign.
     assert!(
         matches!(dash_outcome("1930{}1940-е", ru()), Outcome::Normalized(n) if n.edtf == "1930/194X")
