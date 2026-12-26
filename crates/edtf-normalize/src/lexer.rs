@@ -12,7 +12,8 @@
 //! A *word* is what stands between two blanks: "12", "mid-1930s" and
 //! "c.1860" are one word each, of one, three and two tokens. No arm reads
 //! part of a word it was not cut at. The tokens' typed texts, joined, are
-//! the input.
+//! the input. A typographic dash is a word of its own, spaced or not, so it
+//! gives what a spaced hyphen gives in its place (N4).
 
 use core::iter;
 
@@ -25,6 +26,17 @@ use crate::{engine::elided_end, tables::Lang};
 // ---------------------------------------------------------------------------
 // The character repertoire
 
+/// The hyphens: ISO 8601-1 3.2.1's hyphen-minus, hyphen and minus, then
+/// Unicode's compatibility forms of them, the non-breaking, small and
+/// full-width hyphens. Each reads as the first does (N4).
+pub(crate) const HYPHENS: [char; 6] = [
+    '-', '\u{2010}', '\u{2212}', '\u{2011}', '\u{fe63}', '\u{ff0d}',
+];
+
+/// The typographic dashes: the figure dash, the en dash, the em dash and
+/// the horizontal bar. Each is a range sign and never part of a date (N4).
+pub(crate) const DASHES: [char; 4] = ['\u{2012}', '\u{2013}', '\u{2014}', '\u{2015}'];
+
 /// What a character is, before any word is known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Class {
@@ -32,6 +44,8 @@ enum Class {
     Digit,
     /// Joins a date's components, or separates a range.
     Hyphen,
+    /// Separates a range, and does nothing else.
+    Dash,
     /// Separates the fields of a numeric date, or an interval's ends.
     Solidus,
     /// Separates words, as a space does.
@@ -51,9 +65,18 @@ enum Class {
     Letter,
 }
 
-/// The characters read as the hyphen: the hyphen-minus, the en dash and the
-/// em dash. Each may stand inside a date unit or separate a range.
-const HYPHENS: [char; 3] = ['-', '\u{2013}', '\u{2014}'];
+/// The ASCII character `c` is another form of: a hyphen, a full-width
+/// digit or a typographic apostrophe. Any other character is itself.
+fn ascii(c: char) -> char {
+    match c {
+        '\u{2019}' => '\'',
+        _ if HYPHENS.contains(&c) => '-',
+        _ => ('\u{ff10}'..='\u{ff19}')
+            .zip('0'..='9')
+            .find(|&(full_width, _)| full_width == c)
+            .map_or(c, |(_, digit)| digit),
+    }
+}
 
 /// The repertoire: every character with a meaning of its own.
 ///
@@ -65,17 +88,18 @@ fn class(c: char) -> Class {
             approximate,
         })
     };
-    match c {
+    match ascii(c) {
         '0'..='9' => Class::Digit,
+        '-' => Class::Hyphen,
         '/' => Class::Solidus,
         ',' => Class::Comma,
-        '\'' | '\u{2019}' => Class::Apostrophe,
+        '\'' => Class::Apostrophe,
         '.' => Class::Stop,
         ':' => Class::Colon,
         '?' => symbol(true, false),
         '~' => symbol(false, true),
         '%' => symbol(true, true),
-        _ if HYPHENS.contains(&c) => Class::Hyphen,
+        _ if DASHES.contains(&c) => Class::Dash,
         _ if c.is_whitespace() => Class::Space,
         _ => Class::Letter,
     }
@@ -91,17 +115,9 @@ fn is_symbol(c: char) -> bool {
     matches!(class(c), Class::Symbol(_))
 }
 
-/// `c` as prose is compared: the repertoire's one hyphen and apostrophe,
-/// letters in lower case.
+/// `c` as prose is compared: in [`ascii`], letters in lower case.
 fn fold(c: char) -> impl DoubleEndedIterator<Item = char> {
-    let one = if is_hyphen(c) {
-        '-'
-    } else if class(c) == Class::Apostrophe {
-        '\''
-    } else {
-        c
-    };
-    one.to_lowercase()
+    ascii(c).to_lowercase()
 }
 
 // ---------------------------------------------------------------------------
@@ -157,14 +173,14 @@ pub(crate) enum Kind {
     Phrase(&'static [&'static str]),
     /// One qualification symbol at the end of a word ("1860?").
     Symbol(Qualifier),
-    /// A hyphen that is neither inside a date unit nor part of a table word
-    /// or suffix: the only place a range is cut.
+    /// A typographic dash, or a hyphen that is neither inside a date unit
+    /// nor part of a table word or suffix: the only place a range is cut.
     Hyphen,
     /// A solidus between two texts that are not one date.
     Solidus,
     /// A comma, which separates words as a space does.
     Comma,
-    /// White space.
+    /// White space, or the empty text on each side of a typographic dash.
     Space,
 }
 
@@ -187,14 +203,24 @@ pub(crate) struct Token<'text> {
     pub kind: Kind,
     /// Its text as typed.
     pub typed: &'text str,
-    /// Its text as the tables are compared with it: lower case, one hyphen,
-    /// one apostrophe. A phrase is its row's words.
+    /// Its text as the tables are compared with it: lower case, ASCII
+    /// digits, one hyphen, one apostrophe. A phrase is its row's words.
     pub folded: String,
     /// Every EDTF text that begins here and that an arm may read whole.
     pub written: Vec<Written>,
 }
 
-impl Token<'_> {
+impl<'text> Token<'text> {
+    /// `typed` as a token, before any EDTF text is known to begin at it.
+    fn new(kind: Kind, typed: &'text str) -> Self {
+        Self {
+            kind,
+            typed,
+            folded: typed.chars().flat_map(fold).collect(),
+            written: Vec::new(),
+        }
+    }
+
     /// Whether it separates words.
     pub(crate) const fn is_blank(&self) -> bool {
         matches!(self.kind, Kind::Comma | Kind::Space)
@@ -382,9 +408,10 @@ fn is(text: &str, word: &str) -> bool {
 
 /// `text` as digits: one to five of them and nothing else.
 fn digits(text: &str) -> Option<Digits> {
-    let width = text.len();
+    let number: String = text.chars().map(ascii).collect();
+    let width = number.len();
     let all = text.chars().all(|c| class(c) == Class::Digit);
-    let value = text.parse().ok().filter(|_| all && width <= 5)?;
+    let value = number.parse().ok().filter(|_| all && width <= 5)?;
     Some(Digits { value, width })
 }
 
@@ -394,10 +421,7 @@ fn digits(text: &str) -> Option<Digits> {
 /// as the EDTF letters they stand for, and ASCII letters upper-cased. The
 /// flag says whether the fold was needed.
 fn read_edtf(text: &str, lang: &Lang) -> Option<(Edtf, bool)> {
-    let typed: String = text
-        .chars()
-        .map(|c| if is_hyphen(c) { '-' } else { c })
-        .collect();
+    let typed: String = text.chars().map(ascii).collect();
     if let Ok(value) = Edtf::parse(&typed) {
         return Some((value, false));
     }
@@ -457,10 +481,14 @@ pub(crate) fn lex<'text>(input: &'text str, lang: &Lang) -> Vec<Token<'text>> {
     let mut rest = input;
     while !rest.is_empty() {
         let (space, after_space) = cut_while(rest, |c| class(c) == Class::Space);
-        let (run, after_run) = cut_while(after_space, |c| class(c) != Class::Space);
+        let (run, after_run) = cut_while(after_space, |c| {
+            !matches!(class(c), Class::Space | Class::Dash)
+        });
+        let (dashes, after_dashes) = cut_while(after_run, |c| class(c) == Class::Dash);
         lexer.push(Kind::Space, space);
         lexer.run(run);
-        rest = after_run;
+        lexer.dashes(dashes);
+        rest = after_dashes;
     }
     join_phrases(input, lexer.tokens, lang)
 }
@@ -477,16 +505,23 @@ impl<'text> Lexer<'text, '_> {
     /// Add a token, unless its text is empty.
     fn push(&mut self, kind: Kind, typed: &'text str) {
         if !typed.is_empty() {
-            self.tokens.push(Token {
-                kind,
-                typed,
-                folded: typed.chars().flat_map(fold).collect(),
-                written: Vec::new(),
-            });
+            self.tokens.push(Token::new(kind, typed));
         }
     }
 
-    /// Read the text between two spaces.
+    /// Add each of `dashes` as a word of its own: the tokens of " - ", its
+    /// spaces empty.
+    fn dashes(&mut self, dashes: &'text str) {
+        for dash in dashes.split_inclusive(|_| true) {
+            self.tokens.extend([
+                Token::new(Kind::Space, ""),
+                Token::new(Kind::Hyphen, dash),
+                Token::new(Kind::Space, ""),
+            ]);
+        }
+    }
+
+    /// Read the text between two spaces or typographic dashes.
     ///
     /// A set or a datetime is one token, its commas and hyphens its own
     /// (N18); any other comma separates words.
@@ -910,18 +945,25 @@ mod tests {
 
     #[test]
     fn the_repertoire_is_what_the_notes_list() {
-        for hyphen in ['-', '\u{2013}', '\u{2014}'] {
+        for hyphen in [
+            '-', '\u{2010}', '\u{2011}', '\u{2212}', '\u{fe63}', '\u{ff0d}',
+        ] {
             assert_eq!(class(hyphen), Class::Hyphen);
         }
-        // Not read as a hyphen: the hyphen U+2010, the minus sign U+2212.
-        for letter in ['\u{2010}', '\u{2212}', 'a', '\u{660}', '[', ';'] {
+        for dash in '\u{2012}'..='\u{2015}' {
+            assert_eq!(class(dash), Class::Dash);
+        }
+        // An Arabic-Indic digit is no digit here, and the characters beside
+        // a range of the table are not in it.
+        for letter in ['a', '\u{660}', '[', ';', '\u{2016}', '\u{ff0f}', '\u{ff1a}'] {
             assert_eq!(class(letter), Class::Letter);
         }
         for space in [' ', '\t', '\n', '\u{a0}', '\u{2009}', '\u{3000}'] {
             assert_eq!(class(space), Class::Space);
         }
-        for digit in '0'..='9' {
-            assert_eq!(class(digit), Class::Digit);
+        for (digit, full_width) in ('0'..='9').zip('\u{ff10}'..='\u{ff19}') {
+            assert_eq!([digit, full_width].map(class), [Class::Digit; 2]);
+            assert_eq!([digit, full_width].map(ascii), [digit; 2]);
         }
         for apostrophe in ['\'', '\u{2019}'] {
             assert_eq!(class(apostrophe), Class::Apostrophe);
@@ -962,7 +1004,7 @@ mod tests {
 
     #[test]
     fn folded_text_is_lower_case_with_one_hyphen_and_apostrophe() {
-        let tokens = en("JUNE\u{2013}1980\u{2019}S");
+        let tokens = en("JUNE\u{2010}198\u{ff10}\u{2019}S");
         let folded: Vec<&str> = tokens.iter().map(|t| t.folded.as_str()).collect();
         assert_eq!(folded, ["june", "-", "1980's"]);
     }
@@ -985,6 +1027,7 @@ mod tests {
             ("1985", number(1985, 4, None)),
             ("04", number(4, 2, None)),
             ("12345", number(12345, 5, None)),
+            ("\u{ff10}4", number(4, 2, None)),
             ("19th", number(19, 2, ordinal)),
             ("1930s", number(1930, 4, decade)),
             ("1930's", number(1930, 4, decade)),
@@ -995,7 +1038,7 @@ mod tests {
         }
         for (input, expected) in [
             ("11-й", number(11, 2, ordinal)),
-            ("11\u{2013}Й", number(11, 2, ordinal)),
+            ("11\u{2010}Й", number(11, 2, ordinal)),
             ("80-х", number(80, 2, decade)),
             ("1980-е", number(1980, 4, either)),
             // An apostrophe opens a decade only.
@@ -1017,7 +1060,33 @@ mod tests {
         assert_eq!(cut(&en("1985 -1990")), ["1985", "[ ]", "-", "1990"]);
         assert_eq!(cut(&en("1--2-")), ["1", "-", "-", "2", "-"]);
         assert_eq!(cut(&ru("11-й-12-й")), ["11-й", "-", "12-й"]);
-        assert_eq!(kind(&en("9\u{2014}1989"), 1), Some(Kind::Hyphen));
+        assert_eq!(kind(&en("9\u{2212}1989"), 1), Some(Kind::Hyphen));
+    }
+
+    #[test]
+    fn a_typographic_dash_is_the_tokens_of_a_spaced_hyphen() {
+        let kinds = |input: &str| -> Vec<Kind> { ru(input).into_iter().map(|t| t.kind).collect() };
+        for dash in ["\u{2012}", "\u{2013}", "\u{2014}", "\u{2015}"] {
+            for template in ["9{}1989", "{}1000", "1985{}04{}12", "11{}й век"] {
+                assert_eq!(
+                    kinds(&template.replace("{}", dash)),
+                    kinds(&template.replace("{}", " - ")),
+                    "{template:?} written with {dash:?}"
+                );
+            }
+        }
+        // Its spaces are empty, so the typed texts still join to the input.
+        assert_eq!(
+            cut(&en("1985-04\u{2013}1990")),
+            ["1985-04", "[]", "\u{2013}", "[]", "1990"]
+        );
+        // A space beside it is a token of its own, and one gap with it.
+        let spaced = en("1914 \u{2013}1918");
+        assert_eq!(
+            cut(&spaced),
+            ["1914", "[ ]", "[]", "\u{2013}", "[]", "1918"]
+        );
+        assert_eq!(words(&spaced).count(), 3);
     }
 
     #[test]
