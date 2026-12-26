@@ -861,7 +861,6 @@ pub fn check_order(seen: &OrderObservation) {
 /// mutant of one, fails here.
 #[cfg(test)]
 mod planted {
-
     use alloc::{string::String, vec, vec::Vec};
 
     use super::{
