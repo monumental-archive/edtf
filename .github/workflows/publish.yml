@@ -1,6 +1,7 @@
 # Release phase 2. This stub is a versioned repository's entire phase-2
 # obligation: build, prove, sign, attach and publish, all via the shared
-# orchestrator.
+# orchestrator, whose last act is to start this repository's level
+# workflow so the levels are re-judged (#2397).
 #
 # THE FILENAME IS CANON. Both crates.io and npm pin the *caller's* entry
 # workflow filename, taken from the OIDC `workflow_ref` claim rather than
@@ -27,17 +28,12 @@ concurrency:
 
 jobs:
   publish:
-    uses: monumental-archive/.github/.github/workflows/publish.yml@c54d16cf20d770a944db997afa533e48a786ee4e # v1.78.4
+    uses: monumental-archive/.github/.github/workflows/publish.yml@4c884103a9887461fab287f2906f901df358b6af # v5.1.1
     with:
       # The maximal spread in the org: six crates, the CLI binary, the
       # extension across every supported major (with its FROM scratch
       # artifact images), and the npm package.
       classes: rust-crate,rust-binary,pgrx-extension,wasm-npm
-      # edtf-postgres is a workspace member so it versions and tags with
-      # the rest, but it is not a default-member and its pg15..pg19
-      # features are mutually exclusive — it builds in the extension
-      # class's own containers, never in the crate or binary jobs.
-      exclude: edtf-postgres
       # wasm-npm: the crate wasm-pack builds, and the scope it publishes
       # under. First publish of @monumental-archive/edtf-wasm is manual.
       crate-dir: crates/edtf-wasm
@@ -49,14 +45,17 @@ jobs:
       # lint:citation requires wherever this is true.
       mint-doi: true
     permissions:
-      # The union every nested job needs. A reusable workflow can only
-      # reduce what the caller grants, so a missing scope here kills the
-      # run as startup_failure with no jobs and no log.
-      contents: read # build and publish check out this repository
-      id-token: write # crates.io trusted publishing, and the signer
-      attestations: write # the signer persists the provenance
-      artifact-metadata: write # the signer creates the storage record
-      packages: write # oci-image pushes to GHCR; harmless if unused
+      # The union every nested job needs, whatever `classes:` names:
+      # GitHub checks the whole of it at startup, before any class is
+      # skipped. A reusable workflow can only reduce what the caller
+      # grants, so a missing scope here kills the run as startup_failure
+      # with no jobs and no log.
+      contents: read # this repository's contents, read-only
+      id-token: write # an OIDC token for this run
+      attestations: write # this repository's attestations, read and write
+      artifact-metadata: write # this repository's artifact storage records, read and write
+      packages: write # this repository's packages, read and write
+      actions: write # the callee's level job: starts this repository's level workflow (#2397)
     secrets:
       app-private-key: ${{ secrets.TAG_MINT_APP_PRIVATE_KEY }}
       zenodo-token: ${{ secrets.ZENODO_TOKEN }}

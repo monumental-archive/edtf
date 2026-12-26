@@ -12,11 +12,6 @@
 //! lowercase (input is lowercased in preprocessing) and dotless where the
 //! comparison strips dots (era phrases, trailing noise).
 
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "pub(crate) states the intended visibility even where the module tree makes it redundant today"
-)]
-
 use crate::NumericOrder;
 
 /// Which part of a century a modifier selects (N1).
@@ -224,7 +219,12 @@ static EN: Lang = Lang {
     ],
     open_phrases: &[
         (&["no", "later", "than"], Open::OnOrBefore),
+        (&["not", "later", "than"], Open::OnOrBefore),
         (&["no", "earlier", "than"], Open::OnOrAfter),
+        (&["not", "earlier", "than"], Open::OnOrAfter),
+        (&["not", "after"], Open::OnOrBefore),
+        (&["not", "before"], Open::OnOrAfter),
+        (&["prior", "to"], Open::Before),
         (&["earlier", "than"], Open::Before),
         (&["later", "than"], Open::After),
         (&["before"], Open::Before),
@@ -498,7 +498,18 @@ static RU: Lang = Lang {
             Open::OnOrBefore,
         ),
         (
+            &["\u{43d}\u{435}", "\u{43f}\u{43e}\u{437}\u{436}\u{435}"],
+            Open::OnOrBefore,
+        ),
+        (
             &["\u{43d}\u{435}", "\u{440}\u{430}\u{43d}\u{435}\u{435}"],
+            Open::OnOrAfter,
+        ),
+        (
+            &[
+                "\u{43d}\u{435}",
+                "\u{440}\u{430}\u{43d}\u{44c}\u{448}\u{435}",
+            ],
             Open::OnOrAfter,
         ),
         (
@@ -509,8 +520,17 @@ static RU: Lang = Lang {
             Open::Since,
         ),
         (&["\u{440}\u{430}\u{43d}\u{435}\u{435}"], Open::Before),
+        (
+            &["\u{440}\u{430}\u{43d}\u{44c}\u{448}\u{435}"],
+            Open::Before,
+        ),
         (&["\u{434}\u{43e}"], Open::Before),
         (&["\u{43f}\u{43e}\u{441}\u{43b}\u{435}"], Open::After),
+        (&["\u{43f}\u{43e}\u{437}\u{436}\u{435}"], Open::After),
+        (
+            &["\u{43f}\u{43e}\u{437}\u{434}\u{43d}\u{435}\u{435}"],
+            Open::After,
+        ),
         (&["\u{441}"], Open::Since),
     ],
     or_words: &["\u{438}\u{43b}\u{438}"],

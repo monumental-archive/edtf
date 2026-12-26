@@ -1,6 +1,8 @@
 # Repo-specific tools and tasks only; the org belt arrives globally.
 # ci is assembled by the toolbelt: define test/build/lint:* tasks here
-# and they are collected automatically.
+# and they are collected automatically. Tasks are files (#2189): each
+# task's shell is an executable in mise-tasks/, named for the task, and
+# its stanza below holds only its metadata and `file =`.
 #
 # No [settings] block beyond the lockfile: every knob this file used to
 # carry — locked, minimum_release_age, disable_backends, pin,
@@ -10,39 +12,42 @@
 [settings]
 lockfile = true
 
-[task_config]
-# Tasks below are bash: the default task shell is sh, which is dash on
-# Ubuntu runners. -euo pipefail is the point rather than a bare `bash -c`
-# — without it a task whose failure signal is a tool's exit status passes
-# if anything follows it, and the check goes green having not checked.
-# Same setting the belt sets for its own tasks (#700).
-shell = "bash -euo pipefail -c"
-
 [env]
 # Which nightly audit:fuzz runs the sanitized targets under. Declared,
 # never discovered: AddressSanitizer is cargo-fuzz's default and needs
 # -Zsanitizer, which stable refuses. Must match the dated nightly in the
 # rust pin below. This is the one pin in the org Renovate cannot bump.
 FUZZ_TOOLCHAIN = "nightly-2026-07-20"
+# The scopes a commit title may carry, which the belt's commit lint holds
+# and a changelog entry prints: the six published crates by their short
+# names, `deps` for Renovate's updates and `canon` for a canon bump. Work
+# on tests, CI, the fuzz targets or the release path takes no scope.
+ORG_COMMIT_SCOPES = "core,calendars,normalize,cli,wasm,postgres,deps,canon"
 
 [tools]
-# Two toolchains, both locked by mise. The stable pin builds and
-# releases everything; the dated nightly exists solely so audit:fuzz can
-# run libFuzzer under AddressSanitizer on the cron. Components ride the
-# pins so they install before any task runs — never a task-time rustup,
-# which races every other task driving the toolchain. coverage:check
-# asserts llvm-tools and lint:rust asserts clippy and rustfmt rather
-# than installing them.
+# Four toolchains, all locked by mise. The stable pin builds and
+# releases everything; the dated nightly is for the scheduled deep tests:
+# audit:fuzz, which runs libFuzzer under AddressSanitizer, and
+# audit:coverage-branches; the other two are the declared minimums.
+# Components ride the pins so they install before any task runs — never a
+# task-time rustup, which races every other task driving the toolchain.
+# coverage:check asserts llvm-tools and lint:rust asserts clippy and
+# rustfmt rather than installing them.
+#
+# The minimal profile is rustc, cargo and the standard library; a pin
+# gets nothing else it does not name. rustup's default profile adds
+# rust-docs, the offline HTML manual, which no task reads and every gate
+# row would unpack from the tool cache, once per toolchain.
 #
 # No `targets =` here: the wasm-npm class runs `rustup target add
 # wasm32-unknown-unknown` itself before wasm-pack.
 rust = [
-  { version = "1.100.0", components = "clippy,rustfmt,llvm-tools" },
+  { version = "1.100.1", profile = "minimal", components = "clippy,rustfmt,llvm-tools" },
   # rust-src is not optional on the nightly: audit:fuzz runs `--careful`,
   # which implies -Zbuild-std and rebuilds the standard library.
   # llvm-tools is for audit:coverage-branches, which measures
   # `cargo llvm-cov --branch` on this nightly (.github#1359).
-  { version = "nightly-2026-07-20", components = "llvm-tools,rust-src" },
+  { version = "nightly-2026-07-20", profile = "minimal", components = "llvm-tools,rust-src" },
   # The MSRV toolchains, one per declared minimum: lint:msrv compiles
   # each crate at exactly the rust-version it promises rather than
   # trusting the stable pin to stand in for it. 1.85 is the workspace's;
@@ -50,11 +55,13 @@ rust = [
   # #285); 1.99.0 is excluded for an x86_64 miscompile of
   # `extern "C" fn -> bool` (rust-lang/rust#163911). Move a line and its
   # rust-version together, never one alone.
-  { version = "1.85.0" },
-  { version = "1.99.1" },
+  { version = "1.85.0", profile = "minimal" },
+  # rustfmt because pgrx-bindgen's build script runs it over the bindings
+  # it generates, on whichever toolchain compiles edtf-postgres.
+  { version = "1.99.1", profile = "minimal", components = "rustfmt" },
 ]
-# Build input of the pgrx-extension class; must equal the pgrx crate
-# dependency, which Cargo.lock resolves to 0.20.0.
+# Build input of the pgrx-extension class; must equal the pgrx version
+# Cargo.lock resolves.
 "cargo:cargo-pgrx" = "0.20.1"
 # The Postgres edtf-postgres is compiled and tested against in the gate,
 # one entry per major the crate's features declare (.github#813). The
@@ -76,13 +83,13 @@ rust = [
   "macos",
 ] }
 # Build input of the rust build classes: auditable binaries (.dep-v0).
-"github:rust-secure-code/cargo-auditable" = "0.7.7"
+"github:rust-secure-code/cargo-auditable" = "v0.7.8"
 # Build input of lint:fuzz-build and audit:fuzz; no upstream binaries and
 # no aqua package, so the cargo backend builds it with the toolchain.
 "cargo:cargo-fuzz" = "0.13.2"
 # Build input of the wasm-npm class.
-"aqua:rustwasm/wasm-pack" = "0.15.1"
-node = "26.13.1"
+"aqua:rustwasm/wasm-pack" = "0.15.2"
+node = "26.15.1"
 
 [tasks.test]
 description = "The workspace test suite, every feature, minus the extension"
@@ -90,13 +97,26 @@ description = "The workspace test suite, every feature, minus the extension"
 # mutually exclusive) and it needs a live Postgres regardless, so it is
 # excluded here exactly as it is from the coverage legs. The extension's
 # own suite is `test:pgrx`, the belt's, in the gate, and the release
-# proves it per major in the extension class's containers.
-run = '"${ORG_BELT_DIR}/measured" cargo test --workspace --locked --all-features --exclude edtf-postgres'
+# proves it per major in the extension class's containers. nextest
+# runs no doctests, so they are `test:doc`, a gate row of their own.
+file = "mise-tasks/test/_default"
+depends = ["test:doc"]
+
+[tasks."test:doc"]
+description = "The workspace doctests, with the same arguments as `test`"
+file = "mise-tasks/test/doc"
 
 [tasks.bench]
 description = "The criterion benchmarks whose numbers the README publishes"
-run = "cargo bench -p edtf-core --bench core"
+file = "mise-tasks/bench"
+
+[tasks."audit:speed"]
+description = "Every edtf command's time against the last release's (builds both, network, not in ci)"
+# Weekly, by the canon's own-audits workflow, and never on a pull
+# request: a timing is not deterministic. Red only where a command takes
+# more than twice as long as in the last release.
+file = "mise-tasks/audit/speed"
 
 [tasks."wasm:pack"]
 description = "Build the npm-ready package (JS glue + .d.ts) via wasm-pack"
-run = "wasm-pack build crates/edtf-wasm --target web --out-dir pkg"
+file = "mise-tasks/wasm/pack"

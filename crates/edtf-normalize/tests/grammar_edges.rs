@@ -6,85 +6,26 @@
 //! range endpoints that must fail closed, and preprocessing quirks. Same
 //! N-decision authority as `traps.rs`.
 
-#![expect(
-    clippy::expect_used,
-    reason = "test/bench code: a panic here is the failure signal, not a crash path"
-)]
-#![expect(
-    clippy::non_ascii_literal,
-    reason = "Russian prose dates are the input this normaliser exists to read; Cyrillic literals are the subject under test, not stray non-ASCII"
-)]
-#![expect(
-    clippy::min_ident_chars,
-    reason = "the test bodies use the same y/m/d date-component names as the code they exercise"
-)]
-#![expect(clippy::panic, reason = "a panic in a test IS the failure signal")]
-#![expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the wildcard covers variants the assertion has already excluded"
-)]
-#![expect(
-    clippy::missing_assert_message,
-    reason = "the assertion's expression is its message"
-)]
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-)]
+#[path = "support/english.rs"]
+pub mod english;
+#[path = "support/outcome.rs"]
+pub mod outcome;
+#[path = "support/russian.rs"]
+pub mod russian;
 
-use edtf_core::Edtf;
+use core::time::Duration;
+use std::{sync::mpsc, thread};
+
 use edtf_normalize::{
-    Century, Language, NoMatchReason, Note, NumericOrder, Options, Outcome, normalize,
-    normalize_with,
+    Century, NoMatchReason, Note, NumericOrder, Options, Outcome, normalize, normalize_with,
 };
-
-fn ru() -> Options {
-    Options {
-        language: Language::Russian,
-        ..Options::default()
-    }
-}
-
-/// Assert a Normalized outcome with the given canonical EDTF.
-#[track_caller]
-fn ok_with(input: &str, opts: Options, expected: &str) {
-    match normalize_with(input, opts) {
-        Outcome::Normalized(n) => {
-            assert_eq!(n.edtf, expected, "input: {input:?}");
-            assert_eq!(Edtf::parse(&n.edtf).expect("output must parse"), n.value);
-        }
-        other => panic!("expected Normalized for {input:?}, got {other:?}"),
-    }
-}
+use english::{ambiguous, no_match};
+use outcome::{assert_no_match, assert_normalized};
+use russian::ru;
 
 #[track_caller]
 fn ok(input: &str, expected: &str) {
-    ok_with(input, Options::default(), expected);
-}
-
-/// Assert an Ambiguous outcome offering exactly these EDTF readings, in order.
-#[track_caller]
-fn ambiguous(input: &str, expected: &[&str]) {
-    match normalize(input) {
-        Outcome::Ambiguous(a) => {
-            let got: Vec<&str> = a.interpretations.iter().map(|i| i.edtf.as_str()).collect();
-            assert_eq!(got, expected, "input: {input:?}");
-        }
-        other => panic!("expected Ambiguous for {input:?}, got {other:?}"),
-    }
-}
-
-#[track_caller]
-fn no_match_with(input: &str, opts: Options) {
-    assert!(
-        matches!(normalize_with(input, opts), Outcome::NoMatch { reason: _ }),
-        "expected NoMatch for {input:?}"
-    );
-}
-
-#[track_caller]
-fn no_match(input: &str) {
-    no_match_with(input, Options::default());
+    assert_normalized(input, Options::default(), expected);
 }
 
 // ---------------------------------------------------------------------------
@@ -101,19 +42,36 @@ fn era_qualified_non_years_fail_closed() {
     no_match("19th BC"); // era after something that is not a plain year
 }
 
+/// Dropping noise words takes no stack for each: the caller supplies the
+/// text, and its length must never abort the process.
+#[test]
+fn any_number_of_noise_words_is_dropped() {
+    let many = 30_000;
+    let after_a_modifier = format!("early {}19th century", "of ".repeat(many));
+    ok(&after_a_modifier, "[1800..1829]");
+    let before_an_era = format!("44 {}до н. э.", "г. ".repeat(many));
+    assert_normalized(&before_an_era, ru(), "-0043");
+}
+
 // ---------------------------------------------------------------------------
 // Roman numerals (Cyrillic lookalikes included, N15)
 
 #[test]
 fn cyrillic_lookalike_roman_numerals() {
     // A real Russian keyboard produces Cyrillic Х/І in "ХІХ век" (N15).
-    ok_with("Х\u{456}Х век", ru(), "18XX");
+    assert_normalized("Х\u{456}Х век", ru(), "18XX");
     // The full lookalike alphabet maps (л=L, с=C, д=D, м=M) but values
     // above 99 are not centuries — refuse, never guess.
-    no_match_with("см век", ru());
-    no_match_with("дм век", ru());
+    assert_no_match("см век", ru());
+    assert_no_match("дм век", ru());
     // L (50) alone is a syntactically fine century ordinal.
-    ok_with("хл век", ru(), "39XX");
+    assert_normalized("хл век", ru(), "39XX");
+}
+
+#[test]
+fn the_99th_century_is_the_last_one_read() {
+    ok("99th century", "98XX");
+    no_match("100th century");
 }
 
 // ---------------------------------------------------------------------------
@@ -171,12 +129,30 @@ fn equal_numeric_fields_are_order_irrelevant() {
     // Both orderings render the same date, so the order is irrelevant, not
     // two identical readings (N5).
     ok("04/04/1985", "1985-04-04");
-    assert_eq!(notes_of("04/04/1985"), [Note::NumericOrderIrrelevant]);
+    assert_eq!(
+        notes_of("04/04/1985"),
+        Ok(vec![Note::NumericOrderIrrelevant])
+    );
 }
 
 #[test]
 fn year_then_single_digit_month() {
     ok("1985/4", "1985-04");
+}
+
+#[test]
+fn a_hyphen_joins_a_month_number_and_a_year_as_a_solidus_does() {
+    // Either order reads, padded or not (N5).
+    for input in ["9-1989", "09-1989", "1989-9", "9/1989"] {
+        ok(input, "1989-09");
+    }
+    ok("11-1919", "1919-11");
+    // An elided end year needs two digits (N4), so this is only a month.
+    ok("1914-9", "1914-09");
+    // 13 is no month, and a two-digit year has no known century.
+    for input in ["13-1989", "9-89"] {
+        no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
+    }
 }
 
 #[test]
@@ -197,7 +173,11 @@ fn a_hyphen_inside_an_iso_date_never_splits_a_range() {
     // note; a lower-case piece is still folded and says so.
     assert_eq!(normalize("XXXX-01-1985"), normalize("XXXX-01 - 1985"));
     assert_eq!(normalize("XXXX-1985"), normalize("XXXX - 1985"));
-    assert!(notes_of("xxxx-01-1985").contains(&Note::EdtfLettersNormalized));
+    assert!(
+        notes_of("xxxx-01-1985")
+            .expect("one reading")
+            .contains(&Note::EdtfLettersNormalized)
+    );
     ok("circa 1985-04-1990", "1985-04~/1990~"); // a unit starts after a space
     ok("1985 -1990", "1985/1990"); // a bare year is not a unit
     // `1985-4` is not ISO (core reads no one-digit month), so both hyphens
@@ -247,7 +227,11 @@ fn open_ranges_take_a_span_by_its_near_edge() {
     ok("before june-july 1940", "[..1940-05]");
     ok("after 2nd century bc", "[-0099..]");
     ok("before early 19th century", "[..1799]");
-    assert!(!notes_of("before early 19th century").contains(&Note::ModifierDropped));
+    assert!(
+        !notes_of("before early 19th century")
+            .expect("one reading")
+            .contains(&Note::ModifierDropped)
+    );
     ok("after late 19th century", "[1900..]");
     ok("before circa 1914-1918", "[..1913~]");
     ok("circa before 1917", "[..1916~]");
@@ -263,25 +247,32 @@ fn open_ranges_take_a_span_by_its_near_edge() {
 }
 
 #[test]
+fn a_month_before_a_year_range_belongs_to_its_start() {
+    // The month is never read into each year of the range (N8).
+    ok("June 1980-1984", "1980-06/1984");
+    ok("before June 1980-1984", "[..1980-05]");
+}
+
+#[test]
 fn edtf_letters_read_in_either_case() {
     // EDTF notation is read in either letter case, as a whole input and as
     // a token inside a phrase (N18).
     ok("198x", "198X");
-    assert_eq!(notes_of("198x"), [Note::EdtfLettersNormalized]);
+    assert_eq!(notes_of("198x"), Ok(vec![Note::EdtfLettersNormalized]));
     ok("y17e7", "Y17E7");
     ok("1985-04-12t10:00:00z", "1985-04-12T10:00:00Z");
     ok("198x/199x", "198X/199X");
     ok("[198x,1990]", "[198X,1990]");
     ok("198X", "198X");
-    assert_eq!(notes_of("198X"), [Note::AlreadyValidEdtf]);
+    assert_eq!(notes_of("198X"), Ok(vec![Note::AlreadyValidEdtf]));
     // The case note is there exactly when the fold changed the text.
     ok("before 198x", "[..1979]");
     assert_eq!(
         notes_of("before 198x"),
-        [Note::EdtfLettersNormalized, Note::BeforeAfter]
+        Ok(vec![Note::EdtfLettersNormalized, Note::BeforeAfter])
     );
     ok("before 198X", "[..1979]");
-    assert_eq!(notes_of("before 198X"), [Note::BeforeAfter]);
+    assert_eq!(notes_of("before 198X"), Ok(vec![Note::BeforeAfter]));
     ok("until y17e7", "../Y17E7");
     ok("before 1985-xx", "[..1984-12]");
     ok("before -0500", "[..-0501]");
@@ -355,6 +346,12 @@ fn or_reports_each_reading_of_an_alternative() {
     ambiguous("1863 or 1900s", &["[1863,190X]", "[1863,19XX]"]);
 }
 
+#[test]
+fn an_element_another_contains_is_kept() {
+    // Only equal elements are written once (N14).
+    ok("no later than 1914 or 1914", "[..1914,1914]");
+}
+
 // ---------------------------------------------------------------------------
 // Two-sided ranges
 
@@ -374,7 +371,7 @@ fn bare_ordinal_left_endpoint_requires_a_century_right() {
 fn single_letter_roman_century_works_as_a_left_endpoint() {
     // A lone "х" is too weak to parse alone (N15) but inherits century-ness
     // from the right endpoint: X-XIX centuries.
-    ok_with("х-х\u{456}х вв.", ru(), "09XX/18XX");
+    assert_normalized("х-х\u{456}х вв.", ru(), "09XX/18XX");
 }
 
 #[test]
@@ -460,6 +457,13 @@ fn top_level_collision_requires_digits_on_both_sides() {
     no_match("1985-2a");
 }
 
+/// "XX" is a Roman numeral in Russian, so 1985 to the 20th century would
+/// read as a range: only a two-digit code can be an elided end (N13).
+#[test]
+fn an_unspecified_month_is_not_an_elided_range_in_russian() {
+    assert_normalized("1985-XX", ru(), "1985-XX");
+}
+
 #[test]
 fn sub_year_codes_that_cannot_elide_pass_through_as_edtf() {
     // 1985-21 reads only as spring 1985: 1921 < 1985 is no range (N13).
@@ -507,15 +511,15 @@ fn winter_needs_a_bare_successor_year_for_the_cross_year_reading() {
 #[test]
 fn decade_of_century_in_both_registers() {
     // Noise between decade and century, Roman century (N6/N15)…
-    ok_with("60-е годы XIX века", ru(), "186X");
+    assert_normalized("60-е годы XIX века", ru(), "186X");
     // …and the Arabic-ordinal variant.
-    ok_with("60-е 19 века", ru(), "186X");
+    assert_normalized("60-е 19 века", ru(), "186X");
 }
 
 #[test]
 fn bare_decade_of_bare_roman_century() {
     // No noise words at all between decade and century.
-    ok_with("60-е XIX", ru(), "186X");
+    assert_normalized("60-е XIX", ru(), "186X");
 }
 
 #[test]
@@ -540,11 +544,16 @@ fn no_match_because(input: &str, opts: Options, reason: NoMatchReason) {
 }
 
 /// The notes of a `Normalized` outcome.
-#[track_caller]
-fn notes_of(input: &str) -> Vec<Note> {
+///
+/// # Errors
+///
+/// The input gave another outcome, which the text shows.
+fn notes_of(input: &str) -> Result<Vec<Note>, String> {
     match normalize(input) {
-        Outcome::Normalized(n) => n.notes,
-        other => panic!("expected Normalized for {input:?}, got {other:?}"),
+        Outcome::Normalized(n) => Ok(n.notes),
+        other @ (Outcome::Ambiguous(_) | Outcome::NoMatch { reason: _ }) => {
+            Err(format!("{input:?} gave {other:?}"))
+        }
     }
 }
 
@@ -553,6 +562,21 @@ fn no_match_reasons_cite_their_decisions() {
     assert_eq!(NoMatchReason::OutOfGrammar.decision(), "N11");
     assert_eq!(NoMatchReason::ExplicitNoDate.decision(), "N12");
     assert_eq!(NoMatchReason::ImpossibleDate.decision(), "N14");
+}
+
+#[test]
+fn an_out_of_grammar_reason_is_named() {
+    assert_eq!(NoMatchReason::OutOfGrammar.name(), "outOfGrammar");
+}
+
+#[test]
+fn an_explicit_no_date_reason_is_named() {
+    assert_eq!(NoMatchReason::ExplicitNoDate.name(), "explicitNoDate");
+}
+
+#[test]
+fn an_impossible_date_reason_is_named() {
+    assert_eq!(NoMatchReason::ImpossibleDate.name(), "impossibleDate");
 }
 
 #[test]
@@ -567,16 +591,13 @@ fn season_collision_readings_name_the_season() {
         (25, "sub-year grouping"),
     ] {
         let input = format!("1914-{code}");
-        match normalize(&input) {
-            Outcome::Ambiguous(a) => {
-                assert_eq!(
-                    a.interpretations.first().map(|i| i.reading.as_str()),
-                    Some(format!("sub-year code {code} ({name})").as_str()),
-                    "input: {input:?}"
-                );
-            }
-            other => panic!("expected Ambiguous for {input:?}, got {other:?}"),
-        }
+        let reading = format!("sub-year code {code} ({name})");
+        let outcome = normalize(&input);
+        assert!(
+            matches!(&outcome, Outcome::Ambiguous(offered)
+                if offered.interpretations.first().is_some_and(|i| i.reading == reading)),
+            "expected {reading:?} first for {input:?}, got {outcome:?}"
+        );
     }
 }
 
@@ -596,9 +617,9 @@ fn numeric_fields_are_at_most_five_digits() {
 fn subtractive_roman_numerals_reach_c_d_and_m() {
     // The signed accumulation reads any numeral whose total is 1-99, so the
     // C, D and M values are live even though no century is 100+ (N15).
-    ok_with("xc век", ru(), "89XX");
-    ok_with("ccccxd век", ru(), "89XX");
-    ok_with("dccccxm век", ru(), "89XX");
+    assert_normalized("xc век", ru(), "89XX");
+    assert_normalized("ccccxd век", ru(), "89XX");
+    assert_normalized("dccccxm век", ru(), "89XX");
 }
 
 #[test]
@@ -657,7 +678,7 @@ fn distributed_endpoint_year_replaces_the_masked_note() {
     // gives way to EndpointYearDistributed (N16).
     assert_eq!(
         notes_of("june to july 1940"),
-        [Note::EndpointYearDistributed]
+        Ok(vec![Note::EndpointYearDistributed])
     );
 }
 
@@ -669,7 +690,7 @@ fn a_typed_masked_year_inherits_like_a_prose_one() {
     ok("from 1985 to XXXX-03", "1985/1985-03");
     assert_eq!(
         notes_of("from XXXX-01 to 1985"),
-        [Note::EndpointYearDistributed]
+        Ok(vec![Note::EndpointYearDistributed])
     );
     assert_eq!(normalize("XXXX-01 or 1985"), normalize("january or 1985"));
     // A bare `XXXX` is an unknown year, not a year-less date: it has
@@ -684,9 +705,12 @@ fn a_typed_masked_year_inherits_like_a_prose_one() {
 fn qualifier_distribution_is_noted_only_for_qualified_intervals() {
     // N10's note marks a whole-expression qualifier spread over interval
     // endpoints: not an unqualified interval, not a qualified date.
-    assert_eq!(notes_of("1914-1918"), []);
-    assert_eq!(notes_of("circa 1850"), []);
-    assert_eq!(notes_of("circa 1850 to 1860"), [Note::QualifierDistributed]);
+    assert_eq!(notes_of("1914-1918"), Ok(vec![]));
+    assert_eq!(notes_of("circa 1850"), Ok(vec![]));
+    assert_eq!(
+        notes_of("circa 1850 to 1860"),
+        Ok(vec![Note::QualifierDistributed])
+    );
 }
 
 #[test]
@@ -723,7 +747,7 @@ fn alternatives_share_a_stated_year() {
     ok("June or July 1940", "[1940-06,1940-07]");
     ok("June 1940 or July", "[1940-06,1940-07]");
     ok("12 June or 13 July 1940", "[1940-06-12,1940-07-13]");
-    let inheriting = notes_of("June or July 1940");
+    let inheriting = notes_of("June or July 1940").expect("one reading");
     assert!(inheriting.contains(&Note::EndpointYearDistributed));
     assert!(!inheriting.contains(&Note::MissingYearMasked));
     // Agreeing stated years scope the year-less side together.
@@ -752,7 +776,7 @@ fn year_ranges_read_the_same_on_every_path() {
         no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
     }
     ok("0000-21", "0000-21");
-    assert_eq!(notes_of("0000-21"), [Note::AlreadyValidEdtf]);
+    assert_eq!(notes_of("0000-21"), Ok(vec![Note::AlreadyValidEdtf]));
     ambiguous("0010-25", &["0010-25", "0010/0025"]);
 }
 
@@ -769,7 +793,7 @@ fn trailing_qualifier_symbols_scope_the_whole_expression() {
     ok("1914 or 1985~", "[1914~,1985~]");
     // Valid EDTF carries its own qualifiers and passes through untouched.
     ok("1984?/2004~", "1984?/2004~");
-    assert_eq!(notes_of("1984?/2004~"), [Note::AlreadyValidEdtf]);
+    assert_eq!(notes_of("1984?/2004~"), Ok(vec![Note::AlreadyValidEdtf]));
 }
 
 #[test]
@@ -782,22 +806,13 @@ fn a_range_end_reads_as_it_reads_alone() {
         Options::default(),
         NoMatchReason::ImpossibleDate,
     );
-    ok_with(
-        "June - 12/04/1985",
-        Options {
-            numeric_order: Some(NumericOrder::MonthFirst),
-            ..Options::default()
-        },
-        "1985-06/1985-12-04",
-    );
+    let mut month_first = Options::default();
+    month_first.numeric_order = Some(NumericOrder::MonthFirst);
+    assert_normalized("June - 12/04/1985", month_first, "1985-06/1985-12-04");
     no_match("June - the 80s");
-    no_match_with(
-        "June - the 80s",
-        Options {
-            default_century: Century::new(1900),
-            ..Options::default()
-        },
-    );
+    let mut in_the_1900s = Options::default();
+    in_the_1900s.default_century = Century::new(1900);
+    assert_no_match("June - the 80s", in_the_1900s);
     // A range ambiguous on both sides reports every combination.
     ambiguous(
         "12/04/1985 - 11/05/1986",
@@ -837,13 +852,20 @@ fn any_edtf_value_is_an_alternative_and_a_span_an_operand() {
 // ---------------------------------------------------------------------------
 // Survivors of the weekly mutation run (#386)
 
-/// The `reading` of every interpretation of an ambiguous input, in order.
+/// Assert an Ambiguous outcome whose readings are described exactly so, in
+/// order.
 #[track_caller]
-fn readings(input: &str) -> Vec<String> {
-    match normalize(input) {
-        Outcome::Ambiguous(a) => a.interpretations.into_iter().map(|i| i.reading).collect(),
-        other => panic!("expected Ambiguous for {input:?}, got {other:?}"),
-    }
+fn assert_readings(input: &str, expected: &[&str]) {
+    let outcome = normalize(input);
+    assert!(
+        matches!(&outcome, Outcome::Ambiguous(offered)
+            if offered
+                .interpretations
+                .iter()
+                .map(|i| i.reading.as_str())
+                .eq(expected.iter().copied())),
+        "expected readings {expected:?} for {input:?}, got {outcome:?}"
+    );
 }
 
 #[test]
@@ -860,32 +882,26 @@ fn a_span_is_refused_only_by_a_year_less_end_its_row_reads() {
     // refuses the input, since `xxxx` has no unit of its own (N8).
     ok("xxxx to 1900", "XXXX/1900");
     ok("after xxxx to 1900", "[1901..]");
-    no_match("on or after xxxx to 1900");
+    no_match("no earlier than xxxx to 1900");
     no_match("before xxxx to 1900");
     ok("before 1900 to xxxx", "[..1899]");
-    no_match("on or before 1900 to xxxx");
+    no_match("no later than 1900 to xxxx");
 }
 
 #[test]
 fn alternatives_and_range_ends_keep_their_readings() {
     // A set's reading names its alternatives' readings (N14); a range's
     // names its ends' (N5).
-    assert_eq!(
-        readings("12/04/1985 or 1990"),
-        ["day-month-year", "month-day-year"]
-    );
-    assert_eq!(
-        readings("12/04/1985 to 1990"),
-        ["day-month-year", "month-day-year"]
-    );
-    assert_eq!(
-        readings("12/04/1985 to 11/03/1990"),
-        [
+    assert_readings("12/04/1985 or 1990", &["day-month-year", "month-day-year"]);
+    assert_readings("12/04/1985 to 1990", &["day-month-year", "month-day-year"]);
+    assert_readings(
+        "12/04/1985 to 11/03/1990",
+        &[
             "day-month-year to day-month-year",
             "day-month-year to month-day-year",
             "month-day-year to day-month-year",
             "month-day-year to month-day-year",
-        ]
+        ],
     );
 }
 
@@ -893,11 +909,103 @@ fn alternatives_and_range_ends_keep_their_readings() {
 fn a_qualified_century_part_notes_its_mask() {
     // A qualifier drops a century part to its century's mask (N1, N10):
     // the part's note becomes the mask's, and the dropped modifier is noted.
-    match normalize("ca. early 19th century") {
-        Outcome::Normalized(n) => {
-            assert_eq!(n.edtf, "18XX~");
-            assert_eq!(n.notes, [Note::CenturyMask, Note::ModifierDropped]);
-        }
-        other => panic!("expected Normalized, got {other:?}"),
-    }
+    let outcome = normalize("ca. early 19th century");
+    assert!(
+        matches!(&outcome, Outcome::Normalized(n)
+            if n.edtf == "18XX~"
+                && n.notes == [Note::CenturyMask, Note::ModifierDropped]),
+        "got {outcome:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// More readings than can be listed (#491)
+
+/// `count` dates of different years joined by "or", each day-month or
+/// month-day: two readings each.
+fn ambiguous_dates(count: u32) -> String {
+    let dates: Vec<String> = (0..count)
+        .zip(1910_u32..)
+        .map(|(_, year)| format!("01/02/{year}"))
+        .collect();
+    dates.join(" or ")
+}
+
+#[track_caller]
+fn too_many(input: &str, opts: Options) {
+    no_match_because(input, opts, NoMatchReason::TooManyReadings);
+}
+
+#[test]
+fn more_readings_than_can_be_listed_are_refused() {
+    // Alternatives give a set per combination of their readings (N14), and
+    // up to 64 combinations are listed (N19).
+    let six = normalize(&ambiguous_dates(6));
+    assert!(
+        matches!(&six, Outcome::Ambiguous(offered) if offered.interpretations.len() == 64),
+        "got {six:?}"
+    );
+    too_many(&ambiguous_dates(7), Options::default());
+    // Nothing is built to find that out, so the refusal takes no time.
+    let (answered, answer) = mpsc::channel();
+    thread::spawn(move || {
+        answered
+            .send(normalize(&ambiguous_dates(40)))
+            .expect("the test waits for the answer");
+    });
+    assert_eq!(
+        answer.recv_timeout(Duration::from_secs(10)),
+        Ok(Outcome::NoMatch {
+            reason: NoMatchReason::TooManyReadings
+        })
+    );
+    too_many(&["1914-9-1989"; 7].join(" or "), Options::default());
+    // More combinations than a `usize` counts.
+    too_many(&ambiguous_dates(70), Options::default());
+    // A range ambiguous on both sides is far below the bound.
+    ambiguous(
+        "01/02/1985 - 03/04/1985",
+        &[
+            "1985-02-01/1985-04-03",
+            "1985-02-01/1985-03-04",
+            "1985-01-02/1985-04-03",
+            "1985-01-02/1985-03-04",
+        ],
+    );
+}
+
+#[test]
+fn too_many_readings_is_the_whole_answer() {
+    // Counted before any combination is read (N19), so an alternative that
+    // is no calendar date, or years that disagree, do not name the refusal.
+    let seven = ambiguous_dates(7);
+    too_many(&format!("{seven} or 30 February 1985"), Options::default());
+    too_many(&format!("{seven} or June"), Options::default());
+    too_many(&format!("circa {seven}"), Options::default());
+    // An alternative outside the grammar still is (N11).
+    no_match_because(
+        &format!("{seven} or nonsense"),
+        Options::default(),
+        NoMatchReason::OutOfGrammar,
+    );
+    // Every language is held, and an option that settles each part leaves
+    // one combination.
+    too_many(&["80-е"; 7].join(" или "), ru());
+    let mut day_first = Options::default();
+    day_first.numeric_order = Some(NumericOrder::DayFirst);
+    assert_normalized(
+        &seven,
+        day_first,
+        "[1910-02-01,1911-02-01,1912-02-01,1913-02-01,1914-02-01,1915-02-01,1916-02-01]",
+    );
+}
+
+#[test]
+fn readings_that_are_equal_count_once() {
+    // "no earlier than winter 1941-42" starts in one winter under both of N17's
+    // readings, so any number of them is one combination (N14, N19).
+    ok(
+        &["no earlier than winter 1941-42"; 7].join(" or "),
+        "[1941-24..]",
+    );
 }

@@ -6,68 +6,30 @@
 //! grammatical-case month/season forms, year-marker noise ("гг."), and the
 //! locale-implied day-first numeric order (N5).
 
-#![expect(
-    clippy::expect_used,
-    reason = "test/bench code: a panic here is the failure signal, not a crash path"
-)]
-#![expect(
-    clippy::non_ascii_literal,
-    reason = "the corpus is Russian prose dates; Cyrillic literals are the subject under test"
-)]
-#![expect(
-    clippy::min_ident_chars,
-    reason = "the test bodies use the same y/m/d date-component names as the code they exercise"
-)]
-#![expect(clippy::panic, reason = "a panic in a test IS the failure signal")]
-#![expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the wildcard covers variants the assertion has already excluded"
-)]
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-)]
+#[path = "support/outcome.rs"]
+pub mod outcome;
+#[path = "support/russian.rs"]
+pub mod russian;
 
-use edtf_core::Edtf;
-use edtf_normalize::{Language, NoMatchReason, Note, Options, Outcome, normalize_with};
-
-fn ru() -> Options {
-    Options {
-        language: Language::Russian,
-        ..Options::default()
-    }
-}
+use edtf_core::level;
+use edtf_normalize::{NoMatchReason, Note, NumericOrder, Outcome, normalize_with};
+use outcome::{assert_ambiguous, assert_no_match, assert_normalized};
+use russian::ru;
 
 #[track_caller]
-fn ok(input: &str, expected: &str, level: u8) {
-    match normalize_with(input, ru()) {
-        Outcome::Normalized(n) => {
-            assert_eq!(n.edtf, expected, "input: {input:?}");
-            let parsed = Edtf::parse(&n.edtf).expect("output must parse in core");
-            assert_eq!(parsed, n.value, "value/edtf mismatch for {input:?}");
-            assert_eq!(parsed.level(), level, "level mismatch for {input:?}");
-        }
-        other => panic!("expected Normalized for {input:?}, got {other:?}"),
-    }
+fn ok(input: &str, expected: &str, want: u8) {
+    assert_normalized(input, ru(), expected);
+    assert_eq!(level(expected), Some(want), "level of {expected:?}");
 }
 
 #[track_caller]
 fn ambiguous(input: &str, expected: &[&str]) {
-    match normalize_with(input, ru()) {
-        Outcome::Ambiguous(a) => {
-            let got: Vec<&str> = a.interpretations.iter().map(|i| i.edtf.as_str()).collect();
-            assert_eq!(got, expected, "input: {input:?}");
-        }
-        other => panic!("expected Ambiguous for {input:?}, got {other:?}"),
-    }
+    assert_ambiguous(input, ru(), expected);
 }
 
 #[track_caller]
 fn no_match(input: &str) {
-    assert!(
-        matches!(normalize_with(input, ru()), Outcome::NoMatch { reason: _ }),
-        "expected NoMatch for {input:?}"
-    );
+    assert_no_match(input, ru());
 }
 
 #[test]
@@ -126,13 +88,12 @@ fn cyrillic_lookalikes_read_as_edtf_letters() {
     ok("\u{443}17\u{435}7", "Y17E7", 2); // у17е7
     ok("1985-04-12\u{442}23:20:30", "1985-04-12T23:20:30", 0); // т
     ok("1914 \u{438}\u{43b}\u{438} 198\u{445}", "[1914,198X]", 2); // или
-    match normalize_with("198\u{445}", ru()) {
-        Outcome::Normalized(n) => {
-            assert_eq!(n.notes, [Note::EdtfLettersNormalized]);
-            assert!(n.notes.iter().any(|note| note.decision() == Some("N18")));
-        }
-        other => panic!("expected Normalized, got {other:?}"),
-    }
+    let outcome = normalize_with("198\u{445}", ru());
+    assert!(
+        matches!(&outcome, Outcome::Normalized(n) if n.notes == [Note::EdtfLettersNormalized]),
+        "got {outcome:?}"
+    );
+    assert_eq!(Note::EdtfLettersNormalized.decision(), Some("N18"));
     // Unchanged: a two-letter numeral is a century; so is a four-letter one
     // with a century word, from the Roman-digit row (N15).
     ok("\u{445}\u{445}", "19XX", 1); // хх
@@ -171,13 +132,12 @@ fn roman_centuries() {
     ok("XL век", "39XX", 1);
     ok("IX-X вв.", "08XX/09XX", 2);
     // Roman provenance is citable (N15).
-    match normalize_with("XIX век", ru()) {
-        Outcome::Normalized(n) => {
-            assert!(n.notes.contains(&Note::RomanCentury));
-            assert!(n.notes.iter().any(|note| note.decision() == Some("N15")));
-        }
-        other => panic!("expected Normalized, got {other:?}"),
-    }
+    let outcome = normalize_with("XIX век", ru());
+    assert!(
+        matches!(&outcome, Outcome::Normalized(n) if n.notes.contains(&Note::RomanCentury)),
+        "got {outcome:?}"
+    );
+    assert_eq!(Note::RomanCentury.decision(), Some("N15"));
 }
 
 #[test]
@@ -263,23 +223,21 @@ fn seasons() {
 #[test]
 fn numeric_dates_use_locale_day_first() {
     // N5: DD.MM.YYYY is the Russian convention — resolved, with the note.
-    match normalize_with("12.04.1985", ru()) {
-        Outcome::Normalized(n) => {
-            assert_eq!(n.edtf, "1985-04-12");
-            assert!(n.notes.contains(&Note::NumericResolvedByLocale));
-        }
-        other => panic!("expected Normalized, got {other:?}"),
-    }
+    let outcome = normalize_with("12.04.1985", ru());
+    assert!(
+        matches!(&outcome, Outcome::Normalized(n)
+            if n.edtf == "1985-04-12"
+                && n.notes.contains(&Note::NumericResolvedByLocale)),
+        "got {outcome:?}"
+    );
     // An explicit option still overrides the locale.
-    let opts = Options {
-        language: Language::Russian,
-        numeric_order: Some(edtf_normalize::NumericOrder::MonthFirst),
-        ..Options::default()
-    };
-    match normalize_with("12.04.1985", opts) {
-        Outcome::Normalized(n) => assert_eq!(n.edtf, "1985-12-04"),
-        other => panic!("expected Normalized, got {other:?}"),
-    }
+    let mut opts = ru();
+    opts.numeric_order = Some(NumericOrder::MonthFirst);
+    let overridden = normalize_with("12.04.1985", opts);
+    assert!(
+        matches!(&overridden, Outcome::Normalized(n) if n.edtf == "1985-12-04"),
+        "got {overridden:?}"
+    );
 }
 
 #[test]
@@ -315,6 +273,17 @@ fn before_after() {
     // Inside a range "с … до …" and "от … до …" stay range words.
     ok("с 1914 до 1918", "1914/1918", 0);
     ok("от 1914 до 1918", "1914/1918", 0);
+}
+
+#[test]
+fn everyday_spellings_read_as_their_meaning() {
+    // N8: a row per plain spelling, each with its meaning's output.
+    ok("не позже 1985", "[..1985]", 2);
+    ok("не раньше 1985", "[1985..]", 2);
+    ok("раньше 1985", "[..1984]", 2);
+    ok("позже 1985", "[1986..]", 2);
+    ok("позднее 1985", "[1986..]", 2);
+    ok("не позже 12 мая 1871 г.", "[..1871-05-12]", 2);
 }
 
 #[test]

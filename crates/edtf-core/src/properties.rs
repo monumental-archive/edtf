@@ -5,12 +5,11 @@
 //!
 //! Every rule is two functions: an *observation* (`observe_*`) that calls
 //! the library and records what it answered, and a *check* (`check_*`)
-//! that is pure and asserts the rule over that record. Three engines drive
-//! the same checks: the proptest properties over generated values
-//! (`proptests`), the deterministic string harness every `cargo test` runs
-//! (`harness`), and the cargo-fuzz targets over parsed values
-//! (`fuzz/fuzz_targets/roundtrip.rs` and `relate.rs`). None of them holds
-//! an assertion of its own about these rules.
+//! that is pure and asserts the rule over that record. Two engines drive
+//! the same checks: the proptest properties over generated values and
+//! strings (`proptests`), and the cargo-fuzz targets over parsed values
+//! (`fuzz/fuzz_targets/roundtrip.rs` and `relate.rs`). Neither holds an
+//! assertion of its own about these rules.
 //!
 //! The module exists only under `cfg(test)` and `cfg(fuzzing)`, the cfg
 //! cargo-fuzz builds with: an ordinary build, and the documentation, never
@@ -31,8 +30,6 @@ use crate::{
     Relation, SetElement, Unenumerable,
 };
 
-#[cfg(test)]
-mod harness;
 #[cfg(test)]
 mod proptests;
 
@@ -861,12 +858,6 @@ pub fn check_order(seen: &OrderObservation) {
 /// mutant of one, fails here.
 #[cfg(test)]
 mod planted {
-    #![expect(
-        clippy::missing_panics_doc,
-        reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-    )]
-    #![expect(clippy::panic, reason = "a panic in a test IS the failure signal")]
-
     use alloc::{string::String, vec, vec::Vec};
 
     use super::{
@@ -884,22 +875,21 @@ mod planted {
 
     /// A fixture the parser accepts.
     fn parsed(text: &str) -> Edtf {
-        Edtf::parse(text).unwrap_or_else(|e| panic!("fixture {text:?}: {e}"))
+        Edtf::parse(text).expect("the fixture is EDTF")
     }
 
     /// A date fixture the parser accepts.
     fn date(text: &str) -> Date {
         match parsed(text) {
-            Edtf::Date(d) => d,
-            Edtf::DateTime(_) | Edtf::Interval(_) | Edtf::Set(_) => {
-                panic!("fixture {text:?} is not a date")
-            }
+            Edtf::Date(d) => Some(d),
+            Edtf::DateTime(_) | Edtf::Interval(_) | Edtf::Set(_) => None,
         }
+        .expect("the fixture is a date")
     }
 
     /// A bound-day fixture.
     fn day(year: i64, month: u8, day_of_month: u8) -> BoundDate {
-        BoundDate::new(year, month, day_of_month).unwrap_or_else(|e| panic!("fixture day: {e}"))
+        BoundDate::new(year, month, day_of_month).expect("the fixture is a real day")
     }
 
     /// A value's observation, enumerating up to the planted cap.

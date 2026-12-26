@@ -10,13 +10,17 @@
 //! canonical `Display`, so every output is valid, canonical EDTF by
 //! construction. Anything outside the grammar is [`Outcome::NoMatch`] — never
 //! a silent guess. Genuinely ambiguous inputs ("12/04/1985") report every
-//! reading instead of picking one.
+//! reading instead of picking one, and an input with more readings than can
+//! be listed is refused as [`NoMatchReason::TooManyReadings`].
 //!
 //! Pattern tables are per-language ([`Language::English`] and
 //! [`Language::Russian`] today); adding a locale means adding one table
 //! struct, not touching the grammar. Every judgement call is a numbered
 //! N-decision in `docs/normalize-notes.md`, cited from the [`Note`] values
 //! attached to results.
+//!
+//! [`Outcome::summary`] is what the CLI and the WebAssembly binding print
+//! for a result; it serialises to JSON behind the optional `serde` feature.
 //!
 //! ```
 //! use edtf_normalize::{Outcome, normalize};
@@ -31,18 +35,6 @@
 //! ```
 
 #![no_std]
-#![expect(
-    clippy::exhaustive_enums,
-    reason = "these enums enumerate what ISO 8601-2 defines; the spec fixes the variants, so non_exhaustive would promise additions the format cannot make"
-)]
-#![expect(
-    clippy::missing_inline_in_public_items,
-    reason = "inlining is the compiler's call across a crate boundary, and the release profile enables fat LTO — annotating every public item would assert a decision this crate has not measured"
-)]
-#![expect(
-    clippy::exhaustive_structs,
-    reason = "these types are the public data model of an ISO 8601-2 value; the spec fixes their fields, so a non_exhaustive that promised future additions would be a promise this format cannot make"
-)]
 
 extern crate alloc;
 
@@ -53,10 +45,14 @@ use edtf_core::Edtf;
 mod engine;
 #[cfg(any(test, fuzzing))]
 pub mod properties;
+mod summary;
 mod tables;
+
+pub use summary::{InterpretationSummary, NoteSummary, Summary};
 
 /// Which pattern-table set to match against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Language {
     /// English prose ("circa 1920", "19th century", "the 1980s").
     #[default]
@@ -67,6 +63,7 @@ pub enum Language {
 
 /// Resolution order for all-numeric dates where both readings are plausible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum NumericOrder {
     /// `12/04/1985` reads as 12 April (DD/MM/YYYY).
     DayFirst,
@@ -75,7 +72,11 @@ pub enum NumericOrder {
 }
 
 /// Caller-supplied context. Everything is optional; the defaults never guess.
+///
+/// Start from `Options::default()` and set the fields that matter: more may
+/// be added, so it cannot be written as a struct literal outside this crate.
 #[derive(Debug, Clone, Copy, Default)]
+#[non_exhaustive]
 pub struct Options {
     /// Pattern-table language. Defaults to English.
     pub language: Language,
@@ -102,7 +103,7 @@ impl Century {
     /// `first_year` is a multiple of 100 in `0..=9900`.
     #[must_use]
     pub const fn new(first_year: u16) -> Option<Self> {
-        if engine::is_century_first_year(first_year) {
+        if first_year <= 9900 && first_year % 100 == 0 {
             Some(Self(first_year))
         } else {
             None
@@ -120,6 +121,7 @@ impl Century {
 /// `docs/normalize-notes.md` that governs it, so a form can explain the
 /// conversion to the person typing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Note {
     /// The input was already valid EDTF; only canonicalized.
     AlreadyValidEdtf,
@@ -273,6 +275,7 @@ impl Note {
 
 /// A successful, unambiguous normalization.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Normalized {
     /// The canonical EDTF string. Guaranteed to parse in [`edtf_core`].
     pub edtf: String,
@@ -285,6 +288,7 @@ pub struct Normalized {
 
 /// One plausible reading of an ambiguous input.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Interpretation {
     /// The canonical EDTF string for this reading.
     pub edtf: String,
@@ -299,6 +303,7 @@ pub struct Interpretation {
 /// A set of plausible readings. Always at least two; the form should ask,
 /// not pick.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Ambiguous {
     /// Every plausible reading, in table order.
     pub interpretations: Vec<Interpretation>,
@@ -307,6 +312,7 @@ pub struct Ambiguous {
 /// Why a [`Outcome::NoMatch`] happened — the discriminator a bulk-import
 /// triage step routes on (N11/N12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum NoMatchReason {
     /// The input is outside the pattern grammar (N11). Escalate to a human.
     OutOfGrammar,
@@ -318,6 +324,9 @@ pub enum NoMatchReason {
     /// contradictory date (February 30, a reversed range, an impossible
     /// "or" alternative). A prose error: escalate, never guess (N14).
     ImpossibleDate,
+    /// The prose matched, but its ambiguous parts combine into more than 64
+    /// readings, too many to list for anyone to choose among (N19).
+    TooManyReadings,
 }
 
 impl NoMatchReason {
@@ -328,6 +337,19 @@ impl NoMatchReason {
             Self::OutOfGrammar => "N11",
             Self::ExplicitNoDate => "N12",
             Self::ImpossibleDate => "N14",
+            Self::TooManyReadings => "N19",
+        }
+    }
+
+    /// The reason's name on the JSON surface: `"outOfGrammar"`,
+    /// `"explicitNoDate"`, `"impossibleDate"` or `"tooManyReadings"`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::OutOfGrammar => "outOfGrammar",
+            Self::ExplicitNoDate => "explicitNoDate",
+            Self::ImpossibleDate => "impossibleDate",
+            Self::TooManyReadings => "tooManyReadings",
         }
     }
 }
@@ -335,6 +357,14 @@ impl NoMatchReason {
 /// The honest return type: a match, several readings, or nothing — never a
 /// silent guess.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "an input gives one answer, several or none, and no fourth case exists; a non_exhaustive here would make every caller write a catch-all arm, the silent guess this type refuses"
+)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "`Normalized` is the ordinary answer, and an outcome is returned once and matched, never kept in bulk: a Box would add an allocation to the common case and change every caller's match"
+)]
 pub enum Outcome {
     /// One deterministic answer.
     Normalized(Normalized),
@@ -359,4 +389,98 @@ pub fn normalize(input: &str) -> Outcome {
 #[must_use]
 pub fn normalize_with(input: &str, options: Options) -> Outcome {
     engine::run(input, options)
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::{collections::BTreeSet, format};
+
+    use super::Note;
+
+    // Every variant, and a match that stops compiling if one is added without
+    // extending this list — the guard that keeps the metadata assertions below
+    // exhaustive rather than drifting.
+    const ALL_NOTES: &[Note] = &[
+        Note::AlreadyValidEdtf,
+        Note::CenturyPart,
+        Note::ModifierDropped,
+        Note::CenturyMask,
+        Note::BcCentury,
+        Note::AstronomicalYear,
+        Note::ElidedEndYear,
+        Note::NumericUnambiguous,
+        Note::NumericResolvedByOption,
+        Note::NumericResolvedByLocale,
+        Note::NumericOrderIrrelevant,
+        Note::NumericOrderAmbiguous,
+        Note::DecadeAmbiguity,
+        Note::DefaultCenturyApplied,
+        Note::SeasonCode,
+        Note::BeforeAfter,
+        Note::MissingYearMasked,
+        Note::QualifierDistributed,
+        Note::OrAlternatives,
+        Note::SeasonRangeCollision,
+        Note::RomanCentury,
+        Note::DecadeOfCentury,
+        Note::EndpointYearDistributed,
+        Note::CrossYearSeason,
+        Note::EdtfLettersNormalized,
+    ];
+
+    const fn _every_note_is_listed(note: Note) {
+        match note {
+            Note::AlreadyValidEdtf
+            | Note::CenturyPart
+            | Note::ModifierDropped
+            | Note::CenturyMask
+            | Note::BcCentury
+            | Note::AstronomicalYear
+            | Note::ElidedEndYear
+            | Note::NumericUnambiguous
+            | Note::NumericResolvedByOption
+            | Note::NumericResolvedByLocale
+            | Note::NumericOrderIrrelevant
+            | Note::NumericOrderAmbiguous
+            | Note::DecadeAmbiguity
+            | Note::DefaultCenturyApplied
+            | Note::SeasonCode
+            | Note::BeforeAfter
+            | Note::MissingYearMasked
+            | Note::QualifierDistributed
+            | Note::OrAlternatives
+            | Note::SeasonRangeCollision
+            | Note::RomanCentury
+            | Note::DecadeOfCentury
+            | Note::EndpointYearDistributed
+            | Note::CrossYearSeason
+            | Note::EdtfLettersNormalized => {}
+        }
+    }
+
+    // Every note's metadata is held against the decision register itself: a
+    // cited decision must exist as a numbered entry in normalize-notes.md, so
+    // renumbering or deleting a decision without updating the code fails here
+    // rather than shipping a citation to nowhere.
+    #[test]
+    fn note_metadata_is_complete_and_cites_real_decisions() {
+        let register = include_str!("../../../docs/normalize-notes.md");
+
+        let mut messages = BTreeSet::new();
+        for &note in ALL_NOTES {
+            let message = note.message();
+            assert!(!message.is_empty(), "{note:?} has an empty message");
+            assert!(
+                messages.insert(message),
+                "{note:?} shares its message with another note"
+            );
+
+            if let Some(decision) = note.decision() {
+                assert!(
+                    register.contains(&format!("**{decision} ")),
+                    "{note:?} cites {decision}, which has no entry in normalize-notes.md"
+                );
+            }
+        }
+    }
 }

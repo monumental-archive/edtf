@@ -30,11 +30,11 @@ that is valid in your application is valid in your database — always:
 | Crate | What it is |
 | --- | --- |
 | **`edtf-core`** | The implementation. `#![no_std]`, zero runtime dependencies. Parsing, validation, level classification, calendar bounds, three-valued temporal relations, value enumeration, canonical formatting, positioned errors. Validating constructors: a value that exists is valid. Optional `serde` feature (a value is its canonical string). |
-| **`edtf-normalize`** | Deterministic prose-date → EDTF normalizer at the human input boundary: `"1980s"` → `198X`, `"circa 1920"` → `1920~`, `"около 1920 г."` → `1920~`. Honest ambiguity (`"12/04/1985"` returns both readings, never a guess), every output valid canonical EDTF by construction. English and Russian pattern tables; `no_std` + `alloc`, no third-party dependencies (only `edtf-core`). |
+| **`edtf-normalize`** | Deterministic prose-date → EDTF normalizer at the human input boundary: `"1980s"` → `198X`, `"circa 1920"` → `1920~`, `"около 1920 г."` → `1920~`. Honest ambiguity (`"12/04/1985"` returns both readings, never a guess), every output valid canonical EDTF by construction. English and Russian pattern tables; `no_std` + `alloc`, no third-party dependencies (only `edtf-core`). Optional `serde` feature (a result's summary as JSON). |
 | **`edtf-calendars`** | Proleptic Julian (Old Style) → Gregorian conversion at the ingest boundary: day precision converts exactly, year/month precision returns an honest EDTF interval, and a result EDTF cannot spell is refused. `#![no_std]`, no third-party dependencies (only `edtf-core`). |
 | **`edtf-wasm`** | WebAssembly bindings for JavaScript: `isValid`, `level`, `canonical`, `parse` (JSON summary), `relation`, and `normalize` (prose → EDTF via `edtf-normalize`). |
 | **`edtf-postgres`** | Postgres extension (via [pgrx], Postgres 15–19): `edtf_valid()`, `edtf_level()`, `edtf_canonical()`, `edtf_min()`, `edtf_max()`, `edtf_relation()` as SQL functions. |
-| **`edtf-cli`** | The `edtf` command-line tool: `validate` / `canonical` / `level` / `info` over arguments or stdin, plus `relation` (three-valued comparison of two expressions) and `from-julian` (Old Style → Gregorian EDTF). Installable anywhere via `cargo install edtf-cli` (or pin it with mise: `"cargo:edtf-cli"`). |
+| **`edtf-cli`** | The `edtf` command-line tool: `validate` / `canonical` / `level` / `info` over arguments or stdin, `normalize` (prose → EDTF via `edtf-normalize`, as JSON), plus `relation` (three-valued comparison of two expressions) and `from-julian` (Old Style → Gregorian EDTF). Installable anywhere via `cargo install edtf-cli` (or pin it with mise: `"cargo:edtf-cli"`). |
 
 [pgrx]: https://github.com/pgcentralfoundation/pgrx
 
@@ -106,6 +106,10 @@ resolved decisions (D1 onward) and one identified erratum in the ISO text
 itself (Annex A.6.3 Example 2, which contradicts its own normative clause).
 
 ## Usage
+
+The published crates build with Rust 1.85 or newer, which is what Debian
+stable ships; `edtf-postgres` needs 1.99.1, because [pgrx] does. The
+repository itself is built and released with the newest stable Rust.
 
 ```rust
 use edtf_core::{Edtf, Bound};
@@ -284,8 +288,8 @@ verification, a canonical-form round-trip property over all fixtures,
 model-side property tests (proptest generates random valid values as
 structured data and checks round-trip identity, level stability, bounds
 ordering, the relation algebra, upper-case letters, no whitespace, and
-qualification never moving bounds), and a deterministic fuzz harness
-(hundreds of thousands of hostile inputs per run; the parser must never
+qualification never moving bounds), and string-side ones (grammar
+soup, arbitrary text and mutated valid inputs; the parser must never
 panic, and everything it accepts must keep the same rules). On top of
 that, coverage-guided fuzzing (`fuzz/`, cargo-fuzz) runs nightly in CI
 against the same never-panic property and the same rules over parsed

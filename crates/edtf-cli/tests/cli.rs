@@ -3,172 +3,225 @@
 
 //! End-to-end tests of the `edtf` binary via `std::process`.
 
-#![expect(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "test/bench code: a panic here is the failure signal, not a crash path"
-)]
-#![expect(
-    clippy::min_ident_chars,
-    reason = "the test bodies use the same y/m/d date-component names as the code they exercise"
-)]
-#![expect(
-    clippy::shadow_unrelated,
-    reason = "short-lived rebinding inside one assertion chain"
-)]
-#![expect(
-    clippy::indexing_slicing,
-    reason = "indexing a fixture the test itself constructed; an out-of-range index is a failing test, not a crash path"
-)]
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-)]
+extern crate alloc;
 
+use alloc::string::FromUtf8Error;
+use core::error::Error;
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt as _;
 use std::{
+    ffi::OsStr,
     io::Write as _,
-    process::{Command, Stdio},
+    process::{Command, Output, Stdio},
 };
 
-fn edtf(args: &[&str]) -> (String, String, bool) {
-    let out = Command::new(env!("CARGO_BIN_EXE_edtf"))
+use serde_json::{Value, json};
+
+/// What one run of the binary printed, and how it exited.
+struct Run {
+    /// Its standard output.
+    stdout: String,
+    /// Its standard error.
+    stderr: String,
+    /// Whether it exited 0.
+    success: bool,
+    /// Its exit code; `None` if a signal ended it.
+    code: Option<i32>,
+}
+
+impl TryFrom<Output> for Run {
+    type Error = FromUtf8Error;
+
+    fn try_from(output: Output) -> Result<Self, Self::Error> {
+        Ok(Self {
+            stdout: String::from_utf8(output.stdout)?,
+            stderr: String::from_utf8(output.stderr)?,
+            success: output.status.success(),
+            code: output.status.code(),
+        })
+    }
+}
+
+/// Run `edtf` with `args` and an empty standard input.
+///
+/// # Errors
+///
+/// The binary does not start, or prints something that is not UTF-8.
+fn edtf(args: &[impl AsRef<OsStr>]) -> Result<Run, Box<dyn Error>> {
+    let output = Command::new(env!("CARGO_BIN_EXE_edtf"))
         .args(args)
-        .output()
-        .expect("binary runs");
-    (
-        String::from_utf8(out.stdout).unwrap(),
-        String::from_utf8(out.stderr).unwrap(),
-        out.status.success(),
-    )
+        .output()?;
+    Ok(output.try_into()?)
+}
+
+/// Run `edtf` with `args` and `input` on its standard input.
+///
+/// # Errors
+///
+/// The binary does not start, does not take the input, or prints something
+/// that is not UTF-8.
+fn edtf_reading(args: &[&str], input: &[u8]) -> Result<Run, Box<dyn Error>> {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_edtf"))
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .take()
+        .ok_or("the child has no stdin")?
+        .write_all(input)?;
+    Ok(child.wait_with_output()?.try_into()?)
+}
+
+/// What `edtf info` prints about `input`.
+///
+/// # Errors
+///
+/// The run fails, or prints something that is not JSON.
+fn info(input: &str) -> Result<Value, Box<dyn Error>> {
+    let run = edtf(&["info", input])?;
+    if !run.success {
+        return Err(run.stderr.into());
+    }
+    Ok(serde_json::from_str(run.stdout.trim())?)
+}
+
+/// The JSON objects `run` printed, one a line.
+///
+/// # Errors
+///
+/// A line is not JSON.
+fn objects(run: &Run) -> serde_json::Result<Vec<Value>> {
+    run.stdout.lines().map(serde_json::from_str).collect()
+}
+
+/// The `edtf` field of what `edtf normalize` prints for one input, given
+/// as its last argument.
+///
+/// # Errors
+///
+/// The run fails, or does not print one JSON object holding `edtf`.
+fn normalized(args: &[&str]) -> Result<String, Box<dyn Error>> {
+    let run = edtf(args)?;
+    if !run.success {
+        return Err(format!("{}{}", run.stdout, run.stderr).into());
+    }
+    let object: Value = serde_json::from_str(run.stdout.trim())?;
+    let edtf = object.get("edtf").and_then(Value::as_str);
+    Ok(edtf.ok_or("no edtf field")?.to_owned())
 }
 
 #[test]
 fn validate_mixed_inputs() {
-    let (stdout, stderr, ok) = edtf(&["validate", "1985-04-12", "1985-02-30"]);
-    assert!(!ok, "one invalid input must fail the run");
-    assert!(stdout.contains("1985-04-12: ok (level 0)"));
-    assert!(stderr.contains("1985-02-30"));
-    assert!(stderr.contains("offset 8"));
+    let run = edtf(&["validate", "1985-04-12", "1985-02-30"]).expect("edtf runs");
+    assert!(!run.success, "one invalid input must fail the run");
+    assert!(run.stdout.contains("1985-04-12: ok (level 0)"));
+    assert!(run.stderr.contains("1985-02-30"));
+    assert!(run.stderr.contains("offset 8"));
 }
 
 #[test]
 fn canonicalizes() {
-    let (stdout, _, ok) = edtf(&["canonical", "?2004-?06-?11"]);
-    assert!(ok);
-    assert_eq!(stdout.trim(), "2004-06-11?");
+    let run = edtf(&["canonical", "?2004-?06-?11"]).expect("edtf runs");
+    assert!(run.success);
+    assert_eq!(run.stdout.trim(), "2004-06-11?");
 }
 
 #[test]
 fn levels() {
-    let (stdout, _, ok) = edtf(&["level", "156X-12-25"]);
-    assert!(ok);
-    assert_eq!(stdout.trim(), "2");
+    let run = edtf(&["level", "156X-12-25"]).expect("edtf runs");
+    assert!(run.success);
+    assert_eq!(run.stdout.trim(), "2");
 }
 
 #[test]
 fn info_is_json() {
-    let (stdout, _, ok) = edtf(&["info", "1985-04-12/.."]);
-    assert!(ok);
-    let v: serde_json::Value = serde_json::from_str(stdout.trim()).expect("valid JSON");
-    assert_eq!(v["kind"], "interval");
-    assert_eq!(v["earliest"], "1985-04-12");
-    assert_eq!(v["latest"], "infinity");
+    let printed = info("1985-04-12/..").expect("info prints JSON");
+    assert_eq!(printed.get("kind"), Some(&"interval".into()));
+    assert_eq!(printed.get("earliest"), Some(&"1985-04-12".into()));
+    assert_eq!(printed.get("latest"), Some(&"infinity".into()));
 }
 
 #[test]
 fn reads_stdin() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_edtf"))
-        .args(["validate", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("binary runs");
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(b"1985\n2001-21\n")
-        .unwrap();
-    let out = child.wait_with_output().unwrap();
-    assert!(out.status.success());
-    let stdout = String::from_utf8(out.stdout).unwrap();
-    assert!(stdout.contains("1985: ok (level 0)"));
-    assert!(stdout.contains("2001-21: ok (level 1)"));
+    let run = edtf_reading(&["validate", "-"], b"1985\n2001-21\n").expect("edtf runs");
+    assert!(run.success);
+    assert!(run.stdout.contains("1985: ok (level 0)"));
+    assert!(run.stdout.contains("2001-21: ok (level 1)"));
 }
 
 #[test]
 fn help_and_version() {
-    let (stdout, _, ok) = edtf(&["--help"]);
-    assert!(ok);
-    assert!(stdout.contains("USAGE"));
-    let (stdout, _, ok) = edtf(&["--version"]);
-    assert!(ok);
-    assert!(stdout.starts_with("edtf "));
+    let help = edtf(&["--help"]).expect("edtf runs");
+    assert!(help.success);
+    assert!(help.stdout.contains("USAGE"));
+    let version = edtf(&["--version"]).expect("edtf runs");
+    assert!(version.success);
+    assert!(version.stdout.starts_with("edtf "));
 }
 
 #[test]
 fn relation_definite() {
-    let (stdout, _, ok) = edtf(&["relation", "1985~", "199X"]);
-    assert!(ok);
-    assert_eq!(stdout.trim(), "definitely before");
+    let run = edtf(&["relation", "1985~", "199X"]).expect("edtf runs");
+    assert!(run.success);
+    assert_eq!(run.stdout.trim(), "definitely before");
 }
 
 #[test]
 fn relation_possible() {
     // D23 "sometime during": a day within June 2004 may fall before,
     // on or after a day elsewhere within 2004 — nothing is impossible.
-    let (stdout, _, ok) = edtf(&["relation", "2004-06", "2004"]);
-    assert!(ok);
+    let region = edtf(&["relation", "2004-06", "2004"]).expect("edtf runs");
+    assert!(region.success);
     assert_eq!(
-        stdout.trim(),
+        region.stdout.trim(),
         "possibly before, possibly after, possibly overlaps, possibly contains, \
             possibly within, possibly equal"
     );
     // A single day can never contain or partially overlap a region.
-    let (stdout, _, ok) = edtf(&["relation", "2004-06-11", "2004-06"]);
-    assert!(ok);
+    let single_day = edtf(&["relation", "2004-06-11", "2004-06"]).expect("edtf runs");
+    assert!(single_day.success);
     assert_eq!(
-        stdout.trim(),
+        single_day.stdout.trim(),
         "possibly before, possibly after, possibly within, possibly equal"
     );
 }
 
 #[test]
 fn relation_arity_and_parse_errors() {
-    let (_, stderr, ok) = edtf(&["relation", "1985"]);
-    assert!(!ok);
-    assert!(stderr.contains("exactly two"));
-    let (_, stderr, ok) = edtf(&["relation", "1985", "not-a-date"]);
-    assert!(!ok);
-    assert!(stderr.contains("not-a-date"));
+    let one_date = edtf(&["relation", "1985"]).expect("edtf runs");
+    assert!(!one_date.success);
+    assert!(one_date.stderr.contains("exactly two"));
+    let bad_date = edtf(&["relation", "1985", "not-a-date"]).expect("edtf runs");
+    assert!(!bad_date.success);
+    assert!(bad_date.stderr.contains("not-a-date"));
 }
 
 #[test]
 fn from_julian_day() {
     // The October Revolution: 25 October 1917 O.S. = 7 November 1917 N.S.
-    let (stdout, _, ok) = edtf(&["from-julian", "1917-10-25"]);
-    assert!(ok);
-    assert_eq!(stdout.trim(), "1917-11-07");
+    let run = edtf(&["from-julian", "1917-10-25"]).expect("edtf runs");
+    assert!(run.success);
+    assert_eq!(run.stdout.trim(), "1917-11-07");
 }
 
 #[test]
 fn from_julian_year_is_a_span() {
-    let (stdout, _, ok) = edtf(&["from-julian", "1917"]);
-    assert!(ok);
-    assert_eq!(stdout.trim(), "1917-01-14/1918-01-13");
+    let run = edtf(&["from-julian", "1917"]).expect("edtf runs");
+    assert!(run.success);
+    assert_eq!(run.stdout.trim(), "1917-01-14/1918-01-13");
 }
 
 #[test]
 fn from_julian_month_and_negative_year() {
-    let (stdout, _, ok) = edtf(&["from-julian", "1900-02", "-0044-03-15"]);
-    assert!(ok);
-    let lines: Vec<&str> = stdout.lines().collect();
+    let run = edtf(&["from-julian", "1900-02", "-0044-03-15"]).expect("edtf runs");
+    assert!(run.success);
     // Julian Feb 1900 exists through the 29th; offset shifts inside it.
-    assert_eq!(lines[0], "1900-02-13/1900-03-13");
     // Proleptic before the calendars coincide: Gregorian runs 2 days
     // behind Julian this far back (astronomical year -44 = 45 BC).
-    assert_eq!(lines[1], "-0044-03-13");
+    assert_eq!(run.stdout, "1900-02-13/1900-03-13\n-0044-03-13\n");
 }
 
 /// `from-julian` prints EDTF or nothing (#365).
@@ -187,20 +240,25 @@ fn from_julian_refuses_results_without_an_edtf_spelling() {
         "10000",
         "-9223372036854775808",
     ] {
-        let (stdout, stderr, ok) = edtf(&["from-julian", input]);
-        assert!(!ok, "{input} must be refused");
-        assert!(stdout.is_empty(), "{input} printed {stdout:?}");
+        let refused = edtf(&["from-julian", input]).expect("edtf runs");
+        assert!(!refused.success, "{input} must be refused");
+        assert!(
+            refused.stdout.is_empty(),
+            "{input} printed {:?}",
+            refused.stdout
+        );
         assert_eq!(
-            stderr.trim(),
+            refused.stderr.trim(),
             format!("{input}: converted year out of range")
         );
     }
     // A year too large for `i64` is out of range too, not a shape error.
-    let (_, stderr, ok) = edtf(&["from-julian", "99999999999999999999"]);
-    assert!(!ok);
+    let too_large = edtf(&["from-julian", "99999999999999999999"]).expect("edtf runs");
+    assert!(!too_large.success);
     assert!(
-        stderr.contains("converted year out of range"),
-        "got {stderr:?}"
+        too_large.stderr.contains("converted year out of range"),
+        "got {:?}",
+        too_large.stderr
     );
 }
 
@@ -215,74 +273,47 @@ fn from_julian_rejects_garbage() {
         "",
         "1917-aa",
     ] {
-        let (_, stderr, ok) = edtf(&["from-julian", bad]);
-        assert!(!ok, "{bad} must be rejected");
-        assert!(stderr.contains(bad));
+        let run = edtf(&["from-julian", bad]).expect("edtf runs");
+        assert!(!run.success, "{bad} must be rejected");
+        assert!(run.stderr.contains(bad));
     }
 }
 
 #[test]
 fn unknown_command() {
-    let (_, stderr, ok) = edtf(&["frobnicate"]);
-    assert!(!ok);
-    assert!(stderr.contains("unknown command \"frobnicate\""));
-    assert!(stderr.contains("USAGE"));
+    let run = edtf(&["frobnicate"]).expect("edtf runs");
+    assert!(!run.success);
+    assert!(run.stderr.contains("unknown command \"frobnicate\""));
+    assert!(run.stderr.contains("USAGE"));
 }
 
 #[test]
 fn stdin_read_errors_fail_the_run() {
     // Invalid UTF-8 makes `lines()` return an Err — the run must stop with
     // a diagnostic rather than skipping silently.
-    let mut child = Command::new(env!("CARGO_BIN_EXE_edtf"))
-        .args(["validate", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("binary runs");
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(b"\xff\xfe\n")
-        .unwrap();
-    let out = child.wait_with_output().unwrap();
-    assert!(!out.status.success());
-    assert!(String::from_utf8(out.stderr).unwrap().contains("stdin:"));
+    let run = edtf_reading(&["validate", "-"], b"\xff\xfe\n").expect("edtf runs");
+    assert!(!run.success);
+    assert!(run.stderr.contains("stdin:"));
 }
 
 #[test]
 fn info_covers_every_kind_and_bound_shape() {
-    // Open start: earliest is -infinity.
-    let (stdout, _, ok) = edtf(&["info", "../1985"]);
-    assert!(ok);
-    let v: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
-    assert_eq!(v["earliest"], "-infinity");
-    // Unknown end (empty endpoint): latest is null.
-    let (stdout, _, ok) = edtf(&["info", "1985/"]);
-    assert!(ok);
-    let v: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
-    assert_eq!(v["latest"], serde_json::Value::Null);
-    // Datetime and set kinds.
-    let (stdout, _, ok) = edtf(&["info", "1985-04-12T10:00:00Z"]);
-    assert!(ok);
-    let v: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
-    assert_eq!(v["kind"], "datetime");
-    assert_eq!(v["precision"], "day");
-    let (stdout, _, ok) = edtf(&["info", "[1985,1987]"]);
-    assert!(ok);
-    let v: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
-    assert_eq!(v["kind"], "set");
-    // Year, month and season precisions on plain dates.
-    for (input, precision) in [
-        ("1985", "year"),
-        ("1985-04", "month"),
-        ("2001-21", "season"),
+    for (input, field, expected) in [
+        // Open start: earliest is -infinity.
+        ("../1985", "earliest", "-infinity".into()),
+        // Unknown end (empty endpoint): latest is null.
+        ("1985/", "latest", Value::Null),
+        // Datetime and set kinds.
+        ("1985-04-12T10:00:00Z", "kind", "datetime".into()),
+        ("1985-04-12T10:00:00Z", "precision", "day".into()),
+        ("[1985,1987]", "kind", "set".into()),
+        // Year, month and season precisions on plain dates.
+        ("1985", "precision", "year".into()),
+        ("1985-04", "precision", "month".into()),
+        ("2001-21", "precision", "season".into()),
     ] {
-        let (stdout, _, ok) = edtf(&["info", input]);
-        assert!(ok);
-        let v: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
-        assert_eq!(v["precision"], precision, "{input}");
+        let printed = info(input).expect("info prints JSON");
+        assert_eq!(printed.get(field), Some(&expected), "{field} of {input}");
     }
 }
 
@@ -290,59 +321,351 @@ fn info_covers_every_kind_and_bound_shape() {
 fn no_args_reads_empty_stdin() {
     // `.output()` wires stdin to null (immediate EOF): nothing to validate
     // is a successful, silent run.
-    let (stdout, stderr, ok) = edtf(&["validate"]);
-    assert!(ok);
-    assert_eq!(stdout, "");
-    assert_eq!(stderr, "");
+    let run = edtf(&["validate"]).expect("edtf runs");
+    assert!(run.success);
+    assert_eq!(run.stdout, "");
+    assert_eq!(run.stderr, "");
 }
 
 #[test]
 fn blank_stdin_lines_are_skipped() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_edtf"))
-        .args(["level", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("binary runs");
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(b"\n1985\n\n")
-        .unwrap();
-    let out = child.wait_with_output().unwrap();
-    assert!(out.status.success());
-    assert_eq!(String::from_utf8(out.stdout).unwrap(), "0\n");
+    let run = edtf_reading(&["level", "-"], b"\n1985\n\n").expect("edtf runs");
+    assert!(run.success);
+    assert_eq!(run.stdout, "0\n");
 }
 
 #[test]
 fn double_dash_ends_options() {
-    let (stdout, stderr, ok) = edtf(&["validate", "--", "1985"]);
+    let validated = edtf(&["validate", "--", "1985"]).expect("edtf runs");
     assert!(
-        ok,
+        validated.success,
         "a leading -- is the end-of-options marker, not an input"
     );
-    assert_eq!(stdout.trim(), "1985: ok (level 0)");
-    assert!(stderr.is_empty(), "nothing on stderr, got {stderr:?}");
+    assert_eq!(validated.stdout.trim(), "1985: ok (level 0)");
+    assert!(
+        validated.stderr.is_empty(),
+        "nothing on stderr, got {:?}",
+        validated.stderr
+    );
 
-    let (stdout, _, ok) = edtf(&["canonical", "--", "-0500"]);
-    assert!(ok);
-    assert_eq!(stdout.trim(), "-0500");
+    let canonical = edtf(&["canonical", "--", "-0500"]).expect("edtf runs");
+    assert!(canonical.success);
+    assert_eq!(canonical.stdout.trim(), "-0500");
 
-    let (stdout, _, ok) = edtf(&["from-julian", "--", "1917"]);
-    assert!(ok);
-    assert_eq!(stdout.trim(), "1917-01-14/1918-01-13");
+    let converted = edtf(&["from-julian", "--", "1917"]).expect("edtf runs");
+    assert!(converted.success);
+    assert_eq!(converted.stdout.trim(), "1917-01-14/1918-01-13");
 
-    let (_, _, ok) = edtf(&["relation", "--", "1985", "1990"]);
-    assert!(ok, "relation takes the two expressions after the marker");
+    let related = edtf(&["relation", "--", "1985", "1990"]).expect("edtf runs");
+    assert!(
+        related.success,
+        "relation takes the two expressions after the marker"
+    );
 
     // Only the first marker is dropped: a second `--` is an input.
-    let (_, stderr, ok) = edtf(&["validate", "--", "--"]);
-    assert!(!ok);
-    assert!(stderr.contains("--: invalid EDTF"), "got {stderr:?}");
+    let second_marker = edtf(&["validate", "--", "--"]).expect("edtf runs");
+    assert!(!second_marker.success);
+    assert!(
+        second_marker.stderr.contains("--: invalid EDTF"),
+        "got {:?}",
+        second_marker.stderr
+    );
 
     // A value beginning with `-` needs no marker, as before.
-    let (_, _, ok) = edtf(&["validate", "-0500"]);
-    assert!(ok);
+    let unmarked = edtf(&["validate", "-0500"]).expect("edtf runs");
+    assert!(unmarked.success);
+}
+
+/// Before #396 this panicked and exited 101.
+#[cfg(unix)]
+#[test]
+fn a_non_utf8_argument_is_reported_and_the_rest_are_read() {
+    let run = edtf(&[
+        OsStr::new("validate"),
+        OsStr::from_bytes(b"\xff"),
+        OsStr::new("1985"),
+    ])
+    .expect("edtf runs");
+    assert_eq!(run.code, Some(1_i32), "stderr: {}", run.stderr);
+    assert_eq!(run.stderr, "\u{fffd}: not valid UTF-8\n");
+    assert_eq!(run.stdout, "1985: ok (level 0)\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_non_utf8_command_is_unknown() {
+    let run = edtf(&[OsStr::from_bytes(b"\xff"), OsStr::new("1985")]).expect("edtf runs");
+    assert_eq!(run.code, Some(1_i32), "stderr: {}", run.stderr);
+    assert!(
+        run.stderr
+            .starts_with("edtf: unknown command \"\u{fffd}\"\n\nedtf "),
+        "got {:?}",
+        run.stderr
+    );
+    assert_eq!(run.stdout, "");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_non_utf8_relation_operand_is_refused() {
+    let (bad, good) = (OsStr::from_bytes(b"\xff"), OsStr::new("1985"));
+    for [first, second] in [[bad, good], [good, bad]] {
+        let run = edtf(&[OsStr::new("relation"), first, second]).expect("edtf runs");
+        assert_eq!(run.code, Some(1_i32), "stderr: {}", run.stderr);
+        assert_eq!(run.stderr, "\u{fffd}: not valid UTF-8\n");
+        assert_eq!(run.stdout, "");
+    }
+}
+
+#[test]
+fn normalize_prints_a_normalized_object() {
+    let run = edtf(&["normalize", "circa 1920"]).expect("edtf runs");
+    assert_eq!(run.code, Some(0_i32), "stderr: {}", run.stderr);
+    assert_eq!(
+        objects(&run).expect("JSON lines"),
+        [json!({
+            "input": "circa 1920",
+            "kind": "normalized",
+            "edtf": "1920~",
+            "level": 1_i32,
+            "notes": [],
+        })]
+    );
+}
+
+#[test]
+fn normalize_prints_both_readings_and_succeeds() {
+    let run = edtf(&["normalize", "12/04/1985"]).expect("edtf runs");
+    assert_eq!(run.code, Some(0_i32), "stderr: {}", run.stderr);
+    let object: Value = serde_json::from_str(run.stdout.trim()).expect("one JSON object");
+    assert_eq!(object.get("kind"), Some(&"ambiguous".into()));
+    let readings: Vec<_> = object
+        .get("interpretations")
+        .and_then(Value::as_array)
+        .expect("an ambiguous object lists its readings")
+        .iter()
+        .map(|reading| reading.get("edtf").and_then(Value::as_str))
+        .collect();
+    assert_eq!(readings, [Some("1985-04-12"), Some("1985-12-04")]);
+}
+
+/// A `noMatch` is printed with the other answers, and shows in the exit
+/// code alone.
+#[test]
+fn normalize_fails_on_prose_it_does_not_read() {
+    let run = edtf(&["normalize", "no idea", "circa 1920"]).expect("edtf runs");
+    assert_eq!(run.code, Some(1_i32));
+    assert_eq!(run.stderr, "");
+    let printed = objects(&run).expect("JSON lines");
+    assert_eq!(
+        printed.first(),
+        Some(&json!({
+            "input": "no idea",
+            "kind": "noMatch",
+            "reason": "outOfGrammar",
+            "decision": "N11",
+        }))
+    );
+    assert_eq!(
+        printed.get(1).and_then(|object| object.get("edtf")),
+        Some(&"1920~".into()),
+        "the inputs after it are still read"
+    );
+}
+
+#[test]
+fn normalize_takes_its_options() {
+    for (args, expected) in [
+        (["normalize", "--lang=en", "circa 1920"], "1920~"),
+        (["normalize", "--lang=ru", "около 1920 г."], "1920~"),
+        (
+            ["normalize", "--order=day-first", "12/04/1985"],
+            "1985-04-12",
+        ),
+        (
+            ["normalize", "--order=month-first", "12/04/1985"],
+            "1985-12-04",
+        ),
+        (["normalize", "--century=1900", "the 80s"], "198X"),
+    ] {
+        assert_eq!(
+            normalized(&args).expect("one reading"),
+            expected,
+            "{args:?}"
+        );
+    }
+    let all = [
+        "normalize",
+        "--century=1800",
+        "--order=month-first",
+        "--lang=ru",
+        "80-е",
+    ];
+    assert_eq!(normalized(&all).expect("one reading"), "188X");
+}
+
+/// Before the first input, `--` and `-0500` both end the options; after it
+/// nothing is an option.
+#[test]
+fn normalize_reads_options_only_before_the_first_input() {
+    assert_eq!(
+        normalized(&["normalize", "--lang=en", "-0500"]).expect("one reading"),
+        "-0500"
+    );
+    for (args, inputs) in [
+        (
+            ["normalize", "--lang=ru", "--", "--order=x"].as_slice(),
+            ["--order=x"].as_slice(),
+        ),
+        (&["normalize", "--", "--lang=ru"], &["--lang=ru"]),
+        (&["normalize", "1985", "--lang=ru"], &["1985", "--lang=ru"]),
+        (&["normalize", "--language=ru"], &["--language=ru"]),
+    ] {
+        let run = edtf(args).expect("edtf runs");
+        assert_eq!(run.stderr, "", "{args:?}");
+        let printed: Vec<_> = objects(&run)
+            .expect("JSON lines")
+            .iter()
+            .map(|object| object.get("input").cloned())
+            .collect();
+        let expected: Vec<_> = inputs.iter().map(|&input| Some(input.into())).collect();
+        assert_eq!(printed, expected, "{args:?}");
+    }
+}
+
+#[test]
+fn normalize_reads_stdin_after_its_options() {
+    for args in [
+        ["normalize", "--lang=ru"].as_slice(),
+        &["normalize", "--lang=ru", "-"],
+        &["normalize", "--lang=ru", "--", "-"],
+    ] {
+        let run = edtf_reading(args, "около 1920 г.\n\nXIX век\n".as_bytes()).expect("edtf runs");
+        assert_eq!(run.code, Some(0_i32), "stderr: {}", run.stderr);
+        let printed: Vec<_> = objects(&run)
+            .expect("JSON lines")
+            .iter()
+            .map(|object| object.get("edtf").cloned())
+            .collect();
+        assert_eq!(
+            printed,
+            [Some("1920~".into()), Some("18XX".into())],
+            "{args:?}"
+        );
+    }
+}
+
+/// An option error is reported with the usage, and nothing is normalised.
+#[test]
+fn normalize_refuses_a_bad_option() {
+    let lang = "expected --lang=en|ru";
+    let order = "expected --order=day-first|month-first";
+    let century = "expected --century=<FIRST YEAR>, a multiple of 100 from 0 to 9900";
+    let twice = "the option is given twice";
+    for (options, refused, why) in [
+        // A value the option does not take.
+        (["--lang=tlh"].as_slice(), "--lang=tlh", lang),
+        (&["--lang="], "--lang=", lang),
+        (&["--order=dayFirst"], "--order=dayFirst", order),
+        (&["--century=1950"], "--century=1950", century),
+        (&["--century=10000"], "--century=10000", century),
+        (&["--century=19th"], "--century=19th", century),
+        // No `=`: the next argument is not its value.
+        (&["--lang", "ru"], "--lang", lang),
+        (&["--order", "day-first"], "--order", order),
+        (&["--century", "1900"], "--century", century),
+        // Twice, whether or not the values agree.
+        (&["--lang=en", "--lang=ru"], "--lang=ru", twice),
+        (&["--lang=ru", "--lang=ru"], "--lang=ru", twice),
+        (
+            &["--order=day-first", "--lang=ru", "--order=month-first"],
+            "--order=month-first",
+            twice,
+        ),
+        (
+            &["--century=1900", "--century=1900"],
+            "--century=1900",
+            twice,
+        ),
+    ] {
+        let run = edtf(&[&["normalize"], options, &["около 1920 г."]].concat()).expect("edtf runs");
+        assert_eq!(run.code, Some(1_i32), "{options:?}");
+        assert_eq!(run.stdout, "", "{options:?}");
+        assert!(
+            run.stderr
+                .starts_with(&format!("edtf: {refused}: {why}\n\nedtf ")),
+            "{options:?} got {:?}",
+            run.stderr
+        );
+        assert!(run.stderr.contains("USAGE"), "{options:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn normalize_refuses_bytes_that_are_not_utf8() {
+    let command = OsStr::new("normalize");
+    let input =
+        edtf(&[command, OsStr::from_bytes(b"\xff"), OsStr::new("1985")]).expect("edtf runs");
+    assert_eq!(input.code, Some(1_i32));
+    assert_eq!(input.stderr, "\u{fffd}: not valid UTF-8\n");
+    assert_eq!(objects(&input).expect("JSON lines").len(), 1);
+
+    let option = edtf(&[
+        command,
+        OsStr::from_bytes(b"--lang=\xff"),
+        OsStr::new("1985"),
+    ])
+    .expect("edtf runs");
+    assert_eq!(option.code, Some(1_i32));
+    assert_eq!(option.stdout, "");
+    assert!(
+        option
+            .stderr
+            .starts_with("edtf: --lang=\u{fffd}: expected --lang=en|ru\n"),
+        "got {:?}",
+        option.stderr
+    );
+}
+
+/// One definition, two surfaces: the input apart, the command prints the
+/// object the wasm binding returns.
+#[test]
+fn normalize_prints_the_wasm_object() {
+    let russian = "{\"language\":\"ru\"}";
+    let day_first = "{\"numericOrder\":\"dayFirst\"}";
+    let nineteen_hundreds = "{\"defaultCentury\":1900}";
+    for (option, wasm_options, input, kind) in [
+        (None, None, "circa 1920", "normalized"),
+        (None, None, "12/04/1985", "ambiguous"),
+        (None, None, "no idea", "noMatch"),
+        (Some("--lang=ru"), Some(russian), "XIX век", "normalized"),
+        (Some("--lang=ru"), Some(russian), "80-е", "ambiguous"),
+        (Some("--lang=ru"), Some(russian), "без даты", "noMatch"),
+        (
+            Some("--order=day-first"),
+            Some(day_first),
+            "12/04/1985",
+            "normalized",
+        ),
+        (
+            Some("--century=1900"),
+            Some(nineteen_hundreds),
+            "the 80s",
+            "normalized",
+        ),
+    ] {
+        let mut args = vec!["normalize"];
+        args.extend(option);
+        args.push(input);
+        let run = edtf(&args).expect("edtf runs");
+        let mut printed: Value = serde_json::from_str(run.stdout.trim()).expect("one JSON object");
+        let object = printed.as_object_mut().expect("one JSON object");
+        assert_eq!(object.remove("input"), Some(input.into()), "{args:?}");
+        assert_eq!(object.get("kind"), Some(&kind.into()), "{args:?}");
+        let returned = edtf_wasm::normalize(input, wasm_options.map(str::to_owned))
+            .expect("the options are valid");
+        let expected: Value = serde_json::from_str(&returned).expect("the binding returns JSON");
+        assert_eq!(printed, expected, "{args:?}");
+    }
 }

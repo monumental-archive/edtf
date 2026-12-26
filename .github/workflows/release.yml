@@ -44,7 +44,7 @@ jobs:
     # TAG_MINT_APP_CLIENT_ID, read by the shared workflow itself, so a
     # caller carries no App identity and never needs updating when it
     # changes.
-    uses: monumental-archive/.github/.github/workflows/release.yml@c54d16cf20d770a944db997afa533e48a786ee4e # v1.78.4
+    uses: monumental-archive/.github/.github/workflows/release.yml@4c884103a9887461fab287f2906f901df358b6af # v5.1.1
     permissions:
       # Required, and easy to omit. A `uses:` job with no `permissions:`
       # block inherits the WORKFLOW-level default — `permissions: {}` above

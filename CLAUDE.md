@@ -10,6 +10,8 @@ into every deployment shape: a WebAssembly bundle (`edtf-wasm`), a Postgres
 extension via pgrx (`edtf-postgres`), and a CLI (`edtf-cli`); plus
 `edtf-normalize` (prose → EDTF, English + Russian tables) and
 `edtf-calendars` (Julian → Gregorian) sitting on the same core.
+`edtf-harness` is test tooling, never published: the weekly comparison of
+speed with the last release.
 
 The scanned ISO texts live in `spec/` (never committed). Every parsing
 judgement call is a numbered D-decision in `docs/spec-notes.md`; every
@@ -38,15 +40,30 @@ Consequences worth knowing before you reach for a knob:
 - `mise.toml` holds only what is repo-shaped: the toolchain pins, the build
   inputs each release class needs, and this repo's own tasks.
 
+## Code standard
+
+The org's code standard is `CONTRIBUTING.md` in
+`monumental-archive/.github`, sections "Code standard" and
+"Testing standard":
+<https://github.com/monumental-archive/.github/blob/main/CONTRIBUTING.md>.
+Read both before writing or reviewing code here. They are not
+copied into this repository.
+
 ## Commands
 
 - `mise run ci` — the full gate (every `lint:*`, then `test`)
-- `mise run test` — `cargo test --workspace --locked --all-features
-  --exclude edtf-postgres`
+- `mise run test` — `cargo nextest run --workspace --locked
+  --all-features --exclude edtf-postgres`, after `test:doc`
+- `mise run test:doc` — the doctests (`cargo test --doc`, same
+  arguments), which nextest does not run
 - `mise run fix` — every write-mode fixer (`fix:rust`, `fix:markdown`, …)
-- `cargo test -p edtf-core parser::` — a single crate or test filter
+- `cargo nextest run -p edtf-core parser::` — a single crate or test
+  filter
 - `mise run coverage:check` — the committed ratchet in `.coverage-floor`
 - `mise run bench` — the criterion benchmarks the README quotes
+- `mise run audit:speed` — each `edtf` command's time against the last
+  release's, both built here; red above twice as slow. Weekly, by the
+  `own-audits` workflow, never in the gate. Run nothing heavy beside it
 - `mise run wasm:pack` — the wasm artifact, as the npm-ready package
 
 ### Postgres extension
@@ -69,7 +86,10 @@ containers per major as well.
   still reach the current one by `ALTER EXTENSION UPDATE`. This one IS in
   the gate: it is a pure filename-graph walk, no pgrx and no database.
 
-`fuzz/` is excluded from the workspace (nightly + libFuzzer). The gate's
+`fuzz/` is a workspace member but **not a default member**: its targets
+import `cfg(fuzzing)` code, so they compile only with `--cfg fuzzing`,
+which cargo-fuzz and the belt's lints add; it shares the root lockfile,
+`deny.toml` and lint table. The gate's
 `lint:fuzz-build` proves the targets still compile on stable and replays
 their committed corpus; the nightly `deep-tests` workflow runs `audit:fuzz`
 on each under AddressSanitizer on the dated nightly declared as
@@ -106,9 +126,9 @@ writes any missing seed; a crash the fuzzer finds is committed beside them.
   workspace lints declare `cfg(fuzzing)` for that reason.
 - `edtf-normalize` builds EDTF through `edtf-core`'s validating constructors
   (D31), so a refusal is its calendar check;
-  ambiguous input (e.g. `12/04/1985`) returns every reading, never a guess.
-- `edtf-calendars` keeps the published Julian-Day-Number algorithms' own
-  variable names and computes in `i128`, so any `i64` year is safe.
+  ambiguous input (e.g. `12/04/1985`) returns every reading, never a guess,
+  and one with more readings than can be listed is refused (N19).
+- `edtf-calendars` computes in `i128`, so any `i64` year is safe.
 - `tests/fixtures/legacy` pins the old edtf.js engine's verdicts as an
   oracle; where it disagrees with the Annex A reading the spec wins, and the
   divergence gets a note in `docs/spec-notes.md`.
@@ -120,6 +140,11 @@ writes any missing seed; a crash the fuzzer finds is committed beside them.
 - Conventional commits, imperative and lowercase, enforced by the org's
   `committed` config at commit-msg, pre-push and in CI. Every commit carries
   a DCO sign-off (`git commit -s`); the gate refuses one without.
+- A commit's scope names a shipped part: `core`, `calendars`, `normalize`,
+  `cli`, `wasm` or `postgres`, or `deps` or `canon` for a dependency or
+  canon bump. Internal work (tests, CI, the fuzz targets, the release path)
+  takes a type and no scope: `test: …`, `ci: …`. The list is
+  `ORG_COMMIT_SCOPES` in `mise.toml`, and the commit lint refuses any other.
 - Branch from `origin/main`; PRs are squash-merged, so the PR title and body
   become the permanent commit.
 - Releases go through the org's two-phase path: `release.yml` derives the

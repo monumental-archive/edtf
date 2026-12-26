@@ -5,30 +5,24 @@
 //! masks, qualifiers, seasons, open/unknown ends, Y-years, sets and
 //! datetimes. Property-level invariants live in `src/properties.rs`.
 
-#![expect(
-    clippy::min_ident_chars,
-    reason = "a and b are the two operands of the interval relation algebra and ab/ba its two directions; that is the notation the invariants are written in"
-)]
-#![expect(clippy::panic, reason = "a panic in a test IS the failure signal")]
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-)]
+use edtf_core::{Edtf, Modality, ParseError, Relation, Relations};
 
-use edtf_core::{Edtf, Modality, Relation, Relations};
-
-fn rel(a: &str, b: &str) -> Relations {
-    Edtf::parse(a)
-        .unwrap_or_else(|e| panic!("{a}: {e}"))
-        .relation(&Edtf::parse(b).unwrap_or_else(|e| panic!("{b}: {e}")))
+/// How the date `left` relates to the date `right`.
+///
+/// # Errors
+///
+/// One of the two is not EDTF.
+fn rel(left: &str, right: &str) -> Result<Relations, ParseError> {
+    Ok(Edtf::parse(left)?.relation(&Edtf::parse(right)?))
 }
 
 /// Assert the exact possible-set (canonical order) and the definite one.
-fn assert_rel(a: &str, b: &str, possible: &[Relation], definite: Option<Relation>) {
-    let r = rel(a, b);
-    let got: Vec<Relation> = r.possible().collect();
-    assert_eq!(got, possible, "possible set for {a} vs {b} (got: {r})");
-    assert_eq!(r.definite(), definite, "definite for {a} vs {b}");
+fn assert_rel(left: &str, right: &str, possible: &[Relation], definite: Option<Relation>) {
+    assert_eq!(
+        rel(left, right).map(|got| (got.possible().collect(), got.definite())),
+        Ok((possible.to_vec(), definite)),
+        "possible set and definite relation for {left} vs {right}"
+    );
 }
 
 use Relation::{After, Before, Contains, Equal, Overlaps, Within};
@@ -169,15 +163,15 @@ fn unknown_bound_is_possible_everything() {
 
 #[test]
 fn modalities_and_display() {
-    let r = rel("1985~", "199X");
-    assert_eq!(r.modality(Before), Modality::Definite);
-    assert_eq!(r.modality(After), Modality::Impossible);
-    assert!(r.is_definite(Before));
-    assert!(r.is_possible(Before));
-    assert!(r.is_impossible(Equal));
-    assert_eq!(r.to_string(), "definitely before");
+    let relations = rel("1985~", "199X").expect("both dates parse");
+    assert_eq!(relations.modality(Before), Modality::Definite);
+    assert_eq!(relations.modality(After), Modality::Impossible);
+    assert!(relations.is_definite(Before));
+    assert!(relations.is_possible(Before));
+    assert!(relations.is_impossible(Equal));
+    assert_eq!(relations.to_string(), "definitely before");
 
-    let all = rel("198X", "1985");
+    let all = rel("198X", "1985").expect("both dates parse");
     assert_eq!(
         all.to_string(),
         "possibly before, possibly after, possibly overlaps, \
@@ -204,9 +198,9 @@ fn modality_names_are_lower_case() {
 
 #[test]
 fn a_definite_relation_is_not_impossible() {
-    let r = rel("1985~", "199X");
-    assert!(!r.is_impossible(Before));
-    assert!(r.is_impossible(After));
+    let relations = rel("1985~", "199X").expect("both dates parse");
+    assert!(!relations.is_impossible(Before));
+    assert!(relations.is_impossible(After));
 }
 
 /// Overlap is asked in both directions and either one suffices.
@@ -218,6 +212,8 @@ fn a_definite_relation_is_not_impossible() {
 fn overlap_feasible_in_one_direction_only() {
     let earlier = "1980-01-01/1985-01-01";
     let later = "1985-01-01/1990-12-31";
-    assert!(rel(earlier, later).is_possible(Overlaps));
-    assert!(rel(later, earlier).is_possible(Overlaps));
+    for (left, right) in [(earlier, later), (later, earlier)] {
+        let relations = rel(left, right).expect("both dates parse");
+        assert!(relations.is_possible(Overlaps), "{left} vs {right}");
+    }
 }

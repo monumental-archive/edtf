@@ -4,39 +4,17 @@
 //! Spec-derived tests beyond the legacy corpus: Annex A examples, the
 //! reject list (spec-notes §5), and the D-decisions (spec-notes §9).
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "test/bench code: a panic here is the failure signal, not a crash path"
-)]
-#![expect(
-    clippy::min_ident_chars,
-    reason = "the test bodies use the same y/m/d date-component names as the code they exercise"
-)]
-#![expect(clippy::panic, reason = "a panic in a test IS the failure signal")]
-#![expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the wildcard covers variants the assertion has already excluded"
-)]
-#![expect(
-    clippy::shadow_unrelated,
-    reason = "short-lived rebinding inside one assertion chain"
-)]
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-)]
-
 use edtf_core::{
-    Bound, Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Precision, Qualifier, Set,
+    Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Precision, Qualifier, Set,
     SetKind, SetRange, Time, TimeShift, ValueError, Year, YearKind, is_valid, level,
 };
 
-fn assert_level(s: &str, want: u8) {
-    assert_eq!(level(s), Some(want), "level of {s:?}");
+fn assert_level(input: &str, want: u8) {
+    assert_eq!(level(input), Some(want), "level of {input:?}");
 }
 
-fn assert_invalid(s: &str) {
-    assert!(!is_valid(s), "{s:?} should be invalid");
+fn assert_invalid(input: &str) {
+    assert!(!is_valid(input), "{input:?} should be invalid");
 }
 
 #[test]
@@ -190,83 +168,91 @@ fn decisions() {
     assert_invalid("1985-04-12t23:20:30z");
 }
 
+/// The date `value` is, if it is one.
+const fn as_date(value: &Edtf) -> Option<Date> {
+    match *value {
+        Edtf::Date(date) => Some(date),
+        Edtf::DateTime(_) | Edtf::Interval(_) | Edtf::Set(_) => None,
+    }
+}
+
 #[test]
 fn model_accessors() {
-    let d = match Edtf::parse("2004-06~-11").unwrap() {
-        Edtf::Date(d) => d,
-        other => panic!("expected date, got {other:?}"),
-    };
-    assert!(d.year().qualifier().approximate);
-    assert!(d.month().unwrap().qualifier().approximate);
-    assert!(!d.day().unwrap().qualifier().is_qualified());
-    assert_eq!(d.precision(), Precision::Day);
-    assert_eq!(d.year().value(), Some(2004));
+    let parsed = Edtf::parse("2004-06~-11").expect("a qualified day parses");
+    let day = as_date(&parsed).expect("a day is a date");
+    assert!(day.year().qualifier().approximate);
+    assert!(day.month().expect("a month").qualifier().approximate);
+    assert!(!day.day().expect("a day").qualifier().is_qualified());
+    assert_eq!(day.precision(), Precision::Day);
+    assert_eq!(day.year().value(), Some(2004));
 
-    let season = match Edtf::parse("2001-21").unwrap() {
-        Edtf::Date(d) => d,
-        other => panic!("expected date, got {other:?}"),
-    };
+    let spring = Edtf::parse("2001-21").expect("a season parses");
+    let season = as_date(&spring).expect("a season is a date");
     assert_eq!(season.precision(), Precision::Season);
 
-    let iv = match Edtf::parse("1985-04-12/..").unwrap() {
-        Edtf::Interval(iv) => iv,
-        other => panic!("expected interval, got {other:?}"),
-    };
-    assert!(matches!(iv.end(), IntervalEndpoint::Open));
+    let interval = Edtf::parse("1985-04-12/..").expect("an interval parses");
+    assert!(
+        matches!(&interval, Edtf::Interval(value) if matches!(value.end(), IntervalEndpoint::Open)),
+        "expected an interval with an open end, got {interval:?}"
+    );
 
-    let set = match Edtf::parse("[1667,1760-12]").unwrap() {
-        Edtf::Set(s) => s,
-        other => panic!("expected set, got {other:?}"),
-    };
-    assert_eq!(set.kind(), SetKind::OneMember);
-    assert_eq!(set.elements().len(), 2);
+    let set = Edtf::parse("[1667,1760-12]").expect("a set parses");
+    assert!(
+        matches!(&set, Edtf::Set(value)
+            if value.kind() == SetKind::OneMember && value.elements().len() == 2),
+        "expected a one-member set of two elements, got {set:?}"
+    );
 }
 
 #[test]
 fn error_offsets_point_at_the_problem() {
-    fn offset_of(s: &str) -> usize {
-        Edtf::parse(s).unwrap_err().offset
+    fn offset_of(input: &str) -> Option<usize> {
+        Edtf::parse(input).err().map(|err| err.offset)
     }
-    assert_eq!(offset_of("1985-13"), 5); // the bad month
-    assert_eq!(offset_of("1985-02-30"), 8); // the bad day
-    assert_eq!(offset_of("1985-04-12T25:00:00"), 11); // the bad hour
-    assert_eq!(offset_of("1985-04-12T23:20:30+15:00"), 19); // the bad shift
-    assert_eq!(offset_of("1985 -04"), 4); // the space
-    assert_eq!(offset_of("2004/2003"), 5); // the out-of-order end
-    assert_eq!(offset_of("{1960,1985-00}"), 11); // bad month inside a set
-    assert_eq!(offset_of("../1985-13"), 8); // bad month after '..' prefix
+    assert_eq!(offset_of("1985-13"), Some(5)); // the bad month
+    assert_eq!(offset_of("1985-02-30"), Some(8)); // the bad day
+    assert_eq!(offset_of("1985-04-12T25:00:00"), Some(11)); // the bad hour
+    assert_eq!(offset_of("1985-04-12T23:20:30+15:00"), Some(19)); // the bad shift
+    assert_eq!(offset_of("1985 -04"), Some(4)); // the space
+    assert_eq!(offset_of("2004/2003"), Some(5)); // the out-of-order end
+    assert_eq!(offset_of("{1960,1985-00}"), Some(11)); // bad month inside a set
+    assert_eq!(offset_of("../1985-13"), Some(8)); // bad month after '..' prefix
 }
 
 #[test]
 fn rejection_edges_carry_precise_errors() {
-    fn message_of(s: &str) -> String {
-        Edtf::parse(s).unwrap_err().to_string()
+    fn assert_message(input: &str, expected: &str) {
+        let message = Edtf::parse(input).map_err(|err| err.to_string());
+        assert!(
+            message.as_ref().is_err_and(|text| text.contains(expected)),
+            "{input:?} should be refused with {expected:?}, got {message:?}"
+        );
     }
     // One year range for every spelling (D30): an exponent too large is
     // the same error as the year it would produce.
-    assert!(message_of("Y1E100001").contains("year out of supported range"));
+    assert_message("Y1E100001", "year out of supported range");
     // Shift minutes are a separate field from shift magnitude (±14:00).
-    assert!(message_of("1985-04-12T10:00:00+05:60").contains("shift minutes must be 00-59"));
+    assert_message("1985-04-12T10:00:00+05:60", "shift minutes must be 00-59");
     // A set range is a single '..' between two dates.
-    assert!(message_of("[1985..1990..1995]").contains("multiple '..'"));
+    assert_message("[1985..1990..1995]", "multiple '..'");
 }
 
 /// Decision D30: a year has at most 18 digits, whichever way it is spelled,
 /// and every year that parses can be bounded, compared and ordered.
 #[test]
 fn years_have_one_supported_range() {
-    fn message_of(s: &str) -> String {
-        Edtf::parse(s).map_or_else(|e| e.message.to_owned(), |v| format!("valid: {v}"))
+    fn message_of(input: &str) -> Option<&'static str> {
+        Edtf::parse(input).err().map(|err| err.message)
     }
-    for s in [
+    for input in [
         "Y999999999999999999",
         "Y-999999999999999999",
         "Y9E17",
         "Y99E16",
     ] {
-        assert!(is_valid(s), "{s:?} is at or inside the limit");
+        assert!(is_valid(input), "{input:?} is at or inside the limit");
     }
-    for s in [
+    for input in [
         "Y1000000000000000000",
         "Y1E18",
         "Y-1E18",
@@ -278,72 +264,84 @@ fn years_have_one_supported_range() {
         "Y99999999999999999999",
         "Y1E100001",
     ] {
-        assert_eq!(message_of(s), "year out of supported range", "{s:?}");
+        assert_eq!(
+            message_of(input),
+            Some("year out of supported range"),
+            "{input:?}"
+        );
     }
     // The error sits at the year's first digit, after any sign.
-    for (s, offset) in [
+    for (input, offset) in [
         ("Y10000000000000000000", 1),
         ("Y99999999999999999999", 1),
         ("Y1E100001", 1),
         ("Y-1E18", 2),
     ] {
-        assert_eq!(Edtf::parse(s).unwrap_err().offset, offset, "{s:?}");
+        assert_eq!(
+            Edtf::parse(input).map_err(|err| err.offset),
+            Err(offset),
+            "{input:?}"
+        );
     }
     // A significant-digit sweep stays inside the limit because the year does.
     assert_invalid("Y9E18S1");
     assert_invalid("Y99E17S1");
-    let b = Edtf::parse("Y9E17S1").unwrap().bounds();
-    let (Bound::Date(lo), Bound::Date(hi)) = (b.earliest, b.latest) else {
-        panic!("Y9E17S1 must have date bounds, got {b:?}");
-    };
+    let sweep = Edtf::parse("Y9E17S1")
+        .expect("the widest sweep parses")
+        .summary();
     assert_eq!(
-        (lo.to_string(), hi.to_string()),
+        (sweep.earliest.as_deref(), sweep.latest.as_deref()),
         (
-            "900000000000000000-01-01".to_owned(),
-            "999999999999999999-12-31".to_owned()
+            Some("900000000000000000-01-01"),
+            Some("999999999999999999-12-31")
         )
     );
     // No interval or set can hide an uncomputable year any more.
-    for s in [
+    for input in [
         "Y1E30/1985",
         "Y2E30/Y1E30",
         "Y8E20202/Y9E18S1",
         "[Y1E19,1985]",
         "{Y1E19..Y1E19}",
     ] {
-        assert_invalid(s);
+        assert_invalid(input);
     }
     assert_eq!(
         message_of("Y9E17/Y8E17"),
-        "interval end precedes interval start"
+        Some("interval end precedes interval start")
     );
 }
 
 #[test]
 fn component_flags_reach_into_sets() {
     // The `any_date` sweep must see every set element shape.
-    assert!(Edtf::parse("[1985?]").unwrap().is_uncertain());
-    assert!(Edtf::parse("[..1985~]").unwrap().is_approximate());
-    assert!(Edtf::parse("[198X]").unwrap().has_unspecified());
+    let uncertain = Edtf::parse("[1985?]").expect("an uncertain member parses");
+    assert!(uncertain.is_uncertain());
+    let approximate = Edtf::parse("[..1985~]").expect("an approximate bound parses");
+    assert!(approximate.is_approximate());
+    let masked = Edtf::parse("[198X]").expect("a masked member parses");
+    assert!(masked.has_unspecified());
     // Range endpoints reject qualifiers and masks at parse time, so the
     // sweep across a range can only ever come back clean.
-    assert!(!Edtf::parse("[1985..1990]").unwrap().is_uncertain());
+    let range = Edtf::parse("[1985..1990]").expect("a range parses");
+    assert!(!range.is_uncertain());
 }
 
 #[test]
 fn edtf_implements_fromstr() {
-    let v: Edtf = "1985-04".parse().unwrap();
-    assert_eq!(v.to_string(), "1985-04");
-    "1985-13".parse::<Edtf>().unwrap_err();
+    let value: Edtf = "1985-04".parse().expect("a month parses");
+    assert_eq!(value.to_string(), "1985-04");
+    "1985-13".parse::<Edtf>().expect_err("there is no month 13");
 }
 
 #[test]
 fn component_flags_reach_into_interval_endpoints() {
     // Open/unknown endpoints carry no date: the sweep must fall through to
     // the other endpoint, and short-circuit when the first already matches.
-    assert!(Edtf::parse("../1985?").unwrap().is_uncertain());
-    assert!(Edtf::parse("1985?/..").unwrap().is_uncertain());
-    assert!(!Edtf::parse("../1985").unwrap().is_uncertain());
+    for (input, uncertain) in [("../1985?", true), ("1985?/..", true), ("../1985", false)] {
+        let interval = Edtf::parse(input).expect("an open interval parses");
+        assert_eq!(interval.is_uncertain(), uncertain, "{input}");
+    }
 }
 
 #[test]
@@ -358,26 +356,31 @@ fn summary_spells_every_kind_precision_and_bound() {
         ("1985/1987", "interval", None),
         ("[1985,1987]", "set", None),
     ] {
-        let s = Edtf::parse(input).unwrap().summary();
-        assert_eq!(s.kind, kind, "{input}");
-        assert_eq!(s.precision, precision, "{input}");
+        let summary = Edtf::parse(input).expect("every kind parses").summary();
+        assert_eq!(summary.kind, kind, "{input}");
+        assert_eq!(summary.precision, precision, "{input}");
     }
     // The four bound cases: a day, either infinity, and unknown (None).
-    let s = Edtf::parse("../1985-04").unwrap().summary();
-    assert_eq!(s.earliest.as_deref(), Some("-infinity"));
-    assert_eq!(s.latest.as_deref(), Some("1985-04-30"));
-    let s = Edtf::parse("1985-04-12/..").unwrap().summary();
-    assert_eq!(s.earliest.as_deref(), Some("1985-04-12"));
-    assert_eq!(s.latest.as_deref(), Some("infinity"));
-    let s = Edtf::parse("1985/").unwrap().summary();
-    assert_eq!(s.latest, None);
+    for (input, earliest, latest) in [
+        ("../1985-04", Some("-infinity"), Some("1985-04-30")),
+        ("1985-04-12/..", Some("1985-04-12"), Some("infinity")),
+        ("1985/", Some("1985-01-01"), None),
+    ] {
+        let summary = Edtf::parse(input).expect("an interval parses").summary();
+        assert_eq!(summary.earliest.as_deref(), earliest, "{input}");
+        assert_eq!(summary.latest.as_deref(), latest, "{input}");
+    }
     // Canonical form, level and the three flags ride along.
-    let s = Edtf::parse("?2004-?06-?11").unwrap().summary();
-    assert_eq!(s.canonical, "2004-06-11?");
-    assert_eq!(s.level, 1);
-    assert!(s.uncertain && !s.approximate && !s.unspecified);
-    let s = Edtf::parse("156X~").unwrap().summary();
-    assert!(!s.uncertain && s.approximate && s.unspecified);
+    let uncertain = Edtf::parse("?2004-?06-?11")
+        .expect("a qualified day parses")
+        .summary();
+    assert_eq!(uncertain.canonical, "2004-06-11?");
+    assert_eq!(uncertain.level, 1);
+    assert!(uncertain.uncertain && !uncertain.approximate && !uncertain.unspecified);
+    let masked = Edtf::parse("156X~")
+        .expect("a qualified decade parses")
+        .summary();
+    assert!(!masked.uncertain && masked.approximate && masked.unspecified);
 }
 
 /// Under the `serde` feature a value is its canonical EDTF text.
@@ -389,13 +392,25 @@ fn summary_spells_every_kind_precision_and_bound() {
 #[cfg(feature = "serde")]
 #[test]
 fn serde_is_the_canonical_string() {
-    let value: Edtf = serde_json::from_str("\"2004-06-11%\"").unwrap();
-    assert_eq!(value, Edtf::parse("2004-06-11%").unwrap());
-    assert_eq!(serde_json::to_string(&value).unwrap(), "\"2004-06-11%\"");
-    let messy: Edtf = serde_json::from_str("\"?2004-?06-?11\"").unwrap();
-    assert_eq!(serde_json::to_string(&messy).unwrap(), "\"2004-06-11?\"");
+    let value: Edtf =
+        serde_json::from_str("\"2004-06-11%\"").expect("the canonical string deserialises");
+    assert_eq!(
+        value,
+        Edtf::parse("2004-06-11%").expect("the same text parses")
+    );
+    assert_eq!(
+        serde_json::to_string(&value).expect("a value serialises"),
+        "\"2004-06-11%\""
+    );
+    let messy: Edtf =
+        serde_json::from_str("\"?2004-?06-?11\"").expect("a non-canonical string deserialises");
+    assert_eq!(
+        serde_json::to_string(&messy).expect("a value serialises"),
+        "\"2004-06-11?\""
+    );
 
-    let refused = serde_json::from_str::<Edtf>("\"2004-16-11%\"").unwrap_err();
+    let refused =
+        serde_json::from_str::<Edtf>("\"2004-16-11%\"").expect_err("there is no month 16");
     assert!(
         refused
             .to_string()
@@ -417,16 +432,17 @@ fn assert_rules(cases: Vec<(Result<(), ValueError>, &str)>) {
     }
 }
 
-fn year(value: i64) -> Year {
-    Year::from_value(value).unwrap()
-}
-
-fn field(value: u8) -> DateField {
-    DateField::from_value(value).unwrap()
-}
-
-fn date(y: i64, m: Option<u8>, d: Option<u8>) -> Date {
-    Date::new(year(y), m.map(field), d.map(field)).unwrap()
+/// The date of these fields.
+///
+/// # Errors
+///
+/// The rule the year, a field or their combination breaks.
+fn date(year: i64, month: Option<u8>, day: Option<u8>) -> Result<Date, ValueError> {
+    Date::new(
+        Year::from_value(year)?,
+        month.map(DateField::from_value).transpose()?,
+        day.map(DateField::from_value).transpose()?,
+    )
 }
 
 /// A four-digit year of these digits.
@@ -483,19 +499,27 @@ fn year_constructors_name_the_rule_their_arguments_break() {
             "year out of supported range",
         ),
         (
-            masked.and_then(|y| y.with_significant_digits(2)).map(drop),
+            masked
+                .and_then(|valid| valid.with_significant_digits(2))
+                .map(drop),
             "significant digits cannot combine with unspecified digits",
         ),
         (
-            year(1985).with_significant_digits(5).map(drop),
+            Year::from_value(1985)
+                .and_then(|valid| valid.with_significant_digits(5))
+                .map(drop),
             "significant digits must be 1-4 for a four-digit year",
         ),
         (
-            year(1985).with_significant_digits(0).map(drop),
+            Year::from_value(1985)
+                .and_then(|valid| valid.with_significant_digits(0))
+                .map(drop),
             "significant digits must be 1-4 for a four-digit year",
         ),
         (
-            year(12_345).with_significant_digits(6).map(drop),
+            Year::from_value(12_345)
+                .and_then(|valid| valid.with_significant_digits(6))
+                .map(drop),
             "significant digits exceed the year's digit count",
         ),
     ]);
@@ -505,8 +529,12 @@ fn year_constructors_name_the_rule_their_arguments_break() {
 /// Every rule a date's constructors check, named in the error (D31).
 #[test]
 fn date_constructors_name_the_rule_their_arguments_break() {
-    let sig = year(1985).with_significant_digits(2).unwrap();
-    let masked_month = DateField::new([Some(2), None]).unwrap();
+    let swept = Year::from_value(1985)
+        .and_then(|valid| valid.with_significant_digits(2))
+        .expect("two significant digits fit a four-digit year");
+    let common_year = Year::from_value(1985).expect("a four-digit year");
+    let january = DateField::from_value(1).expect("two digits");
+    let masked_month = DateField::new([Some(2), None]).expect("a masked field");
     assert_rules(vec![
         (
             DateField::new([Some(0), Some(10)]).map(drop),
@@ -517,53 +545,50 @@ fn date_constructors_name_the_rule_their_arguments_break() {
             "date field digits must be 0-9",
         ),
         (
-            Date::new(year(20_000), Some(field(1)), None).map(drop),
+            date(20_000, Some(1), None).map(drop),
             "Y-prefixed years are year-precision only",
         ),
         (
-            Date::new(sig, Some(field(1)), None).map(drop),
+            Date::new(swept, Some(january), None).map(drop),
             "significant-digit years are year-precision only",
         ),
         (
-            Date::new(year(1985), None, Some(field(1))).map(drop),
+            date(1985, None, Some(1)).map(drop),
             "a day requires a month",
         ),
         (
-            Date::new(year(1985), Some(field(13)), None).map(drop),
+            date(1985, Some(13), None).map(drop),
             "month must be 01-12 or a sub-year code 21-41",
         ),
         (
-            Date::new(year(1985), Some(field(0)), None).map(drop),
+            date(1985, Some(0), None).map(drop),
             "month must be 01-12 or a sub-year code 21-41",
         ),
         (
-            Date::new(year(1985), Some(masked_month), None).map(drop),
+            Date::new(common_year, Some(masked_month), None).map(drop),
             "no calendar month matches the unspecified digits",
         ),
         (
-            Date::new(year(1985), Some(field(21)), Some(field(1))).map(drop),
+            date(1985, Some(21), Some(1)).map(drop),
             "sub-year groupings cannot carry a day",
         ),
         (
-            Date::new(year(1985), Some(field(2)), Some(field(29))).map(drop),
+            date(1985, Some(2), Some(29)).map(drop),
             "day is out of range for the month",
         ),
         (
-            Date::new(year(1985), Some(field(4)), Some(field(0))).map(drop),
+            date(1985, Some(4), Some(0)).map(drop),
             "day is out of range for the month",
         ),
     ]);
     // The rules refuse only what they name: a leap day in a leap year builds.
-    assert_eq!(
-        Date::new(year(2000), Some(field(2)), Some(field(29))).map(drop),
-        Ok(())
-    );
+    assert_eq!(date(2000, Some(2), Some(29)).map(drop), Ok(()));
 }
 
 /// Every rule a time's and a date-time's constructors check (D31).
 #[test]
 fn time_constructors_name_the_rule_their_arguments_break() {
-    let midnight = Time::new(0, 0, 0, None).unwrap();
+    let midnight = Time::new(0, 0, 0, None).expect("midnight is a time");
     let datetime_date = "a date-time's date must be a complete, unqualified YYYY-MM-DD date";
     assert_rules(vec![
         (
@@ -581,11 +606,15 @@ fn time_constructors_name_the_rule_their_arguments_break() {
             "an hours-only time shift has no minutes",
         ),
         (
-            DateTime::new(date(1985, Some(4), None), midnight).map(drop),
+            date(1985, Some(4), None)
+                .and_then(|month| DateTime::new(month, midnight))
+                .map(drop),
             datetime_date,
         ),
         (
-            DateTime::new(date(-1985, Some(4), Some(12)), midnight).map(drop),
+            date(-1985, Some(4), Some(12))
+                .and_then(|negative| DateTime::new(negative, midnight))
+                .map(drop),
             datetime_date,
         ),
     ]);
@@ -595,26 +624,31 @@ fn time_constructors_name_the_rule_their_arguments_break() {
 /// Every rule an interval's and a set's constructors check (D31).
 #[test]
 fn interval_and_set_constructors_name_the_rule_their_arguments_break() {
-    let y = |v| date(v, None, None);
-    let masked = Date::new(
-        standard(false, [Some(1), Some(9), Some(8), None]).unwrap(),
-        None,
-        None,
-    );
+    let earlier = date(1985, None, None).expect("a year");
+    let later = date(1990, None, None).expect("a year");
+    let january = date(1990, Some(1), None).expect("a month");
+    let spring = date(1985, Some(21), None).expect("a season");
+    let later_spring = date(1990, Some(21), None).expect("a season");
+    let masked = standard(false, [Some(1), Some(9), Some(8), None])
+        .and_then(|decade| Date::new(decade, None, None))
+        .expect("a masked year");
     let uncertain = Qualifier {
         uncertain: true,
         approximate: false,
     };
-    let sig = Date::new(year(1985).with_significant_digits(2).unwrap(), None, None);
+    let swept = Year::from_value(1985)
+        .and_then(|valid| valid.with_significant_digits(2))
+        .and_then(|valid| Date::new(valid, None, None))
+        .expect("a significant-digit year");
     assert_rules(vec![
         (
-            Interval::new(IntervalEndpoint::OnOrAfter(y(1985)), IntervalEndpoint::Open).map(drop),
+            Interval::new(IntervalEndpoint::OnOrAfter(earlier), IntervalEndpoint::Open).map(drop),
             "'..'-suffixed date is only allowed as interval end",
         ),
         (
             Interval::new(
                 IntervalEndpoint::Open,
-                IntervalEndpoint::OnOrBefore(y(1985)),
+                IntervalEndpoint::OnOrBefore(earlier),
             )
             .map(drop),
             "'..'-prefixed date is only allowed as interval start",
@@ -625,8 +659,8 @@ fn interval_and_set_constructors_name_the_rule_their_arguments_break() {
         ),
         (
             Interval::new(
-                IntervalEndpoint::Date(y(1986)),
-                IntervalEndpoint::Date(y(1985)),
+                IntervalEndpoint::Date(later),
+                IntervalEndpoint::Date(earlier),
             )
             .map(drop),
             "interval end precedes interval start",
@@ -636,27 +670,27 @@ fn interval_and_set_constructors_name_the_rule_their_arguments_break() {
             "set must contain at least one element",
         ),
         (
-            masked.and_then(|a| SetRange::new(a, y(1990))).map(drop),
+            SetRange::new(masked, later).map(drop),
             "set range endpoints cannot contain unspecified digits",
         ),
         (
-            SetRange::new(y(1985), y(1990).qualified(uncertain)).map(drop),
+            SetRange::new(earlier, later.qualified(uncertain)).map(drop),
             "set range endpoints cannot be qualified",
         ),
         (
-            SetRange::new(date(1985, Some(21), None), date(1990, Some(21), None)).map(drop),
+            SetRange::new(spring, later_spring).map(drop),
             "set range endpoints cannot be seasons",
         ),
         (
-            sig.and_then(|a| SetRange::new(a, y(1990))).map(drop),
+            SetRange::new(swept, later).map(drop),
             "set range endpoints cannot carry significant digits",
         ),
         (
-            SetRange::new(y(1985), date(1990, Some(1), None)).map(drop),
+            SetRange::new(earlier, january).map(drop),
             "set range endpoints must share precision",
         ),
         (
-            SetRange::new(y(1990), y(1985)).map(drop),
+            SetRange::new(later, earlier).map(drop),
             "set range end precedes range start",
         ),
     ]);

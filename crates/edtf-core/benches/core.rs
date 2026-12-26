@@ -3,38 +3,13 @@
 
 //! Criterion benchmarks over representative inputs: parse, canonicalize
 //! (Display) and bounds, per conformance level. Not a CI gate — run with
-//! `task bench` (or `cargo bench -p edtf-core`) and publish the numbers in
+//! `mise run bench` (or `cargo bench -p edtf-core`) and publish the numbers in
 //! the README on release.
-
-#![expect(
-    clippy::expect_used,
-    reason = "test/bench code: a panic here is the failure signal, not a crash path"
-)]
-#![expect(
-    clippy::min_ident_chars,
-    reason = "the test bodies use the same y/m/d date-component names as the code they exercise"
-)]
-#![expect(
-    clippy::pattern_type_mismatch,
-    reason = "matching through a reference without restating & at every level"
-)]
-#![expect(
-    clippy::missing_docs_in_private_items,
-    reason = "test helpers are named for what they assert"
-)]
-#![expect(
-    clippy::shadow_unrelated,
-    reason = "short-lived rebinding inside one assertion chain"
-)]
-#![expect(
-    clippy::missing_panics_doc,
-    reason = "a test asserts by panicking; that is the failure signal, so there is no caller to warn"
-)]
 
 use core::hint::black_box;
 
-use criterion::{Criterion, criterion_group, criterion_main};
-use edtf_core::Edtf;
+use criterion::Criterion;
+use edtf_core::{Edtf, ParseError};
 
 /// The benchmark corpus: (label, input) pairs.
 ///
@@ -68,41 +43,60 @@ const INVALID: &[(&str, &str)] = &[
     ("truncated-set", "{1984-10-10..1984-11-01"),
 ];
 
+/// Times `Edtf::parse` over each input, as the group `name`.
+fn bench_parse(criterion: &mut Criterion, name: &str, inputs: &[(&str, &str)]) {
+    let mut group = criterion.benchmark_group(name);
+    for &(label, input) in inputs {
+        group.bench_function(label, |bencher| {
+            bencher.iter(|| Edtf::parse(black_box(input)));
+        });
+    }
+    group.finish();
+}
+
+/// Times canonical formatting of each parsed case.
+fn bench_canonicalize(criterion: &mut Criterion, parsed: &[(&str, Edtf)]) {
+    let mut group = criterion.benchmark_group("canonicalize");
+    for case in parsed {
+        group.bench_function(case.0, |bencher| {
+            bencher.iter(|| black_box(&case.1).to_string());
+        });
+    }
+    group.finish();
+}
+
+/// Times the bounds of each parsed case.
+fn bench_bounds(criterion: &mut Criterion, parsed: &[(&str, Edtf)]) {
+    let mut group = criterion.benchmark_group("bounds");
+    for case in parsed {
+        group.bench_function(case.0, |bencher| {
+            bencher.iter(|| black_box(&case.1).bounds());
+        });
+    }
+    group.finish();
+}
+
+/// Runs every group, as `criterion_main!` would, but fails on a case that
+/// does not parse instead of panicking inside a group.
+///
+/// # Errors
+///
+/// A case in [`CASES`] is not EDTF.
 #[expect(
     clippy::significant_drop_tightening,
-    reason = "false positive: criterion's finish() consumes the group; the lint misreads the guard"
+    reason = "false positive: every group and the summary borrow criterion, up to the last statement"
 )]
-fn bench_parse(c: &mut Criterion) {
-    let mut g = c.benchmark_group("parse");
-    for (label, input) in CASES {
-        g.bench_function(*label, |b| b.iter(|| Edtf::parse(black_box(input))));
-    }
-    g.finish();
+fn main() -> Result<(), ParseError> {
+    let parsed = CASES
+        .iter()
+        .map(|&(label, input)| Ok((label, Edtf::parse(input)?)))
+        .collect::<Result<Vec<_>, ParseError>>()?;
 
-    let mut g = c.benchmark_group("reject");
-    for (label, input) in INVALID {
-        g.bench_function(*label, |b| b.iter(|| Edtf::parse(black_box(input))));
-    }
-    g.finish();
+    let mut criterion = Criterion::default().configure_from_args();
+    bench_parse(&mut criterion, "parse", CASES);
+    bench_parse(&mut criterion, "reject", INVALID);
+    bench_canonicalize(&mut criterion, &parsed);
+    bench_bounds(&mut criterion, &parsed);
+    criterion.final_summary();
+    Ok(())
 }
-
-fn bench_canonicalize(c: &mut Criterion) {
-    let mut g = c.benchmark_group("canonicalize");
-    for (label, input) in CASES {
-        let parsed = Edtf::parse(input).expect("bench case parses");
-        g.bench_function(*label, |b| b.iter(|| black_box(&parsed).to_string()));
-    }
-    g.finish();
-}
-
-fn bench_bounds(c: &mut Criterion) {
-    let mut g = c.benchmark_group("bounds");
-    for (label, input) in CASES {
-        let parsed = Edtf::parse(input).expect("bench case parses");
-        g.bench_function(*label, |b| b.iter(|| black_box(&parsed).bounds()));
-    }
-    g.finish();
-}
-
-criterion_group!(benches, bench_parse, bench_canonicalize, bench_bounds);
-criterion_main!(benches);

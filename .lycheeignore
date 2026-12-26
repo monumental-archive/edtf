@@ -20,9 +20,10 @@
 # absent: the oldest tag of every crate is v1.0.0.
 #
 # These 404s cannot be fixed. Creating the tags now would be inventing
-# history, which is the same reason crates/edtf-postgres/CHANGELOG.md states
-# plainly that its 1.0.0 heading carries no comparison link and that one
-# "cannot honestly be created after the fact".
+# history, which is the same reason
+# docs/changelog-before-1.3/edtf-postgres.md states plainly that its 1.0.0
+# heading carries no comparison link and that one "cannot honestly be
+# created after the fact".
 ^https://github\.com/monumental-archive/edtf/compare/edtf\-calendars\-v0\.1\.0\.\.\.edtf\-calendars\-v1\.0\.0$
 ^https://github\.com/monumental-archive/edtf/compare/edtf\-cli\-v0\.1\.0\.\.\.edtf\-cli\-v1\.0\.0$
 ^https://github\.com/monumental-archive/edtf/compare/edtf\-core\-v0\.2\.0\.\.\.edtf\-core\-v1\.0\.0$
@@ -35,10 +36,10 @@
 # host, so a genuinely dead npm link elsewhere would still be caught.
 ^https://www\.npmjs\.com/package/edtf\-wasm$
 
-# The two http:// URLs inside the Apache-2.0 licence text, which appears
-# verbatim in both LICENSE-APACHE and LICENSES/Apache-2.0.txt. They resolve
-# (301 to https), so this is not rot — `require_https = true` in lychee.toml
-# is flagging them, correctly, as insecure-HTTP links.
+# The two http:// URLs inside the Apache-2.0 licence text, LICENSE-APACHE,
+# which LICENSES/Apache-2.0.txt links to. They resolve (301 to https), so
+# this is not rot — `require_https = true` in lychee.toml is flagging them,
+# correctly, as insecure-HTTP links.
 #
 # They cannot be fixed at source. The licence text is canonical: REUSE
 # checks LICENSES/*.txt against the upstream wording, and editing a licence
