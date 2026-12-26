@@ -43,6 +43,7 @@ use alloc::{string::String, vec::Vec};
 use edtf_core::Edtf;
 
 mod engine;
+mod lexer;
 #[cfg(any(test, fuzzing))]
 pub mod properties;
 mod summary;
