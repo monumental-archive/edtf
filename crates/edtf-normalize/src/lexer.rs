@@ -797,13 +797,38 @@ fn phrase_at(tokens: &[Token<'_>], lang: &Lang) -> Option<(&'static [&'static st
         .open_phrases
         .iter()
         .map(|&(row, _)| (row, Stops::EndIgnored));
+    let postfixes = lang
+        .open_postfixes
+        .iter()
+        .map(|&(row, _)| (row, Stops::EndIgnored))
+        .filter(|&(row, stops)| ends_alternative(tokens, row, stops, lang));
     let undated = lang.explicit_no_date.iter().map(|&row| (row, Stops::Kept));
     eras.chain(modifiers)
         .chain(opens)
+        .chain(postfixes)
         .chain(undated)
         .filter(|(row, _)| row.len() > 1)
         .filter_map(|(row, stops)| Some((row, row_length(tokens, row, stops)?)))
         .max_by_key(|(row, _)| row.len())
+}
+
+/// Whether `tokens` start with `row` and nothing of the same alternative
+/// follows it: the input ends there, or a comma or an "or" word is next (N8).
+///
+/// In "1985 or later than 1990" the words "or later" are no phrase, so that
+/// "or" separates two alternatives.
+fn ends_alternative(tokens: &[Token<'_>], row: &[&str], stops: Stops, lang: &Lang) -> bool {
+    row_length(tokens, row, stops)
+        .and_then(|len| tokens.get(len..))
+        .is_some_and(|after_row| {
+            after_row
+                .iter()
+                .find(|token| token.kind != Kind::Space)
+                .is_none_or(|next| {
+                    next.kind == Kind::Comma
+                        || lang.or_words.iter().any(|word| next.is(word, Stops::Kept))
+                })
+        })
 }
 
 /// How many tokens `row` takes where `tokens` start with its words, each a

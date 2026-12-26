@@ -423,6 +423,7 @@ fn phrases_holding_or_read_as_their_meaning() {
     // A postfix phrase ends an alternative: the end of the input, a comma
     // or an "or" word follows it.
     ok("1985 or later or 1990", "[1985..,1990]", 2);
+    ok("1985 or later, or 1990", "[1985..,1990]", 2);
     ok("1863 or on or after 1900", "[1863,1900..]", 2);
     // Before anything else its "or" separates alternatives (N14).
     ok("1985 or later than 1990", "[1985,1991..]", 2);
