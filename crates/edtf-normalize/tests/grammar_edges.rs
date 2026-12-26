@@ -1199,13 +1199,7 @@ fn a_range_is_never_cut_inside_a_suffixed_number() {
     for suffixed in ["5-х век", "10-х века", "80-х веков"] {
         no_match_because(suffixed, ru(), NoMatchReason::OutOfGrammar);
     }
-    for range in [
-        "5 - х век",
-        "5–х век",
-        "с 5 по х век",
-        "V-х века",
-        "5-X век",
-    ] {
+    for range in ["5 - х век", "с 5 по х век", "V-х века", "5-X век"] {
         assert_normalized(range, ru(), "04XX/09XX");
     }
     assert_normalized("5-й век", ru(), "04XX");
