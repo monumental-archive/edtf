@@ -276,6 +276,17 @@ fn before_after() {
 }
 
 #[test]
+fn everyday_spellings_read_as_their_meaning() {
+    // N8: a row per plain spelling, each with its meaning's output.
+    ok("не позже 1985", "[..1985]", 2);
+    ok("не раньше 1985", "[1985..]", 2);
+    ok("раньше 1985", "[..1984]", 2);
+    ok("позже 1985", "[1986..]", 2);
+    ok("позднее 1985", "[1986..]", 2);
+    ok("не позже 12 мая 1871 г.", "[..1871-05-12]", 2);
+}
+
+#[test]
 fn alternatives() {
     // N14: one one-of set (ISO 8601-2 6.2) when every alternative is a date
     // or a set; each alternative a reading when one is a period.

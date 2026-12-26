@@ -168,11 +168,11 @@ against the N-number.
 
   | Meaning | English | Russian | Output |
   | --- | --- | --- | --- |
-  | strictly before | `earlier than`, `before` | `ранее`, `до` | `[..pred(lo)]` |
-  | on or before | `no later than`, `by` | `не позднее` | `[..hi]` |
+  | strictly before | `earlier than`, `prior to`, `before` | `ранее`, `раньше`, `до` | `[..pred(lo)]` |
+  | on or before | `no later than`, `not later than`, `not after`, `by` | `не позднее`, `не позже` | `[..hi]` |
   | period ending | `until` | none | `../X` |
-  | strictly after | `later than`, `after` | `после` | `[succ(hi)..]` |
-  | on or after | `no earlier than` | `не ранее` | `[lo..]` |
+  | strictly after | `later than`, `after` | `после`, `позже`, `позднее` | `[succ(hi)..]` |
+  | on or after | `no earlier than`, `not earlier than`, `not before` | `не ранее`, `не раньше` | `[lo..]` |
   | period starting | `since` | `начиная с`, `с` | `X/..` |
 
   "before 1917" names one year before 1917, so it is the one-of set
@@ -211,9 +211,9 @@ against the N-number.
   ("until June" → `../XXXX-06`). A span is read by one end per set
   row, so a row refuses it only when the end the row reads is year-less
   ("xxxx to 1900" is `XXXX/1900`): "before" and "on or after" read the
-  start, so "before xxxx to 1900" and "on or after xxxx to 1900" are
+  start, so "before xxxx to 1900" and "no earlier than xxxx to 1900" are
   refused; "on or before" and "after" read the end, so "after xxxx to
-  1900" is `[1901..]` and "on or before 1900 to xxxx" is refused, while
+  1900" is `[1901..]` and "no later than 1900 to xxxx" is refused, while
   "before 1900 to xxxx" is `[..1899]`. A partly masked year still reads
   ("before 19XX" → `[..1899]`). A set of several elements, a datetime and
   an interval with an open or unknown end are refused as operands. An operand with
