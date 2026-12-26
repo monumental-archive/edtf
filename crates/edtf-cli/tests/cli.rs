@@ -7,14 +7,17 @@ extern crate alloc;
 
 use alloc::string::FromUtf8Error;
 use core::error::Error;
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt as _;
 use std::{
+    ffi::OsStr,
     io::Write as _,
     process::{Command, Output, Stdio},
 };
 
 use serde_json::Value;
 
-/// What one run of the binary printed, and whether it succeeded.
+/// What one run of the binary printed, and how it exited.
 struct Run {
     /// Its standard output.
     stdout: String,
@@ -22,6 +25,8 @@ struct Run {
     stderr: String,
     /// Whether it exited 0.
     success: bool,
+    /// Its exit code; `None` if a signal ended it.
+    code: Option<i32>,
 }
 
 impl TryFrom<Output> for Run {
@@ -32,6 +37,7 @@ impl TryFrom<Output> for Run {
             stdout: String::from_utf8(output.stdout)?,
             stderr: String::from_utf8(output.stderr)?,
             success: output.status.success(),
+            code: output.status.code(),
         })
     }
 }
@@ -41,7 +47,7 @@ impl TryFrom<Output> for Run {
 /// # Errors
 ///
 /// The binary does not start, or prints something that is not UTF-8.
-fn edtf(args: &[&str]) -> Result<Run, Box<dyn Error>> {
+fn edtf(args: &[impl AsRef<OsStr>]) -> Result<Run, Box<dyn Error>> {
     let output = Command::new(env!("CARGO_BIN_EXE_edtf"))
         .args(args)
         .output()?;
@@ -343,4 +349,45 @@ fn double_dash_ends_options() {
     // A value beginning with `-` needs no marker, as before.
     let unmarked = edtf(&["validate", "-0500"]).expect("edtf runs");
     assert!(unmarked.success);
+}
+
+/// Before #396 this panicked and exited 101.
+#[cfg(unix)]
+#[test]
+fn a_non_utf8_argument_is_reported_and_the_rest_are_read() {
+    let run = edtf(&[
+        OsStr::new("validate"),
+        OsStr::from_bytes(b"\xff"),
+        OsStr::new("1985"),
+    ])
+    .expect("edtf runs");
+    assert_eq!(run.code, Some(1_i32), "stderr: {}", run.stderr);
+    assert_eq!(run.stderr, "\u{fffd}: not valid UTF-8\n");
+    assert_eq!(run.stdout, "1985: ok (level 0)\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_non_utf8_command_is_unknown() {
+    let run = edtf(&[OsStr::from_bytes(b"\xff"), OsStr::new("1985")]).expect("edtf runs");
+    assert_eq!(run.code, Some(1_i32), "stderr: {}", run.stderr);
+    assert!(
+        run.stderr
+            .starts_with("edtf: unknown command \"\u{fffd}\"\n\nedtf "),
+        "got {:?}",
+        run.stderr
+    );
+    assert_eq!(run.stdout, "");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_non_utf8_relation_operand_is_refused() {
+    let (bad, good) = (OsStr::from_bytes(b"\xff"), OsStr::new("1985"));
+    for [first, second] in [[bad, good], [good, bad]] {
+        let run = edtf(&[OsStr::new("relation"), first, second]).expect("edtf runs");
+        assert_eq!(run.code, Some(1_i32), "stderr: {}", run.stderr);
+        assert_eq!(run.stderr, "\u{fffd}: not valid UTF-8\n");
+        assert_eq!(run.stdout, "");
+    }
 }
