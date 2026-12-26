@@ -8,13 +8,13 @@ over the public APIs of the crates this repository publishes.
 
 ## [2.0.4](https://github.com/monumental-archive/edtf/compare/v2.0.3...v2.0.4) - 2026-12-10
 
-### Fixed
-
-- lock file maintenance ([#459](https://github.com/monumental-archive/edtf/pull/459))
-
 ### Build
 
 - regenerate mise.lock to what mise lock writes today ([#460](https://github.com/monumental-archive/edtf/pull/460))
+
+### Dependencies
+
+- lock file maintenance ([#459](https://github.com/monumental-archive/edtf/pull/459))
 
 ## [2.0.3](https://github.com/monumental-archive/edtf/compare/v2.0.0...v2.0.3) - 2026-12-09
 
@@ -25,11 +25,6 @@ ships here for the first time, so this is the release after 2.0.0.
 ### Fixed
 
 - compare an unspaced range form only when it is one text ([#414](https://github.com/monumental-archive/edtf/pull/414))
-- lock file maintenance ([#433](https://github.com/monumental-archive/edtf/pull/433))
-- state the mise ceiling and update canon to v1.81.1 ([#443](https://github.com/monumental-archive/edtf/pull/443))
-- lock file maintenance ([#447](https://github.com/monumental-archive/edtf/pull/447))
-- update serde_json to 1.0.157 [security] ([#452](https://github.com/monumental-archive/edtf/pull/452))
-- update serde to 1.0.230, off the yanked 1.0.229 ([#457](https://github.com/monumental-archive/edtf/pull/457))
 
 ### Documentation
 
@@ -39,18 +34,11 @@ ships here for the first time, so this is the release after 2.0.0.
 
 - fix the v2.0.1 burn forward on canon v1.82.1 ([#455](https://github.com/monumental-archive/edtf/pull/455))
 
-### CI
-
-- run the tests under cargo-nextest, doctests as test:doc ([#453](https://github.com/monumental-archive/edtf/pull/453))
-
 ### Dependencies
 
-- update ossf/scorecard-action to v2.6.0 ([#417](https://github.com/monumental-archive/edtf/pull/417))
-- update github/codeql-action to v4.39.4 ([#427](https://github.com/monumental-archive/edtf/pull/427))
-- update github/codeql-action to v4.39.5 ([#435](https://github.com/monumental-archive/edtf/pull/435))
-- update cargo-auditable to v0.7.8 ([#436](https://github.com/monumental-archive/edtf/pull/436))
-- update rust to 1.100.1 ([#438](https://github.com/monumental-archive/edtf/pull/438))
-- update node to 26.14.0 ([#446](https://github.com/monumental-archive/edtf/pull/446))
+- lock file maintenance ([#433](https://github.com/monumental-archive/edtf/pull/433), [#447](https://github.com/monumental-archive/edtf/pull/447))
+- update serde_json to 1.0.157 [security] ([#452](https://github.com/monumental-archive/edtf/pull/452))
+- update serde to 1.0.230, off the yanked 1.0.229 ([#457](https://github.com/monumental-archive/edtf/pull/457))
 
 ## [2.0.2] - 2026-12-09 [BURNED]
 
@@ -64,80 +52,38 @@ Tagged, never published; its changes ship in 2.0.3.
 
 ### Breaking
 
-- the `pg14` feature of `edtf-postgres` is removed;
-1.3.5 is the last release that has it.
-🤖 Generated with [Claude Code](https://claude.com/claude-code) ([#316](https://github.com/monumental-archive/edtf/pull/316))
-- Y-prefixed years of 19 or more digits (Y1E18 and
-larger, in either spelling) no longer parse, and an oversized
-exponent reports "year out of supported range" instead of "exponent
-out of supported range".
---------- ([#332](https://github.com/monumental-archive/edtf/pull/332))
-- `edtf_min` / `edtf_max` return `-infinity` / `infinity`
-instead of NULL for a day outside the Postgres date range (before
-4714-11-24 BC or after 5874897-12-31). Bounds in years ≤ 0 also change,
-which is the fix.
---------- ([#334](https://github.com/monumental-archive/edtf/pull/334))
-- `Note` gains the variant `EdtfCaseNormalized`, so an
-exhaustive match on `Note` must handle it. Russian "xxxx" now reads as
-the masked year `XXXX`, not `39XX`.
---------- ([#340](https://github.com/monumental-archive/edtf/pull/340))
-- edtf-wasm's Rust API no longer has its own
-`edtf_wasm::Summary`; `summarize` returns `edtf_core::Summary`, with
-the same fields and the same JSON. The JS surface is unchanged. ([#373](https://github.com/monumental-archive/edtf/pull/373))
-- `1868-1871~` reads as `1868~/1871~` (was
-`1868/1871~`); `1914 or 1985~` reads as `1914~ | 1985~` (was
-`1914 | 1985~`); a range ambiguous on both sides reports every
-combination instead of refusing. ([#374](https://github.com/monumental-archive/edtf/pull/374))
-- before/after, century parts, BC centuries and "or"
-lists now emit ISO's one-of sets (`[..1916]`, `[1800..1829]`,
-`[-0199..-0100]`, `[1863,1864]`), and centuries count from the year
-divisible by 100. `Note::OpenInterval` is now `Note::BeforeAfter`,
-`Note::CenturyPartInterval` is `Note::CenturyPart` and
-`Note::BcCenturyInterval` is `Note::BcCentury`.
---------- ([#378](https://github.com/monumental-archive/edtf/pull/378))
-- `Options::default_century` is `Option<Century>`,
-built with `Century::new(first_year)`; a value that is not a
-century's first year no longer constructs, and the JS
-`defaultCentury` option rejects it. ([#382](https://github.com/monumental-archive/edtf/pull/382))
-- `Note::EdtfCaseNormalized` is renamed
-`Note::EdtfLettersNormalized`, with the message "EDTF letters read in
-either case or script; written as upper-case Latin". ([#381](https://github.com/monumental-archive/edtf/pull/381))
-- every public type of edtf-core with a rule has private
-fields and validating constructors; `SetElement::Range` holds a
-`SetRange`; `TimeShift` is a struct; `Unenumerable::YearRangeOverflow`
-is removed; under `serde`, `Edtf` is its canonical string and no other
-model type deserialises; edtf-calendars' `Converted` no longer
-deserialises and `gregorian_to_julian` no longer returns `InvalidDate`.
---------- ([#385](https://github.com/monumental-archive/edtf/pull/385))
-- `convert` returns `edtf_core::Edtf` and `Converted`
-is removed; `CalendarError` gains `Malformed`; `convert` refuses a
-result EDTF cannot spell with `OutOfRange`. ([#391](https://github.com/monumental-archive/edtf/pull/391))
+- **calendars:** `convert` returns an `edtf_core::Edtf` and `Converted` is removed; `CalendarError` gains `Malformed`; a result EDTF cannot spell is refused with `OutOfRange`, so `edtf from-julian 10000-01-01` is an error where it printed `10000-03-14`, which is not valid EDTF ([#391](https://github.com/monumental-archive/edtf/pull/391))
+- **core:** `Y` years of 19 or more digits, in either spelling, no longer parse: `Y1E18` is refused with "year out of supported range" (was valid), and an oversized exponent such as `Y1E100001` reports the same error instead of "exponent out of supported range" ([#332](https://github.com/monumental-archive/edtf/pull/332))
+- **core:** `Summary` and `Edtf::summary` are public here, and edtf-wasm's Rust `summarize` returns `edtf_core::Summary` in place of its own `edtf_wasm::Summary`, which is removed; the fields, the JSON and the JS surface are unchanged ([#373](https://github.com/monumental-archive/edtf/pull/373))
+- **core:** every public type with a rule has private fields and validating constructors, so an invalid value cannot be built; `SetElement::Range` holds a `SetRange`, `TimeShift` is a struct and `Unenumerable::YearRangeOverflow` is removed; under `serde`, `Edtf` is its canonical string and no other model type deserialises; in edtf-calendars, `gregorian_to_julian` no longer returns `InvalidDate` ([#385](https://github.com/monumental-archive/edtf/pull/385))
+- **normalize:** EDTF letters are read in either case: `198x` is `198X` and `198x to 1995` is `198X/1995` (both were refused), and Russian `xxxx` is the masked year `XXXX` (was `39XX`); `Note` gains a variant for this, so an exhaustive match on `Note` must handle it ([#340](https://github.com/monumental-archive/edtf/pull/340))
+- **normalize:** each part of a range or an "or" list is read as it would be alone, and a trailing qualifier covers every part: `1868-1871~` is `1868~/1871~` and `1914 or 1985~` is `[1914~,1985~]` (both were refused); a range ambiguous on both sides, such as `12/04/1985 - 05/06/1986`, reports every combination instead of being refused ([#374](https://github.com/monumental-archive/edtf/pull/374))
+- **normalize:** vague dates are written as ISO's one-of sets: `before 1917` is `[..1916]` (was `../1917`), `after 1917` is `[1918..]` (was `1917/..`), `early 19th century` is `[1800..1829]` (was `1801/1830`), `2nd century BC` is `[-0199..-0100]` (was `-0199/-0100`) and `1863 or 1864` is `[1863,1864]` (was two readings); before or after a date with no year, such as `before June`, is refused (was `../XXXX-06`); `Note::OpenInterval` is renamed `Note::BeforeAfter`, `Note::CenturyPartInterval` is `Note::CenturyPart` and `Note::BcCenturyInterval` is `Note::BcCentury` ([#378](https://github.com/monumental-archive/edtf/pull/378))
+- **normalize:** `Options::default_century` is an `Option<Century>`, built with `Century::new(first_year)`, which refuses a year that does not start a century: `1950` was read as `1900` and no longer constructs; the JS `defaultCentury` option refuses it too ([#382](https://github.com/monumental-archive/edtf/pull/382))
+- **normalize:** Cyrillic letters that look like EDTF's are read as them in Russian: `хххх` is `XXXX` (was `39XX`) and `198х` is `198X` (was refused); the variant `Note` gained for EDTF letters is named `Note::EdtfLettersNormalized` ([#381](https://github.com/monumental-archive/edtf/pull/381))
+- **postgres:** Postgres 14 support ends with its upstream end of life on 2026-11-12: the `pg14` feature is removed, and 1.3.5 is the last release that has it ([#289](https://github.com/monumental-archive/edtf/pull/289), [#316](https://github.com/monumental-archive/edtf/pull/316))
+- **postgres:** `edtf_min` and `edtf_max` return `-infinity` or `infinity` for a day outside the Postgres date range, before 4714-11-24 BC or after 5874897-12-31 (was NULL), and bounds in years 0 and below are no longer a year late: `edtf_min('0000')` is `0001-01-01 BC` (was NULL) ([#334](https://github.com/monumental-archive/edtf/pull/334))
 
 ### Added
 
-- drop Postgres 14 at its end of life ([#289](https://github.com/monumental-archive/edtf/pull/289))
-- build for Postgres 19 ([#353](https://github.com/monumental-archive/edtf/pull/353))
+- **postgres:** the extension builds for Postgres 19, and `pg19` is the default feature in place of `pg18` ([#353](https://github.com/monumental-archive/edtf/pull/353))
 
 ### Changed
 
-- convert inner lint allows to expects ([#295](https://github.com/monumental-archive/edtf/pull/295))
-- drop date display's uniform-qualifier shortcut ([#337](https://github.com/monumental-archive/edtf/pull/337))
+- the crates' inner lint `allow`s are `expect`s; no behaviour changes ([#295](https://github.com/monumental-archive/edtf/pull/295))
+- **core:** a date whose parts all carry one qualifier is printed by the same code as every other date; no output changes ([#337](https://github.com/monumental-archive/edtf/pull/337))
 
 ### Fixed
 
-- move edtf-postgres to pgrx 0.20.0 at rust 1.99.1 ([#293](https://github.com/monumental-archive/edtf/pull/293))
-- print the year i64::MIN without overflow ([#333](https://github.com/monumental-archive/edtf/pull/333))
-- skip a leading -- end-of-options marker ([#336](https://github.com/monumental-archive/edtf/pull/336))
-- read ranges and "or" sides through one grammar ([#335](https://github.com/monumental-archive/edtf/pull/335))
-- let before/after take a span, read sub-year codes ([#339](https://github.com/monumental-archive/edtf/pull/339))
-- update pgrx to 0.20.1 ([#344](https://github.com/monumental-archive/edtf/pull/344))
-- refuse century 0 as a bare left range endpoint ([#346](https://github.com/monumental-archive/edtf/pull/346))
-- hold the fuzz crate to msrv, clippy and deny policy ([#354](https://github.com/monumental-archive/edtf/pull/354))
-- lock file maintenance ([#352](https://github.com/monumental-archive/edtf/pull/352))
-- distribute a stated year to a typed xxxx year ([#399](https://github.com/monumental-archive/edtf/pull/399))
-- never split a range inside an iso date ([#403](https://github.com/monumental-archive/edtf/pull/403))
-- refuse a span by the end its row reads ([#406](https://github.com/monumental-archive/edtf/pull/406))
-- end no date unit at a hyphen number suffix ([#409](https://github.com/monumental-archive/edtf/pull/409))
+- **cli:** one `--` directly after the command is skipped as the end-of-options marker: `edtf validate -- 1985` succeeds, where the `--` was read as an input and failed the run ([#336](https://github.com/monumental-archive/edtf/pull/336))
+- **core:** a `BoundDate` in the year `i64::MIN` prints as `-9223372036854775808-01-01`, where it panicked in a debug build and printed `--9223372036854775808-01-01` in a release build; edtf-calendars' `JulianDate` is fixed the same way ([#333](https://github.com/monumental-archive/edtf/pull/333))
+- **normalize:** ranges read the same inside an "or" list as alone, "or" takes any number of alternatives, and alternatives share a stated year: `1914 or 1915 or 1916` is `[1914,1915,1916]` and `0050 - 60` is `0050/0060` (both were refused), and `June or July 1940` is `[1940-06,1940-07]` (was `XXXX-06` or `1940-07`) ([#335](https://github.com/monumental-archive/edtf/pull/335))
+- **normalize:** "before" and "after" take a span and read it by its near end: `before 1914-1918` is `[..1913]` (was refused) and `before early 19th century` is `[..1799]` (was `../18XX`); a sub-year code is read inside a phrase: `1985-21 to 1990` is `1985-21/1990` (was refused) ([#339](https://github.com/monumental-archive/edtf/pull/339))
+- **normalize:** `0-19th centuries` is refused in every build, where a build with overflow checks panicked ([#346](https://github.com/monumental-archive/edtf/pull/346))
+- **normalize:** a typed `XXXX` year takes the year stated beside it, as a month name does: `from XXXX-01 to 1985` is `1985-01/1985` (was refused) ([#399](https://github.com/monumental-archive/edtf/pull/399))
+- **normalize:** a range is never split inside an ISO date: `1985-04-1990` is `1985-04/1990` (was `1985/1990-04`), and `1985-4-1990`, which splits two ways, reports both readings (was `1985/1990-04` alone) ([#403](https://github.com/monumental-archive/edtf/pull/403))
+- **normalize:** "before" and "after" refuse a span only when the end they read has no year: `after xxxx to 1900` is `[1901..]` and `before 1900 to xxxx` is `[..1899]` (both were refused) ([#406](https://github.com/monumental-archive/edtf/pull/406))
+- **normalize:** the rule that keeps an ISO date whole leaves a Russian number suffix alone: `1000-11-й век` is still `1000/10XX`, as in 1.3.5 ([#409](https://github.com/monumental-archive/edtf/pull/409))
 
 ### Documentation
 
@@ -145,64 +91,25 @@ result EDTF cannot spell with `OutOfRange`. ([#391](https://github.com/monumenta
 - re-point carlallenn/edtf links to monumental-archive/edtf ([#287](https://github.com/monumental-archive/edtf/pull/287))
 - correct the postgres matrix and three wrong doc comments ([#375](https://github.com/monumental-archive/edtf/pull/375))
 
-### Testing
-
-- adopt the canon's rust mutation leg ([#275](https://github.com/monumental-archive/edtf/pull/275))
-- pin the to_pg_date range guard's edges ([#306](https://github.com/monumental-archive/edtf/pull/306))
-- kill the parse_julian_parts sign-check mutant ([#307](https://github.com/monumental-archive/edtf/pull/307))
-- assert year 0 displays unsigned ([#305](https://github.com/monumental-archive/edtf/pull/305))
-- kill the 3 edtf-wasm mutation survivors ([#308](https://github.com/monumental-archive/edtf/pull/308))
-- kill or explain the edtf-core mutation survivors ([#309](https://github.com/monumental-archive/edtf/pull/309))
-- kill or explain the edtf-normalize mutation survivors ([#311](https://github.com/monumental-archive/edtf/pull/311))
-- commit the seed corpus and hold it to the fixtures ([#314](https://github.com/monumental-archive/edtf/pull/314))
-- add inputs that reach new code ([#322](https://github.com/monumental-archive/edtf/pull/322))
-- hold sql assertions in the corpus alone ([#338](https://github.com/monumental-archive/edtf/pull/338))
-- assert a february julian day number ([#343](https://github.com/monumental-archive/edtf/pull/343))
-- fuzz the normaliser and the relation algebra ([#347](https://github.com/monumental-archive/edtf/pull/347))
-- seed every reachable line and branch, measured per target ([#350](https://github.com/monumental-archive/edtf/pull/350))
-- record equivalent mutants at their sites ([#359](https://github.com/monumental-archive/edtf/pull/359))
-- sweep the bound conversion over the date range ([#376](https://github.com/monumental-archive/edtf/pull/376))
-- add inputs that reach new code ([#377](https://github.com/monumental-archive/edtf/pull/377))
-- search the arithmetic over every i64 year ([#390](https://github.com/monumental-archive/edtf/pull/390))
-- make the cli one function held by properties ([#394](https://github.com/monumental-archive/edtf/pull/394))
-- assert each general rule once, in every engine ([#392](https://github.com/monumental-archive/edtf/pull/392))
-- retire the parse target into roundtrip ([#405](https://github.com/monumental-archive/edtf/pull/405))
-- assert the composition rules once ([#393](https://github.com/monumental-archive/edtf/pull/393))
-
-### CI
-
-- adopt the canon's rust branch-coverage floor ([#273](https://github.com/monumental-archive/edtf/pull/273))
-- remove codecov.yml for the org's global yaml ([#277](https://github.com/monumental-archive/edtf/pull/277))
-- update canon to v1.72.0 and swap in the subject stubs ([#317](https://github.com/monumental-archive/edtf/pull/317))
-- update canon to v1.73.0 and adopt its fuzz floor lines ([#320](https://github.com/monumental-archive/edtf/pull/320))
-- update canon to v1.75.0 and drop the advisory ignore ([#321](https://github.com/monumental-archive/edtf/pull/321))
-
 ### Dependencies
 
-- update node to 26.13.1 ([#267](https://github.com/monumental-archive/edtf/pull/267))
-- pin cargo-auditable in its prebuilt github: form ([#268](https://github.com/monumental-archive/edtf/pull/268))
-- update postgresql-binaries to 18.7.0 ([#279](https://github.com/monumental-archive/edtf/pull/279))
-- update postgresql-binaries ([#283](https://github.com/monumental-archive/edtf/pull/283))
-- update rust to 1.100.0 ([#290](https://github.com/monumental-archive/edtf/pull/290))
+- lock file maintenance ([#352](https://github.com/monumental-archive/edtf/pull/352))
+- **postgres:** move to pgrx 0.20.0; building the extension needs Rust 1.99.1 ([#293](https://github.com/monumental-archive/edtf/pull/293))
+- **postgres:** update pgrx to 0.20.1 ([#344](https://github.com/monumental-archive/edtf/pull/344))
 
 ## [1.3.5](https://github.com/monumental-archive/edtf/compare/v1.3.4...v1.3.5) - 2026-11-16
 
-### Fixed
-
-- update canon to v1.68.1 ([#256](https://github.com/monumental-archive/edtf/pull/256))
-- lock file maintenance ([#258](https://github.com/monumental-archive/edtf/pull/258))
-
 ### Documentation
 
-- correct the install recipes to what v1.3.4 ships ([#248](https://github.com/monumental-archive/edtf/pull/248))
+- **postgres:** correct the install recipes to what v1.3.4 ships ([#248](https://github.com/monumental-archive/edtf/pull/248))
 
-### CI
+### Dependencies
 
-- adopt the scheduled security release ([#249](https://github.com/monumental-archive/edtf/pull/249))
+- lock file maintenance ([#258](https://github.com/monumental-archive/edtf/pull/258))
 
 ## [1.3.4](https://github.com/monumental-archive/edtf/compare/v1.3.3...v1.3.4) - 2026-11-14
 
-### Fixed
+### Dependencies
 
 - update proptest to =1.12.0 ([#224](https://github.com/monumental-archive/edtf/pull/224))
 
@@ -211,51 +118,19 @@ result EDTF cannot spell with `OutOfRange`. ([#391](https://github.com/monumenta
 ### Fixed
 
 - conform the extension crate to the org clippy ladder ([#200](https://github.com/monumental-archive/edtf/pull/200))
-- lock file maintenance ([#205](https://github.com/monumental-archive/edtf/pull/205))
-- lock file maintenance ([#207](https://github.com/monumental-archive/edtf/pull/207))
-- lock file maintenance ([#208](https://github.com/monumental-archive/edtf/pull/208))
-- lock file maintenance ([#210](https://github.com/monumental-archive/edtf/pull/210))
-- lock file maintenance ([#216](https://github.com/monumental-archive/edtf/pull/216))
-- update pgrx to 0.19.3 ([#218](https://github.com/monumental-archive/edtf/pull/218))
-- lock file maintenance ([#219](https://github.com/monumental-archive/edtf/pull/219))
-- lock file maintenance ([#221](https://github.com/monumental-archive/edtf/pull/221))
-- lock file maintenance ([#225](https://github.com/monumental-archive/edtf/pull/225))
-- lock file maintenance ([#230](https://github.com/monumental-archive/edtf/pull/230))
 
 ### Documentation
 
 - show the reuse badge now the org path is registered ([#239](https://github.com/monumental-archive/edtf/pull/239))
 
-### CI
-
-- run the gate for the merge queue ([#233](https://github.com/monumental-archive/edtf/pull/233))
-
 ### Dependencies
 
-- update github/codeql-action to v4.37.8 ([#204](https://github.com/monumental-archive/edtf/pull/204))
-- update github/codeql-action to v4.37.9 ([#206](https://github.com/monumental-archive/edtf/pull/206))
-- update github/codeql-action to v4.38.0 ([#209](https://github.com/monumental-archive/edtf/pull/209))
-- update node to 26.9.0 ([#212](https://github.com/monumental-archive/edtf/pull/212))
-- update cargo:cargo-auditable to 0.7.6 ([#211](https://github.com/monumental-archive/edtf/pull/211))
-- update github/codeql-action to v4.38.1 ([#214](https://github.com/monumental-archive/edtf/pull/214))
-- update node to 26.10.0 ([#215](https://github.com/monumental-archive/edtf/pull/215))
-- update github/codeql-action to v4.38.2 ([#217](https://github.com/monumental-archive/edtf/pull/217))
-- update cargo:cargo-auditable to 0.7.7 ([#220](https://github.com/monumental-archive/edtf/pull/220))
-- update node to 26.11.1 ([#222](https://github.com/monumental-archive/edtf/pull/222))
-- update github/codeql-action to v4.38.3 ([#223](https://github.com/monumental-archive/edtf/pull/223))
-- update ossf/scorecard-action to v2.5.0 ([#226](https://github.com/monumental-archive/edtf/pull/226))
-- update node to 26.12.0 ([#228](https://github.com/monumental-archive/edtf/pull/228))
-- update github/codeql-action to v4.39.0 ([#229](https://github.com/monumental-archive/edtf/pull/229))
-- update node to 26.12.1 ([#231](https://github.com/monumental-archive/edtf/pull/231))
-- update github/codeql-action to v4.39.1 ([#232](https://github.com/monumental-archive/edtf/pull/232))
-- update github/codeql-action to v4.39.3 ([#235](https://github.com/monumental-archive/edtf/pull/235))
-- update aqua:rustwasm/wasm-pack to 0.15.1 ([#234](https://github.com/monumental-archive/edtf/pull/234))
-- update node to 26.13.0 ([#236](https://github.com/monumental-archive/edtf/pull/236))
-- update ubuntu to 26.04 ([#227](https://github.com/monumental-archive/edtf/pull/227))
+- lock file maintenance ([#205](https://github.com/monumental-archive/edtf/pull/205), [#207](https://github.com/monumental-archive/edtf/pull/207), [#208](https://github.com/monumental-archive/edtf/pull/208), [#210](https://github.com/monumental-archive/edtf/pull/210), [#216](https://github.com/monumental-archive/edtf/pull/216), [#219](https://github.com/monumental-archive/edtf/pull/219), [#221](https://github.com/monumental-archive/edtf/pull/221), [#225](https://github.com/monumental-archive/edtf/pull/225), [#230](https://github.com/monumental-archive/edtf/pull/230))
+- **postgres:** update pgrx to 0.19.3 ([#218](https://github.com/monumental-archive/edtf/pull/218))
 
 ## [1.3.2](https://github.com/monumental-archive/edtf/compare/v1.3.1...v1.3.2) - 2026-08-24
 
-### Fixed
+### Dependencies
 
 - lock file maintenance ([#195](https://github.com/monumental-archive/edtf/pull/195))
 
@@ -263,64 +138,39 @@ result EDTF cannot spell with `OutOfRange`. ([#391](https://github.com/monumenta
 
 ### Fixed
 
-- repair the two defects that burned v1.3.0 ([#185](https://github.com/monumental-archive/edtf/pull/185))
+- **postgres:** the extension compiles again on every Postgres major; 1.3.0's did not on any, and that version was never published ([#185](https://github.com/monumental-archive/edtf/pull/185))
 
 ## [1.3.0](https://github.com/monumental-archive/edtf/compare/v1.2.3...v1.3.0) - 2026-08-21
 
 ### Added
 
-- publish the coverage number to Codecov, without a threshold gate ([#143](https://github.com/monumental-archive/edtf/pull/143))
-- make the project citable — CITATION.cff, and the Zenodo path to a DOI ([#145](https://github.com/monumental-archive/edtf/pull/145))
-- gate CITATION.cff against the CFF schema, not just YAML syntax ([#150](https://github.com/monumental-archive/edtf/pull/150))
-- fold edtf-postgres into the coverage metric ([#155](https://github.com/monumental-archive/edtf/pull/155))
-- publish a FROM scratch artifact variant ([#156](https://github.com/monumental-archive/edtf/pull/156))
-
-### Fixed
-
-- exclude the Apache licence's own http:// URLs from lychee ([#138](https://github.com/monumental-archive/edtf/pull/138))
-- pin the OCI image base and record it in provenance ([#140](https://github.com/monumental-archive/edtf/pull/140))
-- allow the host Codecov actually uploads to, and silence its telemetry ([#146](https://github.com/monumental-archive/edtf/pull/146))
-- add the root CHANGELOG the release path writes into ([#173](https://github.com/monumental-archive/edtf/pull/173))
-- keep a version number out of the CHANGELOG's headings ([#174](https://github.com/monumental-archive/edtf/pull/174))
-- derive the released versions instead of listing them ([#180](https://github.com/monumental-archive/edtf/pull/180))
+- **postgres:** a second image per Postgres major, `:<version>-pg<major>-artifact`, holds only the extension's files, for `COPY --from` in a build and for mounting as a CloudNativePG extension volume ([#156](https://github.com/monumental-archive/edtf/pull/156))
 
 ### Documentation
 
 - correct the 1.2.x post-mortem with the actual root cause ([#137](https://github.com/monumental-archive/edtf/pull/137))
 - let licence detection land on the real licence texts ([#139](https://github.com/monumental-archive/edtf/pull/139))
 - storage.googleapis.com is proven, not assumed ([#148](https://github.com/monumental-archive/edtf/pull/148))
-- the runnable image is a convenience, not an artifact ([#157](https://github.com/monumental-archive/edtf/pull/157))
 - tell COPY --from consumers to move to -artifact (#161) ([#165](https://github.com/monumental-archive/edtf/pull/165))
-- document verifying an image attestation (#159) ([#166](https://github.com/monumental-archive/edtf/pull/166))
-
-### Testing
-
-- cover every remaining defensive guard ([#152](https://github.com/monumental-archive/edtf/pull/152))
-- prove the CloudNativePG ImageVolume claim (#158) ([#162](https://github.com/monumental-archive/edtf/pull/162))
-
-### CI
-
-- gate the image path on pull requests (#160) ([#164](https://github.com/monumental-archive/edtf/pull/164))
-
-### Dependencies
-
-- update dependency jdx/mise to v2026.8.0 ([#167](https://github.com/monumental-archive/edtf/pull/167))
-- update jdx/mise-action action to v4.2.4 ([#169](https://github.com/monumental-archive/edtf/pull/169))
+- **postgres:** the runnable image is a convenience, not an artifact ([#157](https://github.com/monumental-archive/edtf/pull/157))
+- **postgres:** document verifying an image attestation (#159) ([#166](https://github.com/monumental-archive/edtf/pull/166))
 
 ## Earlier history lives per crate
 
 Until the 2026-08-21 import into `monumental-archive` this repository
 released each crate on its own version line, and release-plz wrote a
-changelog per crate. Those files are kept exactly as they were:
+changelog per crate. Those files are kept with their text as it was:
 
-- [`crates/edtf-core/CHANGELOG.md`](crates/edtf-core/CHANGELOG.md)
-- [`crates/edtf-calendars/CHANGELOG.md`](crates/edtf-calendars/CHANGELOG.md)
-- [`crates/edtf-normalize/CHANGELOG.md`](crates/edtf-normalize/CHANGELOG.md)
-- [`crates/edtf-cli/CHANGELOG.md`](crates/edtf-cli/CHANGELOG.md)
-- [`crates/edtf-wasm/CHANGELOG.md`](crates/edtf-wasm/CHANGELOG.md)
-- [`crates/edtf-postgres/CHANGELOG.md`](crates/edtf-postgres/CHANGELOG.md)
+- [`docs/changelog-before-1.3/edtf-core.md`](https://github.com/monumental-archive/edtf/blob/main/docs/changelog-before-1.3/edtf-core.md)
+- [`docs/changelog-before-1.3/edtf-calendars.md`](https://github.com/monumental-archive/edtf/blob/main/docs/changelog-before-1.3/edtf-calendars.md)
+- [`docs/changelog-before-1.3/edtf-normalize.md`](https://github.com/monumental-archive/edtf/blob/main/docs/changelog-before-1.3/edtf-normalize.md)
+- [`docs/changelog-before-1.3/edtf-cli.md`](https://github.com/monumental-archive/edtf/blob/main/docs/changelog-before-1.3/edtf-cli.md)
+- [`docs/changelog-before-1.3/edtf-wasm.md`](https://github.com/monumental-archive/edtf/blob/main/docs/changelog-before-1.3/edtf-wasm.md)
+- [`docs/changelog-before-1.3/edtf-postgres.md`](https://github.com/monumental-archive/edtf/blob/main/docs/changelog-before-1.3/edtf-postgres.md)
 
 From the first unified release the repository has one version, inherited
-by every member, and
-this file is the changelog. It is written by the release machinery from the
-commits in each release's range; edit the commits, not this file.
+by every member, and this file is the changelog; every crate ships a copy
+of it. Sections 1.3.0 to 2.0.4 were rewritten by hand on 2026-12-26, to
+say which crate each entry is about and what its user observes. Sections
+after 2.0.4 are derived from the commits in each release's range: edit
+the commits, not this file.
