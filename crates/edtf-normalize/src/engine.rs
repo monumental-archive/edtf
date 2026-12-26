@@ -1818,8 +1818,9 @@ mod tests {
     #[test]
     fn a_separator_word_stands_between_blanks() {
         assert_eq!(read("1863 or 1864").as_deref(), Some("[1863,1864]"));
-        assert_eq!(read("1863 or-1864"), None);
-        assert_eq!(read("1863 to-1864"), None);
+        // Open on one side, the word is another: "or~", "to~".
+        assert_eq!(read("1863 or~ 1864"), None);
+        assert_eq!(read("1863 to~ 1864"), None);
     }
 
     #[test]

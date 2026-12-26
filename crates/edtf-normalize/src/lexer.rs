@@ -526,13 +526,10 @@ impl<'text> Lexer<'text, '_> {
     /// A set or a datetime is one token, its commas and hyphens its own
     /// (N18); any other comma separates words.
     fn run(&mut self, run: &'text str) {
-        let cut = run.contains(|c| is_hyphen(c) || class(c) == Class::Comma);
-        if cut
-            && matches!(
-                read_edtf(run, self.lang),
-                Some((Edtf::Set(_) | Edtf::DateTime(_), _))
-            )
-        {
+        if matches!(
+            read_edtf(run, self.lang),
+            Some((Edtf::Set(_) | Edtf::DateTime(_), _))
+        ) {
             let first = self.tokens.len();
             self.push(Kind::Date { fields: None }, run);
             self.write(run, first);
