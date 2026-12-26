@@ -11,7 +11,9 @@ pub mod english;
 pub mod outcome;
 
 use edtf_core::level;
-use edtf_normalize::{Century, Note, NumericOrder, Options, Outcome, normalize, normalize_with};
+use edtf_normalize::{
+    Century, NoMatchReason, Note, NumericOrder, Options, Outcome, normalize, normalize_with,
+};
 use english::{ambiguous, no_match};
 use outcome::assert_normalized;
 
@@ -382,10 +384,27 @@ fn whole_expression_qualifier_distributes() {
 }
 
 #[test]
-fn negated_open_phrases() {
-    // N8: the English forms the doc quotes must actually work.
-    ok("no later than 1917", "[..1917]", 2);
-    ok("no earlier than 1917", "[1917..]", 2);
+fn negated_and_prior_spellings_read_as_their_meaning() {
+    // N8: a row per plain spelling, each with its meaning's output.
+    ok("not later than 1985", "[..1985]", 2);
+    ok("not after 1985", "[..1985]", 2);
+    ok("not earlier than 1985", "[1985..]", 2);
+    ok("not before 1985", "[1985..]", 2);
+    ok("prior to 1985", "[..1984]", 2);
+    ok("not before March 30 1985", "[1985-03-30..]", 2);
+    // An impossible operand is refused as impossible (N14).
+    let outcome = normalize("not before 30 February 1985");
+    assert!(
+        matches!(
+            outcome,
+            Outcome::NoMatch {
+                reason: NoMatchReason::ImpossibleDate
+            }
+        ),
+        "got {outcome:?}"
+    );
+    // A year-less operand has no unit of its own (N9).
+    no_match("not before January");
 }
 
 #[test]
@@ -464,7 +483,6 @@ fn default_century_holds_only_a_century() {
 #[test]
 fn no_match_reasons_discriminate() {
     // N11/N12/N14: bulk-import triage routes on the reason.
-    use edtf_normalize::NoMatchReason;
     assert!(matches!(
         normalize("unknown"),
         Outcome::NoMatch {
@@ -493,7 +511,6 @@ fn no_match_reasons_discriminate() {
 /// before any construct around the date is read.
 #[test]
 fn an_impossible_date_is_impossible_inside_any_construct() {
-    use edtf_normalize::NoMatchReason;
     for input in [
         "February 30 1985 to 1990",
         "1990 to February 30 1985",
