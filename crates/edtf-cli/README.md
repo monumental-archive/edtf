@@ -10,6 +10,25 @@ Command-line EDTF (ISO 8601-2:2019 Annex A) toolbox over `edtf-core`:
 - `relation` — three-valued temporal relations between two expressions.
 - `from-julian` — proleptic Julian (Old Style) → Gregorian EDTF via
   `edtf-calendars`; a result EDTF cannot spell is refused.
+- `normalize` — prose dates → EDTF via `edtf-normalize`, one JSON object
+  per input: `normalized`, `ambiguous` with every reading, or `noMatch`.
+  It exits non-zero if any input is a `noMatch`.
+
+```console
+$ edtf normalize "circa 1920"
+{"edtf":"1920~","input":"circa 1920","kind":"normalized","level":1,"notes":[]}
+$ cut -f3 dates.tsv | edtf normalize --lang=ru
+```
+
+`normalize` takes three options, before its first input:
+
+- `--lang=en|ru` — the language of the prose; English by default.
+- `--order=day-first|month-first` — how to read `12/04/1985`, which
+  otherwise gives both readings.
+- `--century=<FIRST YEAR>` — the century of "the 80s": a multiple of 100
+  from 0 to 9900, e.g. `1900`.
+
+A `--` before the first input ends the options.
 
 Run `edtf --help` for usage. Part of the
 [`edtf`](https://github.com/monumental-archive/edtf) crate family.
