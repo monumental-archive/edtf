@@ -20,8 +20,8 @@
 //! 2. "Or" composes, or is refused exactly when its alternatives' readings
 //!    combine in more ways than can be listed ([`check_or_composes`], N14,
 //!    N19).
-//! 3. Before and after compose, with as many readings as there are
-//!    distinct answers among the operand's readings ([`check_open_composes`],
+//! 3. Before and after compose: a form gives exactly the answers its row's
+//!    meaning gives over the operand's readings ([`check_open_composes`],
 //!    N8).
 //! 4. Letter case never changes an answer ([`check_case`], N18).
 //! 5. Every emitted string re-reads as itself ([`check_idempotent`], N13).
@@ -42,7 +42,10 @@ use edtf_core::{Date, DateField, Edtf, IntervalEndpoint, Set, SetElement, SetKin
 
 use crate::{
     Century, Language, NoMatchReason, Note, NumericOrder, Options, Outcome,
-    engine::MAX_COMBINATIONS, normalize_with, tables::lang_for,
+    engine::MAX_COMBINATIONS,
+    lexer::{Kind, Stops, Token, edtf, lex, words},
+    normalize_with,
+    tables::{Lang, lang_for},
 };
 
 #[cfg(test)]
@@ -197,25 +200,32 @@ const fn endpoint_date(endpoint: IntervalEndpoint) -> Option<Date> {
 // ---------------------------------------------------------------------------
 // Compositions, from the language tables
 
-/// Every two-sided range form of `left` and `right`: each range pair of the
-/// language, and the hyphen, en dash and em dash, spaced and unspaced.
-#[must_use]
-pub fn range_forms(left: &str, right: &str, language: Language) -> Vec<String> {
-    let mut forms: Vec<String> = lang_for(language)
+/// What the language's range forms write before their left side and between
+/// their sides: each range pair, and each range sign, unspaced and spaced.
+fn range_templates(lang: &Lang) -> Vec<[String; 2]> {
+    let mut templates: Vec<[String; 2]> = lang
         .range_pairs
         .iter()
         .map(|&(lead, sep)| {
-            lead.map_or_else(
-                || format!("{left} {sep} {right}"),
-                |word| format!("{word} {left} {sep} {right}"),
-            )
+            let before = lead.map(|word| format!("{word} ")).unwrap_or_default();
+            [before, format!(" {sep} ")]
         })
         .collect();
-    for dash in ['-', '\u{2013}', '\u{2014}'] {
-        forms.push(format!("{left}{dash}{right}"));
-        forms.push(format!("{left} {dash} {right}"));
+    for sign in ['-', '\u{2013}', '\u{2014}'] {
+        templates.push([String::new(), format!("{sign}")]);
+        templates.push([String::new(), format!(" {sign} ")]);
     }
-    forms
+    templates
+}
+
+/// Every two-sided range form of `left` and `right`: each range pair of the
+/// language, and each range sign, unspaced and spaced.
+#[must_use]
+pub fn range_forms(left: &str, right: &str, language: Language) -> Vec<String> {
+    range_templates(lang_for(language))
+        .into_iter()
+        .map(|[before, between]| format!("{before}{left}{between}{right}"))
+        .collect()
 }
 
 /// "`left` or `right`", once per "or" word of the language.
@@ -228,14 +238,122 @@ pub fn or_forms(left: &str, right: &str, language: Language) -> Vec<String> {
         .collect()
 }
 
-/// `operand` after each before/after phrase of the language.
+/// One before/after row of a language.
+struct OpenTemplate {
+    /// The row's phrase.
+    phrase: String,
+    /// Whether the phrase is read after its operand ("or later").
+    after: bool,
+    /// The phrase its answers are held to: its own, when it is read before
+    /// its operand. For one read after it, the first phrase of the same
+    /// meaning that is read before ("on or after"): held to itself, a row
+    /// with the wrong meaning would pass.
+    held_to: String,
+}
+
+impl OpenTemplate {
+    /// What the form of `operand` is pasted from.
+    fn parts<'text>(&'text self, operand: &'text str) -> [&'text str; 3] {
+        if self.after {
+            [operand, " ", &self.phrase]
+        } else {
+            [&self.phrase, " ", operand]
+        }
+    }
+}
+
+/// Every before/after row of the language: the phrases read before their
+/// operand, then those read after it (N8).
+fn open_templates(lang: &Lang) -> Vec<OpenTemplate> {
+    let before = lang.open_phrases.iter().map(|&(row, _)| OpenTemplate {
+        phrase: row.join(" "),
+        after: false,
+        held_to: row.join(" "),
+    });
+    let after = lang.open_postfixes.iter().filter_map(|&(row, meaning)| {
+        let (same, _) = lang
+            .open_phrases
+            .iter()
+            .find(|phrase| phrase.1 == meaning)?;
+        Some(OpenTemplate {
+            phrase: row.join(" "),
+            after: true,
+            held_to: same.join(" "),
+        })
+    });
+    before.chain(after).collect()
+}
+
+/// `operand` with each before/after phrase of the language.
 #[must_use]
 pub fn open_forms(operand: &str, language: Language) -> Vec<String> {
-    lang_for(language)
+    open_templates(lang_for(language))
+        .into_iter()
+        .map(|template| template.parts(operand).concat())
+        .collect()
+}
+
+/// How loosely a word of a composition binds, tightest first: "or" lists
+/// before/after phrases (N14), and a before/after phrase takes a range (N8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Level {
+    /// A range word, or a hyphen that is a range candidate (N4).
+    Range,
+    /// A before/after phrase.
+    Open,
+    /// An "or" word.
+    Alternative,
+}
+
+/// The level of a word, if it composes. One EDTF value does not, whatever
+/// hyphens it holds ("-0044"). A word of two tables has the tighter level:
+/// Russian "до" ends a range and says "before".
+fn level(word: &[Token<'_>], lang: &Lang) -> Option<Level> {
+    let holds = |row: &[&str], stops| matches!(word, [token] if token.is_row(row, stops));
+    let ranges = |&(lead, sep): &(Option<&str>, &str)| {
+        lead.into_iter()
+            .chain([sep])
+            .any(|end| holds(&[end], Stops::Kept))
+    };
+    if edtf(word).is_some() {
+        None
+    } else if word.iter().any(|token| token.kind == Kind::Hyphen)
+        || lang.range_pairs.iter().any(ranges)
+    {
+        Some(Level::Range)
+    } else if lang
         .open_phrases
         .iter()
-        .map(|&(phrase, _)| format!("{} {operand}", phrase.join(" ")))
-        .collect()
+        .chain(lang.open_postfixes)
+        .any(|&(row, _)| holds(row, Stops::EndIgnored))
+    {
+        Some(Level::Open)
+    } else {
+        let alternative = lang.or_words.iter().any(|&or| holds(&[or], Stops::Kept));
+        alternative.then_some(Level::Alternative)
+    }
+}
+
+/// Whether every word of `part` binds more tightly than `template`, so that
+/// a form at that level takes it whole.
+fn binds_within(part: &str, template: Level, lang: &Lang) -> bool {
+    words(&lex(part, lang))
+        .filter_map(|word| level(word, lang))
+        .all(|level| level < template)
+}
+
+/// Whether the text `parts` make, pasted together, has the parts' own
+/// tokens (a run of white space is one). A text that lexes otherwise is
+/// another text: "1985" and "04" around a hyphen write one date.
+fn keeps_tokens(parts: &[&str], lang: &Lang) -> bool {
+    let pasted = parts.concat();
+    let mut own: Vec<Token<'_>> = parts.iter().flat_map(|part| lex(part, lang)).collect();
+    own.dedup_by(|next, token| next.kind == Kind::Space && token.kind == Kind::Space);
+    let tokens = lex(&pasted, lang);
+    tokens.len() == own.len()
+        && tokens.iter().zip(&own).all(|(token, part)| {
+            token.kind == part.kind && (token.kind == Kind::Space || token.folded == part.folded)
+        })
 }
 
 /// Assert every form gave the first form's answer.
@@ -268,120 +386,29 @@ fn one_date(input: &str, language: Language) -> bool {
     }
 }
 
-/// `token` with its EDTF letters written as EDTF writes them (N18): in
-/// upper case, and each of the language's lookalike letters as the letter
-/// it stands for, from the table row (`edtf_letters`).
-fn edtf_letters(token: &str, language: Language) -> String {
-    let lookalikes = lang_for(language).edtf_letters;
-    token
-        .chars()
-        .map(|letter| {
-            lookalikes
-                .iter()
-                .find(|&&(lookalike, _)| lookalike == letter)
-                .map_or(letter, |&(_, edtf)| edtf)
-        })
-        .flat_map(char::to_uppercase)
-        .collect()
-}
-
-/// Whether core reads `token`, its EDTF letters folded (N18), as a date
-/// with a month, season or sub-year code: one unit, whose hyphens are its
-/// own (N4, ISO 8601-1 3.2.6).
-fn one_unit(token: &str, language: Language) -> bool {
-    matches!(
-        Edtf::parse(&edtf_letters(token, language)),
-        Ok(Edtf::Date(date)) if date.month().is_some()
-    )
-}
-
-/// Whether joining `left` and `right` by a hyphen writes an ISO date.
+/// Every range form of `left` and `right` that is the same text as its
+/// parts ([`keeps_tokens`]), read.
 ///
-/// Core reads the token formed around the dash (`left`'s last token, the
-/// hyphen, `right`'s first), its EDTF letters folded as N18 reads them, as
-/// a date with a month, season or sub-year code: "1985-ХХ" is `1985-XX`.
-///
-/// That join is a different text (#397, ISO 8601-1 3.2.6), so the unspaced
-/// forms are not compared. It is stated through core's parser and the
-/// language's table, not the normaliser's reader, so the rule stays
-/// independent of the code it tests.
-fn joins_into_a_date(left: &str, right: &str, language: Language) -> bool {
-    let token = format!(
-        "{}-{}",
-        left.split_whitespace().last().unwrap_or_default(),
-        right.split_whitespace().next().unwrap_or_default()
-    );
-    one_unit(&token, language)
-}
-
-/// Whether `token` holds a range candidate of its own (N4).
-///
-/// That is a dash not inside one unit that does not open one of the
-/// language's number suffixes (an `ordinal_suffixes` or `decade_suffixes`
-/// entry starting with `-`, at the token's end).
-///
-/// Joined unspaced to the other side, such a token gives the text a
-/// second candidate hyphen, and N4 reads every split of it that reads:
-/// "1914-9-1989" is `1914/1989-09` or `1914-09/1989`. That join is a
-/// different text from "from 1914-9 to 1989", so the unspaced forms are
-/// not compared (#419).
-fn holds_its_own_hyphen(token: &str, language: Language) -> bool {
-    let lang = lang_for(language);
-    let dashed = token.replace(['\u{2013}', '\u{2014}'], "-").to_lowercase();
-    let bare = lang
-        .ordinal_suffixes
-        .iter()
-        .chain(lang.decade_suffixes)
-        .filter(|suffix| suffix.starts_with('-'))
-        .find_map(|suffix| dashed.strip_suffix(suffix))
-        .unwrap_or(&dashed);
-    bare.contains('-') && !one_unit(bare, language)
-}
-
-/// Whether the unspaced join of `left` and `right` is another text.
-///
-/// It is when the join writes an ISO date across the dash
-/// ([`joins_into_a_date`]), or a side's token at the join holds a range
-/// candidate of its own ([`holds_its_own_hyphen`]); the spaced and worded
-/// forms are then a different text from it.
-fn unspaced_is_another_text(left: &str, right: &str, language: Language) -> bool {
-    joins_into_a_date(left, right, language)
-        || [
-            left.split_whitespace().last(),
-            right.split_whitespace().next(),
-        ]
-        .into_iter()
-        .flatten()
-        .any(|token| holds_its_own_hyphen(token, language))
-}
-
-/// Every range form of `left` and `right`, read.
-///
-/// `None` unless each reads alone as one unqualified date. The range words
-/// and the spaced dashes are always read; the unspaced dashes only when the
-/// join is the same text ([`unspaced_is_another_text`]).
+/// `None` unless each side reads alone as one unqualified date and holds no
+/// range candidate or looser word.
 #[must_use]
 pub fn observe_range_forms(left: &str, right: &str, language: Language) -> Option<Forms> {
-    let fused = unspaced_is_another_text(left, right, language);
-    (one_date(left, language) && one_date(right, language)).then(|| {
-        let forms = range_forms(left, right, language)
-            .into_iter()
-            .filter(|form| !(fused && is_unspaced(form, left, right)))
-            .collect();
-        observe_all(forms, options(language))
-    })
+    let lang = lang_for(language);
+    [left, right]
+        .into_iter()
+        .all(|side| binds_within(side, Level::Range, lang) && one_date(side, language))
+        .then(|| {
+            let forms = range_templates(lang)
+                .into_iter()
+                .filter(|[before, between]| keeps_tokens(&[before, left, between, right], lang))
+                .map(|[before, between]| format!("{before}{left}{between}{right}"))
+                .collect();
+            observe_all(forms, options(language))
+        })
 }
 
-/// Whether `form` is `left` and `right` joined by one dash, unspaced.
-fn is_unspaced(form: &str, left: &str, right: &str) -> bool {
-    form.strip_prefix(left)
-        .and_then(|rest| rest.strip_suffix(right))
-        .is_some_and(|dash| matches!(dash, "-" | "\u{2013}" | "\u{2014}"))
-}
-
-/// Rule 1: every range form of two dates gives the same outcome; an
-/// unspaced form only where the join writes no ISO date across the dash
-/// and adds the only range candidate to the text.
+/// Rule 1: every range form of two dates that keeps their tokens gives the
+/// same outcome.
 ///
 /// # Panics
 ///
@@ -439,28 +466,19 @@ const fn element_date(element: &SetElement) -> Option<Date> {
 }
 
 /// The alternatives `text` lists: its words cut at every "or" word of the
-/// language, in any case. A comma separates words unless it is inside an
-/// EDTF token (N18).
+/// language.
 fn alternatives(text: &str, language: Language) -> Vec<String> {
-    let spaced: Vec<String> = text
-        .split_whitespace()
-        .map(|token| {
-            if Edtf::parse(&edtf_letters(token, language)).is_ok() {
-                String::from(token)
-            } else {
-                token.replace(',', " ")
-            }
+    let lang = lang_for(language);
+    let tokens = lex(text, lang);
+    let listed: Vec<&[Token<'_>]> = words(&tokens).collect();
+    listed
+        .split(|word| level(word, lang) == Some(Level::Alternative))
+        .map(|side| {
+            side.iter()
+                .map(|word| word.iter().map(|token| token.typed).collect::<String>())
+                .collect::<Vec<_>>()
+                .join(" ")
         })
-        .collect();
-    let joined = spaced.join(" ");
-    let words: Vec<&str> = joined.split_whitespace().collect();
-    words
-        .split(|word| {
-            lang_for(language)
-                .or_words
-                .contains(&word.to_lowercase().as_str())
-        })
-        .map(|side| side.join(" "))
         .collect()
 }
 
@@ -529,26 +547,27 @@ pub fn check_or_composes(observation: &OrObservation) {
 // ---------------------------------------------------------------------------
 // 3. Before and after compose (N8)
 
-/// One before/after form of an operand: what it gave, and how many
-/// distinct answers the same phrase gives over the operand's readings, each
-/// given back as its EDTF string.
+/// One before/after form of an operand: what it gave, and what a phrase of
+/// its meaning gives over each of the operand's readings, given back as its
+/// EDTF string.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct OpenForm {
-    /// The form, `phrase operand`.
+    /// The form: `phrase operand`, or `operand phrase`.
     pub input: String,
     /// What it gave.
     pub answer: Answer,
-    /// The distinct answers among `phrase reading`, over the operand's
-    /// readings.
-    pub distinct: usize,
+    /// The answers `phrase reading` gives for the phrase the row is held
+    /// to (its own, when it is read before its operand), over the readings in
+    /// order, each distinct one once.
+    pub over_readings: Vec<Answer>,
 }
 
 /// Each before/after form of an operand.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct OpenObservation {
-    /// One per row of the language's before/after phrases.
+    /// One per before/after row of the language that keeps the tokens.
     pub forms: Vec<OpenForm>,
 }
 
@@ -586,12 +605,17 @@ fn is_operand(value: &Edtf) -> bool {
 
 /// Every before/after form of `operand`, read.
 ///
-/// Each form carries the distinct answers its phrase gives over the
-/// operand's readings. `None` unless every reading of the operand alone is
-/// a date that is not a season, or a span.
+/// Each form that keeps its parts' tokens ([`keeps_tokens`]) carries the
+/// answers its meaning gives over the operand's readings. `None` when the
+/// operand holds a before/after phrase or a looser word, or unless every
+/// reading of the operand alone is a date that is not a season, or a span.
 #[must_use]
 pub fn observe_open(operand: &str, language: Language) -> Option<OpenObservation> {
     let opts = options(language);
+    let lang = lang_for(language);
+    if !binds_within(operand, Level::Open, lang) {
+        return None;
+    }
     let outcome = normalize_with(operand, opts);
     if !readings(&outcome)
         .into_iter()
@@ -603,44 +627,53 @@ pub fn observe_open(operand: &str, language: Language) -> Option<OpenObservation
     if alone.is_empty() {
         return None;
     }
-    let forms = lang_for(language)
-        .open_phrases
-        .iter()
-        .map(|&(words, _)| {
-            let phrase = words.join(" ");
+    let forms = open_templates(lang)
+        .into_iter()
+        .filter(|template| keeps_tokens(&template.parts(operand), lang))
+        .map(|template| {
             let mut answers: Vec<Answer> = Vec::new();
             for reading in &alone {
-                let answer = Answer::of(&normalize_with(&format!("{phrase} {reading}"), opts));
+                let answer = Answer::of(&normalize_with(
+                    &format!("{} {reading}", template.held_to),
+                    opts,
+                ));
                 if !answers.contains(&answer) {
                     answers.push(answer);
                 }
             }
-            let input = format!("{phrase} {operand}");
+            let input = template.parts(operand).concat();
             let answer = Answer::of(&normalize_with(&input, opts));
             OpenForm {
                 input,
                 answer,
-                distinct: answers.len(),
+                over_readings: answers,
             }
         })
         .collect();
     Some(OpenObservation { forms })
 }
 
-/// Rule 3: each before/after meaning reads, with as many readings as there
-/// are distinct answers among the operand's readings.
+/// Rule 3: each before/after meaning reads, and its readings are exactly
+/// the answers its meaning gives over the operand's readings, in order.
 ///
 /// # Panics
 ///
-/// When a form is refused or reads with another number of readings.
+/// When a form is refused, or gives any other readings.
 pub fn check_open_composes(observation: &OpenObservation) {
     for form in &observation.forms {
+        let read: Vec<Answer> = form
+            .answer
+            .clone()
+            .strings()
+            .into_iter()
+            .map(|edtf| Answer::Read(vec![edtf]))
+            .collect();
         assert!(
-            form.answer.clone().strings().len() == form.distinct,
-            "before/after does not compose: {:?} gives {:?}, not {} readings",
+            read == form.over_readings,
+            "before/after does not compose: {:?} gives {:?}, not {:?}",
             form.input,
             form.answer,
-            form.distinct
+            form.over_readings
         );
     }
 }
@@ -1116,6 +1149,8 @@ mod planted {
         assert_eq!(
             open_forms("1914", Language::English),
             [
+                "on or before 1914",
+                "on or after 1914",
                 "no later than 1914",
                 "not later than 1914",
                 "no earlier than 1914",
@@ -1130,44 +1165,57 @@ mod planted {
                 "until 1914",
                 "since 1914",
                 "by 1914",
+                "1914 at the earliest",
+                "1914 at the latest",
+                "1914 or later",
+                "1914 or earlier",
             ]
         );
     }
 
     #[test]
-    fn an_unspaced_join_that_writes_a_date_is_not_compared() {
-        let en = Language::English;
-        assert!(joins_into_a_date("1000", "12 january 1914", en));
-        assert!(joins_into_a_date("from 00XX", "21", en), "a season code");
-        assert!(
-            !joins_into_a_date("1914", "1920", en),
-            "an interval, not a date"
-        );
-        assert!(
-            !joins_into_a_date("1000", "13 january 1914", en),
-            "no month 13"
-        );
-        assert!(!joins_into_a_date("1000", "january 1914", en));
-        let forms: Vec<String> = observe_range_forms("1000", "12 january 1914", Language::English)
-            .into_iter()
-            .flatten()
-            .map(|form| form.0)
-            .collect();
+    fn every_phrase_read_after_its_operand_has_one_read_before_it() {
+        for language in LANGUAGES {
+            let lang = lang_for(language);
+            for (row, meaning) in lang.open_postfixes {
+                assert!(
+                    lang.open_phrases.iter().any(|phrase| phrase.1 == *meaning),
+                    "{language:?} {row:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_phrase_read_after_its_operand_is_held_to_its_meaning() {
+        let observation = observe_open("1985", Language::English).expect("a date is an operand");
+        assert!(observation.forms.contains(&OpenForm {
+            input: String::from("1985 or later"),
+            answer: read(&["[1985..]"]),
+            over_readings: vec![read(&["[1985..]"])],
+        }));
         assert_eq!(
-            forms,
-            [
-                "from 1000 to 12 january 1914",
-                "between 1000 and 12 january 1914",
-                "1000 to 12 january 1914",
-                "1000 through 12 january 1914",
-                "1000 - 12 january 1914",
-                "1000 \u{2013} 12 january 1914",
-                "1000 \u{2014} 12 january 1914",
-            ]
+            open_templates(lang_for(Language::English))
+                .into_iter()
+                .filter(|template| template.after)
+                .map(|template| template.held_to)
+                .collect::<Vec<_>>(),
+            ["on or after", "on or before", "on or after", "on or before"]
         );
-        assert!(is_unspaced("1914\u{2014}1920", "1914", "1920"));
-        assert!(!is_unspaced("1914 - 1920", "1914", "1920"));
-        assert!(!is_unspaced("1914 to 1920", "1914", "1920"));
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "before/after does not compose: \"1985 or later\" gives Read([\"[..1985]\"]), not [Read([\"[1985..]\"])]"
+    )]
+    fn a_phrase_read_after_its_operand_with_another_meaning_fails() {
+        check_open_composes(&OpenObservation {
+            forms: vec![OpenForm {
+                input: String::from("1985 or later"),
+                answer: read(&["[..1985]"]),
+                over_readings: vec![read(&["[1985..]"])],
+            }],
+        });
     }
 
     /// The unspaced forms of `left` and `right`.
@@ -1196,56 +1244,149 @@ mod planted {
     }
 
     #[test]
-    fn a_join_that_writes_a_date_in_lookalike_letters_is_not_compared() {
-        // #419: the fuzz input "1985\nХХ " (Cyrillic Х). Folded as N18
-        // reads it, the join is `1985-XX`, an ISO date.
-        let ru = Language::Russian;
-        assert!(joins_into_a_date("1985", "\u{425}\u{425} ", ru));
-        assert!(
-            joins_into_a_date("1985", "\u{445}\u{445}", ru),
-            "either case"
-        );
-        assert!(joins_into_a_date("1985", "xx", Language::English), "Latin");
-        assert!(
-            !joins_into_a_date("1985", "\u{425}\u{425}", Language::English),
-            "English has no lookalike row"
-        );
-        assert!(
-            !joins_into_a_date("1985", "\u{425}I\u{425}", ru),
-            "a Roman numeral"
-        );
-        assert_only_unspaced_left_out("1985", "\u{425}\u{425} ", ru);
+    fn a_join_that_writes_a_date_is_not_compared() {
+        assert_only_unspaced_left_out("1000", "12 january 1914", Language::English);
     }
 
     #[test]
-    fn a_join_beside_a_range_candidate_of_its_own_is_not_compared() {
-        // #419: the fuzz input "1914-9\n1989". "1914-9" is not a date core
-        // reads, so its hyphen is a candidate too (N4).
+    fn a_join_that_writes_a_date_in_lookalike_letters_is_not_compared() {
+        // #419: Cyrillic letters, which N18 folds: the join is `1985-XX`.
+        assert_only_unspaced_left_out("1985", "\u{425}\u{425} ", Language::Russian);
+    }
+
+    /// The level of each word of `text`.
+    fn levels(text: &str, language: Language) -> Vec<Option<Level>> {
+        let lang = lang_for(language);
+        words(&lex(text, lang))
+            .map(|word| level(word, lang))
+            .collect()
+    }
+
+    #[test]
+    fn a_word_has_the_level_of_its_table() {
+        let range = Some(Level::Range);
         let en = Language::English;
-        let ru = Language::Russian;
-        assert!(holds_its_own_hyphen("1914-9", en));
-        assert!(holds_its_own_hyphen("1914\u{2013}9", en), "any dash");
-        assert!(holds_its_own_hyphen("9-1989", en));
-        assert!(!holds_its_own_hyphen("1914", en), "no hyphen");
-        assert!(!holds_its_own_hyphen("1914-09", en), "one unit");
-        assert!(!holds_its_own_hyphen("xxxx-01", en), "one unit, any case");
-        assert!(!holds_its_own_hyphen("1980-\u{435}", ru), "a decade suffix");
-        assert!(!holds_its_own_hyphen("19-\u{439}", ru), "an ordinal suffix");
-        assert!(
-            holds_its_own_hyphen("1980-\u{435}", en),
-            "not English's suffix"
-        );
-        assert!(unspaced_is_another_text("1914-9", "1989", en));
-        assert!(unspaced_is_another_text("1989", "9-1989", en));
-        assert!(!unspaced_is_another_text("1914", "1989", en));
-        assert!(!unspaced_is_another_text("1980-\u{435}", "1990", ru));
-        assert_only_unspaced_left_out("1914-9", "1989", en);
-        // The same text spaced still compares every other form.
+        assert_eq!(levels("from 1914 TO 1918", en), [range, None, range, None]);
+        assert_eq!(levels("1914 - 1914-9", en), [None, range, range]);
         assert_eq!(
-            observe_range_forms("1980-\u{435}", "1990", ru).map(|forms| forms.len()),
-            Some(range_forms("1980-\u{435}", "1990", ru).len()),
-            "a suffix's hyphen binds its number, so the join is the same text"
+            levels("before no later than 1914", en),
+            [Some(Level::Open), Some(Level::Open), None]
         );
+        assert_eq!(
+            levels("on or after 1914 or 1918 or later", en),
+            [
+                Some(Level::Open),
+                None,
+                Some(Level::Alternative),
+                None,
+                Some(Level::Open)
+            ],
+            "an \"or\" inside a phrase is the phrase's"
+        );
+        assert_eq!(
+            levels("1914 or or. 1918", en),
+            [None, Some(Level::Alternative), None, None],
+            "a full stop is part of the word"
+        );
+        assert_eq!(
+            levels("-0044 1985-04 1985-04/1990 1980-\u{435}", Language::Russian),
+            [None; 4],
+            "a sign, a date's hyphens and a suffix's compose nothing"
+        );
+        assert_eq!(
+            levels(
+                "\u{434}\u{43e} 44 \u{434}\u{43e} \u{43d}. \u{44d}.",
+                Language::Russian
+            ),
+            [range, None, None],
+            "a word of both tables has the tighter level, and an era is one word"
+        );
+    }
+
+    #[test]
+    fn an_operand_listing_alternatives_is_not_observed() {
+        // N14: "or" binds more loosely than a before/after phrase, so
+        // "until 1863 or 1863" is `../1863` or `1863`.
+        let mut observed = vec![
+            ("1863 or 1863", Language::English),
+            ("1914 - 1918 or 1920", Language::English),
+            ("1863 \u{438}\u{43b}\u{438} 1863", Language::Russian),
+        ];
+        observed.retain(|&(operand, language)| observe_open(operand, language).is_some());
+        assert_eq!(observed, []);
+    }
+
+    #[test]
+    fn an_operand_holding_a_range_composes() {
+        // The near misses of the row above: a range binds more tightly than
+        // a before/after phrase.
+        for (operand, language) in [
+            ("from 1914 to 1918", Language::English),
+            ("1914 - 1918", Language::English),
+            ("\u{441} 1914 \u{43f}\u{43e} 1918", Language::Russian),
+        ] {
+            check_open_composes(&observe_open(operand, language).expect("the operand is one span"));
+        }
+    }
+
+    #[test]
+    fn a_range_side_listing_alternatives_is_not_observed() {
+        let mut observed = vec![("1914 or 1914", "1920"), ("1911", "1914 or 1914")];
+        observed
+            .retain(|&(left, right)| observe_range_forms(left, right, Language::English).is_some());
+        assert_eq!(observed, []);
+    }
+
+    #[test]
+    fn a_range_side_holding_a_range_candidate_is_not_observed() {
+        // N4: the hyphen of "1914-9", which reads alone as 1914-09, is a
+        // range candidate.
+        let mut observed = vec![("1914-9", "1989"), ("1911", "9-1989")];
+        observed
+            .retain(|&(left, right)| observe_range_forms(left, right, Language::English).is_some());
+        assert_eq!(observed, []);
+    }
+
+    #[test]
+    fn a_range_side_holding_a_bound_hyphen_or_word_is_compared_in_every_form() {
+        // The near misses: a suffix's hyphen, a date's own hyphen, and the
+        // range word inside an era phrase.
+        for (left, right, language) in [
+            ("1980-\u{435}", "1990", Language::Russian),
+            ("1985-04", "1990", Language::English),
+            ("1984", "1985-04", Language::English),
+            (
+                "44 \u{434}\u{43e} \u{43d}. \u{44d}.",
+                "1990",
+                Language::Russian,
+            ),
+        ] {
+            let forms = observe_range_forms(left, right, language).expect("the sides are dates");
+            assert_eq!(
+                forms.len(),
+                range_forms(left, right, language).len(),
+                "{left:?} {right:?}"
+            );
+            check_range_forms_agree(&forms);
+        }
+    }
+
+    // #423, the crash inputs: each unspaced join writes a date, or part of
+    // one, that neither side holds.
+
+    #[test]
+    fn a_join_that_writes_a_date_before_a_comma_is_not_compared() {
+        assert_only_unspaced_left_out("1985", "\u{425}\u{425},", Language::Russian);
+    }
+
+    #[test]
+    fn a_join_that_writes_a_date_before_a_solidus_is_not_compared() {
+        assert_only_unspaced_left_out("1911", "11/1919", Language::English);
+    }
+
+    #[test]
+    fn a_join_that_writes_a_negative_year_is_not_compared() {
+        assert_only_unspaced_left_out("january ", "1200-12", Language::English);
     }
 
     #[test]
@@ -1319,7 +1460,7 @@ mod planted {
         assert!(observation.forms.contains(&OpenForm {
             input: String::from("before 12/04/1985"),
             answer: read(&["[..1985-04-11]", "[..1985-12-03]"]),
-            distinct: 2,
+            over_readings: vec![read(&["[..1985-04-11]"]), read(&["[..1985-12-03]"])],
         }));
         assert!(
             observation
@@ -1336,7 +1477,7 @@ mod planted {
         assert!(merged.forms.contains(&OpenForm {
             input: String::from("no earlier than from 1st century to 10's"),
             answer: read(&["[0000..]"]),
-            distinct: 1,
+            over_readings: vec![read(&["[0000..]"])],
         }));
         for operand in [
             "1914",
@@ -1590,6 +1731,16 @@ mod planted {
             alternatives("[1667,1668] or 1914", Language::English),
             ["[1667,1668]", "1914"]
         );
+        // An "or" inside a before/after phrase ends no alternative (N14).
+        assert_eq!(
+            alternatives("1863 or on or after 1900", Language::English),
+            ["1863", "on or after 1900"]
+        );
+        assert_eq!(
+            combinations("1863", "1900 or later", Language::English),
+            1,
+            "two alternatives of one reading each"
+        );
         for (ambiguous, count, answer) in [
             (3, 64, read(&["[1914-01-02,1914-02-01]"])),
             (4, 128, Answer::Refused(NoMatchReason::TooManyReadings)),
@@ -1604,14 +1755,29 @@ mod planted {
 
     #[test]
     #[should_panic(
-        expected = "before/after does not compose: \"before x\" gives Read([\"[..1913]\"]), not 2 readings"
+        expected = "before/after does not compose: \"before x\" gives Read([\"[..1913]\"]), not [Read([\"[..1913]\"]), Read([\"[..1899]\"])]"
     )]
     fn before_and_after_with_too_few_readings_fail() {
         check_open_composes(&OpenObservation {
             forms: vec![OpenForm {
                 input: String::from("before x"),
                 answer: read(&["[..1913]"]),
-                distinct: 2,
+                over_readings: vec![read(&["[..1913]"]), read(&["[..1899]"])],
+            }],
+        });
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "before/after does not compose: \"before x\" gives Read([\"[..1913]\", \"[..1900]\"])"
+    )]
+    fn before_and_after_with_one_wrong_reading_fail() {
+        // As many readings as the operand has, one of them wrong.
+        check_open_composes(&OpenObservation {
+            forms: vec![OpenForm {
+                input: String::from("before x"),
+                answer: read(&["[..1913]", "[..1900]"]),
+                over_readings: vec![read(&["[..1913]"]), read(&["[..1899]"])],
             }],
         });
     }
@@ -1623,7 +1789,7 @@ mod planted {
             forms: vec![OpenForm {
                 input: String::from("before x"),
                 answer: Answer::Refused(NoMatchReason::OutOfGrammar),
-                distinct: 1,
+                over_readings: vec![read(&["[..1913]"])],
             }],
         });
     }
@@ -1634,7 +1800,7 @@ mod planted {
             forms: vec![OpenForm {
                 input: String::from("before x"),
                 answer: read(&["[..1899]", "[..1799]"]),
-                distinct: 2,
+                over_readings: vec![read(&["[..1899]"]), read(&["[..1799]"])],
             }],
         });
     }

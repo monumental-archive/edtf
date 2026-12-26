@@ -167,16 +167,29 @@ against the N-number.
   successor: strictly before or after one has no form (N8).
 
 - **N8 — before and after take ISO's forms:** one table of phrases, each
-  row carrying its meaning, matched longest phrase first:
+  row carrying its meaning, matched longest phrase first. A prefix phrase
+  is read before its operand, a postfix phrase after it:
 
-  | Meaning | English | Russian | Output |
-  | --- | --- | --- | --- |
-  | strictly before | `earlier than`, `prior to`, `before` | `ранее`, `раньше`, `до` | `[..pred(lo)]` |
-  | on or before | `no later than`, `not later than`, `not after`, `by` | `не позднее`, `не позже` | `[..hi]` |
-  | period ending | `until` | none | `../X` |
-  | strictly after | `later than`, `after` | `после`, `позже`, `позднее` | `[succ(hi)..]` |
-  | on or after | `no earlier than`, `not earlier than`, `not before` | `не ранее`, `не раньше` | `[lo..]` |
-  | period starting | `since` | `начиная с`, `с` | `X/..` |
+  | Meaning | English | Russian | English postfix | Russian postfix | Output |
+  | --- | --- | --- | --- | --- | --- |
+  | strictly before | `earlier than`, `prior to`, `before` | `ранее`, `раньше`, `до` | none | none | `[..pred(lo)]` |
+  | on or before | `on or before`, `no later than`, `not later than`, `not after`, `by` | `не позднее`, `не позже` | `or earlier`, `at the latest` | `или раньше`, `или ранее` | `[..hi]` |
+  | period ending | `until` | none | none | none | `../X` |
+  | strictly after | `later than`, `after` | `после`, `позже`, `позднее` | none | none | `[succ(hi)..]` |
+  | on or after | `on or after`, `no earlier than`, `not earlier than`, `not before` | `не ранее`, `не раньше` | `or later`, `at the earliest` | `или позже`, `или позднее` | `[lo..]` |
+  | period starting | `since` | `начиная с`, `с` | none | none | `X/..` |
+
+  A postfix phrase ends an alternative (N14): it is one only when what
+  follows it is the end of the expression or an "or" word. A comma is
+  passed over as a space is. So "1985 or later or 1990" is two
+  alternatives, `[1985..,1990]`, while in "1985 or later than 1990" the
+  "or" separates alternatives and "later than 1990" is its own row,
+  `[1985,1991..]`, with a comma before "than" or without. A trailing
+  qualifier comes after the expression (N10), so "1985 or later?" is
+  `[1985?..]`, as "no earlier than 1985?" is. A postfix phrase before its operand
+  ("at the earliest 1985") is refused. Both kinds of phrase treat their
+  operand alike. "1984 or later" is ISO's own reading of `1984..`, 1984 or
+  a year after it (ISO 8601-2 6.3 b).
 
   "before 1917" names one year before 1917, so it is the one-of set
   `[..1916]`: ISO 8601-2 6.3 a reads `..1984` as 1984 or a year before it,
@@ -304,12 +317,13 @@ against the N-number.
   combinations N19 lists. When any alternative
   is a period (an interval), a datetime or an all-members set, no single
   expression exists and each alternative is reported as a reading:
-  "from 1914 to 1918 or 1920" is `1914/1918` or `1920`. "or" always
-  separates whole alternatives and never binds inside a range, and any
-  number of alternatives is read. When any reading of an input dies at the
-  calendar check ("31 June 1940 or 1 July 1940", a reversed masked range
-  like "1910s to 1900s"), or has no form, the whole input fails closed —
-  promoting the survivor would fake certainty the prose never had.
+  "from 1914 to 1918 or 1920" is `1914/1918` or `1920`. "or"
+  separates whole alternatives, except inside a before/after phrase of
+  N8's table, which no date can follow. It never binds inside a range, and
+  any number of alternatives is read. When any reading of an input dies at
+  the calendar check ("31 June 1940 or 1 July 1940", a reversed masked
+  range like "1910s to 1900s"), or has no form, the whole input fails
+  closed — promoting the survivor would fake certainty the prose never had.
   Recorded so it is not re-proposed: the set was first rejected here as "a
   different claim" from two plain readings; ISO 8601-2 6.2 and 6.3 make it
   the claim.

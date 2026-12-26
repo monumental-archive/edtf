@@ -17,6 +17,16 @@ use edtf_normalize::{
 use english::{ambiguous, no_match};
 use outcome::assert_normalized;
 
+/// Assert that `input` is refused for exactly this reason.
+#[track_caller]
+fn refused(input: &str, expected: NoMatchReason) {
+    let outcome = normalize(input);
+    assert!(
+        matches!(outcome, Outcome::NoMatch { reason } if reason == expected),
+        "expected NoMatch({expected:?}) for {input:?}, got {outcome:?}"
+    );
+}
+
 /// Assert a Normalized outcome with the given canonical EDTF and level.
 #[track_caller]
 fn ok(input: &str, expected: &str, want: u8) {
@@ -393,18 +403,42 @@ fn negated_and_prior_spellings_read_as_their_meaning() {
     ok("prior to 1985", "[..1984]", 2);
     ok("not before March 30 1985", "[1985-03-30..]", 2);
     // An impossible operand is refused as impossible (N14).
-    let outcome = normalize("not before 30 February 1985");
-    assert!(
-        matches!(
-            outcome,
-            Outcome::NoMatch {
-                reason: NoMatchReason::ImpossibleDate
-            }
-        ),
-        "got {outcome:?}"
-    );
+    refused("not before 30 February 1985", NoMatchReason::ImpossibleDate);
     // A year-less operand has no unit of its own (N9).
     no_match("not before January");
+}
+
+#[test]
+fn phrases_holding_or_read_as_their_meaning() {
+    // N8: the "or" inside a before/after phrase is part of the phrase, not
+    // an alternative (N14); both forms include the date (ISO 8601-2 6.3 a,
+    // b).
+    ok("on or after 1985", "[1985..]", 2);
+    ok("1985 or later", "[1985..]", 2);
+    ok("1985 at the earliest", "[1985..]", 2);
+    ok("on or before 1985", "[..1985]", 2);
+    ok("1985 or earlier", "[..1985]", 2);
+    ok("1985 at the latest", "[..1985]", 2);
+    ok("on or after March 30 1985", "[1985-03-30..]", 2);
+    // A postfix phrase ends an alternative: the end of the expression or
+    // an "or" word follows it.
+    ok("1985 or later or 1990", "[1985..,1990]", 2);
+    ok("1985 or later, or 1990", "[1985..,1990]", 2);
+    ok("1863 or on or after 1900", "[1863,1900..]", 2);
+    // Before anything else its "or" separates alternatives (N14).
+    ok("1985 or later than 1990", "[1985,1991..]", 2);
+    ok("1985 or later, than 1990", "[1985,1991..]", 2);
+    // A trailing qualifier scopes the whole expression, as it does after a
+    // prefix phrase (N10).
+    ok("1985 or later?", "[1985?..]", 2);
+    ok("1985 or later approx", "[1985~..]", 2);
+    ok("1985 or later maybe", "[1985?..]", 2);
+    ok("1985 at the latest?", "[..1985?]", 2);
+    // The operand is refused as under every other row (N9, N14).
+    refused("30 February 1985 or later", NoMatchReason::ImpossibleDate);
+    refused("June or later", NoMatchReason::OutOfGrammar);
+    // A postfix phrase follows its operand.
+    refused("at the earliest 1985", NoMatchReason::OutOfGrammar);
 }
 
 #[test]
