@@ -349,6 +349,10 @@ impl NoMatchReason {
     clippy::exhaustive_enums,
     reason = "an input gives one answer, several or none, and no fourth case exists; a non_exhaustive here would make every caller write a catch-all arm, the silent guess this type refuses"
 )]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "`Normalized` is the ordinary answer, and an outcome is returned once and matched, never kept in bulk: a Box would add an allocation to the common case and change every caller's match"
+)]
 pub enum Outcome {
     /// One deterministic answer.
     Normalized(Normalized),
