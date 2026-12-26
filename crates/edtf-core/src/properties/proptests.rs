@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The proptest engine: generate random *valid* EDTF values as structured
-//! data and hold every one of them to the rules in `properties`.
+//! data, and strings the parser may refuse, and hold every one of them to
+//! the rules in `properties`.
 //!
-//! This is the complementary bug class to the string-side engines (the
-//! deterministic `harness` and the cargo-fuzz targets): values the parser
-//! may never produce but the type system can represent, and rule
-//! violations on shapes random strings rarely reach.
+//! The generated values are the complementary bug class to the strings
+//! here and in the cargo-fuzz targets: values the parser may never produce
+//! but the type system can represent, and rule violations on shapes random
+//! strings rarely reach.
 //!
-//! Generators are constructive rather than filtered: masks are applied to an
+//! The value generators are constructive rather than filtered: masks are applied to an
 //! already-valid concrete date (so at least that completion stays valid,
 //! decision D11), ranges are compare-and-swapped into order using the same
 //! bounds comparison the parser applies (decision D18), and time shifts are
@@ -18,14 +19,22 @@
 //! A strategy yields what the constructors answered, so a generator that
 //! asks for a value they refuse fails the test it feeds, with their reason.
 
-use alloc::{string::ToString as _, vec, vec::Vec};
+use alloc::{
+    string::{String, ToString as _},
+    vec,
+    vec::Vec,
+};
 
-use proptest::{collection, option, prelude::*};
+use proptest::{
+    collection, option,
+    prelude::*,
+    sample::{Selector, select},
+};
 
 use super::{
-    check_bound_day, check_letters, check_order, check_pair, check_qualification, check_value,
-    check_whitespace, observe_bound_day, observe_letters, observe_order, observe_pair,
-    observe_qualification, observe_value, observe_whitespace,
+    check_bound_day, check_letters, check_order, check_pair, check_qualification, check_text,
+    check_value, check_whitespace, observe_bound_day, observe_letters, observe_order, observe_pair,
+    observe_qualification, observe_text, observe_value, observe_whitespace,
 };
 use crate::{
     Bound, BoundDate, Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Qualifier, Set,
@@ -465,6 +474,150 @@ proptest! {
     fn whitespace_is_never_accepted(built in edtf()) {
         let value = built.expect("the generator builds valid values");
         check_whitespace(&observe_whitespace(&value.to_string()));
+    }
+}
+
+// ------------------------------------------------------------ strings
+
+/// Characters that actually appear in the EDTF grammar, so random inputs
+/// exercise deep parser paths instead of failing on byte one.
+const ALPHABET: &[u8] = b"0123456789XYESTZ?~%-+:./,{}[]";
+
+/// How much of an enumeration each accepted input checks.
+const VALUES_CHECKED: usize = 64;
+
+/// Hold one input string to every rule a string can be held to: the text
+/// rule, and, when it is accepted, the value, letters, whitespace and (for
+/// a date) qualification rules.
+fn check(input: &str) {
+    let text = observe_text(input);
+    check_text(&text);
+    if let Ok(value) = text.parsed.as_ref() {
+        check_value(&observe_value(value, VALUES_CHECKED));
+        check_letters(&observe_letters(input));
+        check_whitespace(&observe_whitespace(input));
+        if let &Edtf::Date(date) = value {
+            check_qualification(&observe_qualification(date));
+        }
+    }
+}
+
+/// One character of `ALPHABET`.
+fn letter() -> impl Strategy<Value = char> {
+    select(ALPHABET).prop_map(char::from)
+}
+
+/// A string of 1 to 24 characters of `ALPHABET`.
+fn grammar_soup() -> impl Strategy<Value = String> {
+    collection::vec(letter(), 1..=24).prop_map(String::from_iter)
+}
+
+/// One edit of a text, at a place chosen when it is applied.
+#[derive(Debug, Clone)]
+enum Edit {
+    /// Put this character in the place of another.
+    Replace(char),
+    /// Add this character between two others, or at either end.
+    Insert(char),
+    /// Take a character out.
+    Delete,
+}
+
+fn edit() -> impl Strategy<Value = Edit> {
+    prop_oneof![
+        letter().prop_map(Edit::Replace),
+        letter().prop_map(Edit::Insert),
+        Just(Edit::Delete),
+    ]
+}
+
+/// Apply `edit` to `text` where `place` says. A text that earlier edits
+/// emptied has no character to replace or delete, and stays empty.
+fn apply(edit: &Edit, place: &Selector, text: &mut Vec<char>) {
+    match *edit {
+        Edit::Replace(new) => {
+            if let Some(old) = place.try_select(text.iter_mut()) {
+                *old = new;
+            }
+        }
+        Edit::Insert(new) => text.insert(place.select(0..=text.len()), new),
+        Edit::Delete => {
+            if let Some(at) = place.try_select(0..text.len()) {
+                text.remove(at);
+            }
+        }
+    }
+}
+
+/// A valid input, or a near miss of one, after one to three edits.
+fn mutated_valid_input() -> impl Strategy<Value = String> {
+    let seeds = select(vec![
+        "1985-04-12",
+        "2004-06~-11",
+        "?2004-06-~11",
+        "Y3388E2S3",
+        "156X-12-25",
+        "1985-04-12T23:20:30+04:30",
+        "..2004-06-01/2004-06-20..",
+        "{..1983-12-31,1984-10-10..1984-11-01,1984-11-05..}",
+        "[1667,1760-12]",
+        "1985-04-12~/",
+        "2001-24",
+        "X*", // near-miss of explicit-form syntax
+    ]);
+    let placed_edits = collection::vec((edit(), any::<Selector>()), 1..=3);
+    (seeds, placed_edits).prop_map(|(seed, edits)| {
+        let mut text = seed.chars().collect();
+        for (edit, place) in &edits {
+            apply(edit, place, &mut text);
+        }
+        text.into_iter().collect()
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2048))]
+
+    /// Strings of the grammar's own characters keep every rule.
+    #[test]
+    fn grammar_soup_keeps_every_rule(input in grammar_soup()) {
+        check(&input);
+    }
+
+    /// Any text at all keeps every rule.
+    #[test]
+    fn any_text_keeps_every_rule(input in any::<String>()) {
+        check(&input);
+    }
+
+    /// Strings a few edits away from a valid input keep every rule.
+    #[test]
+    fn a_mutated_valid_input_keeps_every_rule(input in mutated_valid_input()) {
+        check(&input);
+    }
+}
+
+/// The edges of D30's one supported year range.
+///
+/// Whatever side of the line each lands on, an accepted one keeps the bound
+/// promise. Before D30, `Y1E19` was accepted with unknown bounds.
+#[test]
+fn year_range_edges_keep_every_rule() {
+    for input in [
+        "Y999999999999999999",
+        "Y-999999999999999999",
+        "Y9E17",
+        "Y9E17S1",
+        "Y1E18",
+        "Y1E19",
+        "Y9E18S1",
+        "Y1E30/1985",
+        "[Y1E19,1985]",
+        "{Y1E19..Y1E19}",
+        "Y9E17/..",
+        "/Y9E17",
+    ] {
+        check(input);
     }
 }
 

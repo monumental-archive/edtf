@@ -284,8 +284,8 @@ verification, a canonical-form round-trip property over all fixtures,
 model-side property tests (proptest generates random valid values as
 structured data and checks round-trip identity, level stability, bounds
 ordering, the relation algebra, upper-case letters, no whitespace, and
-qualification never moving bounds), and a deterministic fuzz harness
-(hundreds of thousands of hostile inputs per run; the parser must never
+qualification never moving bounds), and string-side ones (grammar
+soup, arbitrary text and mutated valid inputs; the parser must never
 panic, and everything it accepts must keep the same rules). On top of
 that, coverage-guided fuzzing (`fuzz/`, cargo-fuzz) runs nightly in CI
 against the same never-panic property and the same rules over parsed
