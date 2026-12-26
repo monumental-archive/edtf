@@ -1773,7 +1773,7 @@ fn qualify_candidate(c: &mut Candidate, q: Qualifier) -> Option<()> {
                     SetElement::Date(d) | SetElement::OnOrBefore(d) | SetElement::OnOrAfter(d) => {
                         qualify_date(d, q);
                     }
-                    SetElement::Range(..) => return None,
+                    SetElement::Range(_) | _ => return None,
                 }
             }
         }

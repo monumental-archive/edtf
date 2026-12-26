@@ -492,10 +492,7 @@ impl DateField {
 
 /// Precision of a date expression (its lowest specified component).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "ISO 8601-2:2019 A.4.2 gives a date three precisions, year, month and day, and 4.8.3 puts a sub-year grouping in the month's place"
-)]
+#[non_exhaustive]
 pub enum Precision {
     /// Year only (`1985`, `Y17E7`).
     Year,
@@ -1027,10 +1024,7 @@ fn range_endpoint(d: &Date) -> Result<(), ValueError> {
 
 /// An element of a set, including `..` range notation (ISO 8601-2 §6.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "a member of a set is an expression (ISO 8601-2:2019 6.1) or one of the three `..` forms of 6.3 a to c"
-)]
+#[non_exhaustive]
 pub enum SetElement {
     /// A single date.
     Date(Date),
