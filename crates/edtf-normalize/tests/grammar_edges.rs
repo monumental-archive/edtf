@@ -1196,10 +1196,16 @@ fn a_folded_letter_is_noted_only_where_the_fold_changed_it() {
 fn a_range_is_never_cut_inside_a_suffixed_number() {
     // "-х" is a decade suffix, and Cyrillic х is Roman ten as well (N15):
     // the hyphen binds the number before it (N4).
-    for suffixed in ["5-х век", "5–х век", "10-х века", "80-х веков"] {
+    for suffixed in ["5-х век", "10-х века", "80-х веков"] {
         no_match_because(suffixed, ru(), NoMatchReason::OutOfGrammar);
     }
-    for range in ["5 - х век", "с 5 по х век", "V-х века", "5-X век"] {
+    for range in [
+        "5 - х век",
+        "5–х век",
+        "с 5 по х век",
+        "V-х века",
+        "5-X век",
+    ] {
         assert_normalized(range, ru(), "04XX/09XX");
     }
     assert_normalized("5-й век", ru(), "04XX");
