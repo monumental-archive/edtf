@@ -198,7 +198,7 @@ fn num(s: &str) -> Option<u32> {
     s.parse().ok()
 }
 
-/// The token without a single trailing full stop.
+/// The token without its trailing full stops.
 fn strip_dot(t: &str) -> &str {
     t.trim_end_matches('.')
 }
@@ -218,7 +218,7 @@ fn eq_dotless(token: &str, word: &str) -> bool {
     w.next().is_none()
 }
 
-/// Look a token up in a word table, case-insensitively.
+/// Look a token up in a word table, its trailing full stops ignored.
 fn table_u8(t: &str, table: &[(&str, u8)]) -> Option<u8> {
     let word = strip_dot(t);
     table

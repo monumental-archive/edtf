@@ -978,8 +978,6 @@ mod planted {
     //! Each check's assertions, pinned: one fabricated bad observation per
     //! assertion, and a test that each observation observes.
 
-    #![expect(clippy::panic, reason = "a panic in a test IS the failure signal")]
-
     extern crate std;
 
     use alloc::{string::String, vec, vec::Vec};
@@ -1120,10 +1118,9 @@ mod planted {
 
     /// `left` and `right` read alone as dates, every unspaced form is left
     /// out of rule 1, every other form is read, and they agree.
+    #[track_caller]
     fn assert_only_unspaced_left_out(left: &str, right: &str, language: Language) {
-        let Some(forms) = observe_range_forms(left, right, language) else {
-            panic!("{left:?} {right:?} are two dates");
-        };
+        let forms = observe_range_forms(left, right, language).expect("the sides are two dates");
         let read: Vec<&String> = forms.iter().map(|form| &form.0).collect();
         let unspaced = unspaced_forms(left, right);
         let mut expected = range_forms(left, right, language);
@@ -1382,9 +1379,7 @@ mod planted {
 
     #[test]
     fn options_are_observed_one_at_a_time() {
-        let Some(century) = Century::new(1700) else {
-            panic!("1700 is a century");
-        };
+        let century = Century::new(1700).expect("1700 is a century");
         let observation = observe_options("the 80s", Language::English, century);
         assert_eq!(observation.input, "the 80s");
         assert_eq!(observation.default, read(&["188X", "198X"]));
@@ -1451,8 +1446,9 @@ mod planted {
         vec![(String::from("a"), first), (String::from("b"), second)]
     }
 
+    #[track_caller]
     fn parsed(edtf: &str) -> Edtf {
-        Edtf::parse(edtf).unwrap_or_else(|error| panic!("{edtf:?}: {error:?}"))
+        Edtf::parse(edtf).expect("the fixture is EDTF")
     }
 
     #[test]
@@ -1578,7 +1574,7 @@ mod planted {
             default: read(&["188X", "198X"]),
             notes,
             chosen: vec![(
-                Choice::DefaultCentury(Century::new(1900).unwrap_or_else(|| panic!("a century"))),
+                Choice::DefaultCentury(Century::new(1900).expect("1900 is a century")),
                 chosen,
             )],
         }
