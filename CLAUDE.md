@@ -10,6 +10,8 @@ into every deployment shape: a WebAssembly bundle (`edtf-wasm`), a Postgres
 extension via pgrx (`edtf-postgres`), and a CLI (`edtf-cli`); plus
 `edtf-normalize` (prose → EDTF, English + Russian tables) and
 `edtf-calendars` (Julian → Gregorian) sitting on the same core.
+`edtf-harness` is test tooling, never published: the weekly comparison of
+speed with the last release.
 
 The scanned ISO texts live in `spec/` (never committed). Every parsing
 judgement call is a numbered D-decision in `docs/spec-notes.md`; every
@@ -59,6 +61,9 @@ copied into this repository.
   filter
 - `mise run coverage:check` — the committed ratchet in `.coverage-floor`
 - `mise run bench` — the criterion benchmarks the README quotes
+- `mise run audit:speed` — each `edtf` command's time against the last
+  release's, both built here; red above twice as slow. Weekly, by the
+  `own-audits` workflow, never in the gate. Run nothing heavy beside it
 - `mise run wasm:pack` — the wasm artifact, as the npm-ready package
 
 ### Postgres extension
