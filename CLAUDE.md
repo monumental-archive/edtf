@@ -147,8 +147,9 @@ writes any missing seed; a crash the fuzzer finds is committed beside them.
 - A commit's scope names a shipped part: `core`, `calendars`, `normalize`,
   `cli`, `wasm` or `postgres`, or `deps` or `canon` for a dependency or
   canon bump. Internal work (tests, CI, the fuzz targets, the release path)
-  takes a type and no scope: `test: …`, `ci: …`. The list is
-  `ORG_COMMIT_SCOPES` in `mise.toml`, and the commit lint refuses any other.
+  takes a type and no scope: `test: …`, `ci: …`. The parts are listed in
+  `ORG_COMMIT_SCOPES` in `mise.toml`, and the commit lint refuses any
+  scope that is neither a part, `deps` nor `canon`.
 - Branch from `origin/main`; PRs are squash-merged, so the PR title and body
   become the permanent commit.
 - Releases go through the org's two-phase path: `release.yml` derives the
