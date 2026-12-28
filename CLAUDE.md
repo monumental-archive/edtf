@@ -50,7 +50,7 @@ Consequences worth knowing before you reach for a knob:
 - `THIRD-PARTY-LICENSES/<crate>@<version>/` holds the licence text of each
   crate compiled into the extension that ships none. The release refuses such
   a crate without one, so a bump of `pgrx` or `seahash` moves its directory
-  and its `REUSE.toml` annotation too.
+  too.
 
 ## Code standard
 
