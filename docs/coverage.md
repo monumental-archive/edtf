@@ -7,7 +7,7 @@ repository. `.coverage-floor` is derived state, one floor per leg
 
 ```bash
 mise run coverage:check   # the gate: refuses a measurement below the floor
-mise run coverage:report  # writes lcov.info for the Codecov badge feed
+mise run coverage:adopt   # measures, and writes the floors that follow
 ```
 
 Do not hand-edit `.coverage-floor`. `coverage:check` refuses a floor that
@@ -19,22 +19,21 @@ sees.
 
 ## What is measured, and what is not
 
-`edtf-postgres` is excluded, declared as `COVERAGE_EXCLUDE` in `mise.toml`.
-The reason is the same one that keeps it out of `test` and `lint:rust`: its
-`pg15`–`pg19` features are mutually exclusive and it needs an initialised
-`$PGRX_HOME`, so `cargo llvm-cov` over the workspace has no data for it and
-would report a false gap.
+`edtf-postgres` is not in the `rust` figure. The belt finds the workspace's
+pgrx extensions from their manifests and leaves them out of that leg: an
+extension's code runs inside the Postgres backend, so no other suite can
+reach it, and its lines would read as uncovered.
 
-That is not a hole in the evidence, it is a different instrument. The
-extension is built and tested for real at RELEASE time, by the canon's
-pgrx-extension class: every declared Postgres major, in its own container,
-plus the `ALTER EXTENSION UPDATE` reachability proof that
-`lint:pg-upgrade-path` also runs in the gate.
+That is not a hole in the evidence, it is a leg of its own. `test:pgrx`
+runs the extension's suite in the gate at every declared Postgres major,
+measures each run, and holds it to that major's floor, `pgrx-pg15` to
+`pgrx-pg19`. The release builds and tests the extension again, each major
+in its own container.
 
 ## The number
 
-The floor is a line coverage percentage measured by `cargo llvm-cov
---workspace --locked --exclude edtf-postgres` — the stable toolchain, no
+The `rust` floor is a line coverage percentage, measured with cargo-llvm-cov
+in the one run `mise run test` makes of the suite — the stable toolchain, no
 `--branch`. A previous incarnation of this repository asserted a stricter
 invariant (zero uncovered lines and zero untaken branch sides, measured
 under a pinned nightly). That measurement is not what gates now; if it is
