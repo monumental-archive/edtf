@@ -60,7 +60,7 @@ repository = "https://github.com/monumental-archive/edtf"
 
 # Lint canon: the manifest levels below are this workspace's own. The
 # org's clippy and rustfmt knobs are delivered by the toolbelt at run
-# time (ORG_BELT_DIR) and are deliberately not copied here — lint:rust
+# time and are deliberately not copied here — lint:rust
 # refuses a repo-local clippy.toml or rustfmt.toml outright.
 # Manifest levels are warn; the clippy hook and CI escalate with -D warnings.
 [workspace.lints.rust]

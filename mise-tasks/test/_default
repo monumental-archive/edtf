@@ -1,4 +1,14 @@
 #!/usr/bin/env bash
+#MISE description="The workspace test suite, every feature, minus the extension"
+#MISE depends=["test:doc"]
+#MISE mise_env="rust"
+#
+# --all-features across edtf-postgres is a hard error (its pg majors are
+# mutually exclusive) and it needs a live Postgres regardless, so it is
+# excluded here exactly as it is from the coverage legs. The extension's
+# own suite is `test:pgrx`, the belt's, in the gate, and the release
+# proves it per major in the extension class's containers. nextest
+# runs no doctests, so they are `test:doc`, a gate row of their own.
 set -euo pipefail
-"${ORG_PYTHON:?${ORG_PYTHON_UNSET}}" -I "${ORG_CANON_DIR:?}" measured \
+mise run belt -- measured \
   cargo nextest run --workspace --locked --all-features --exclude edtf-postgres

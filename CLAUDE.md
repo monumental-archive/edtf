@@ -21,22 +21,36 @@ extend them rather than deciding ad hoc in a code comment.
 
 This repository is part of `monumental-archive` and conforms to it. The
 linters, their configs and the CI gate are **not defined here**: they arrive
-from the org toolbelt (`monumental-archive/.github`), pinned by SHA in
-`.github/workflows/ci.yml`. Read that repository's CLAUDE.md and
-`docs/migration-playbook.md` before changing anything under `.github/`.
+from the org toolbelt (`monumental-archive/.github`), pinned by one SHA in
+the workflows, `mise.toml` and each `mise.<env>.toml`. Read that
+repository's CLAUDE.md and `docs/migration-playbook.md` before changing
+anything under `.github/`.
 
 Consequences worth knowing before you reach for a knob:
 
 - `mise run ci` is the whole gate, and is exactly what CI runs — same tools,
-  same versions, same order, from the same lockfile.
+  same versions, same order, from the same lockfiles.
 - There is **no repo-local clippy or rustfmt config**, deliberately.
   `lint:rust` refuses one: the knobs are org policy, delivered at run time.
   A setting this repo genuinely needs is argued into the canon.
 - Suppressions are `#[expect(..., reason = "…")]` at the narrowest scope the
   reason is true at, never `#[allow]` and never a whole clippy group. An
   `#[expect]` errors the moment it stops being needed, which is the point.
-- `mise.toml` holds only what is repo-shaped: the toolchain pins, the build
-  inputs each release class needs, and this repo's own tasks.
+- `mise.toml` includes the belt and holds the `[env]` its tasks read. This
+  repo's own pins sit in the environment file of the work that starts them:
+  the toolchains, `cargo-auditable` and `wasm-pack` in `mise.rust.toml`,
+  Postgres and `cargo-pgrx` in `mise.pgrx.toml`, node in
+  `mise.typescript.toml`. Its own tasks are the files of `mise-tasks/`, each
+  naming its environment in its header (`#MISE mise_env="rust"`).
+- The workflows, `.editorconfig`, `CODEOWNERS`, `lefthook.yml`,
+  `.miserc.toml`, `mise.linux.toml`, `.config/mise/conf.d/canon.toml`,
+  `SECURITY-INSIGHTS.yml` and the "Code standard" section below are written by
+  `mise run fix` from the canon and `.github/canon.toml`. Change a workflow's
+  inputs there, never in the workflow.
+- `THIRD-PARTY-LICENSES/<crate>@<version>/` holds the licence text of each
+  crate compiled into the extension that ships none. The release refuses such
+  a crate without one, so a bump of `pgrx` or `seahash` moves its directory
+  and its `REUSE.toml` annotation too.
 
 ## Code standard
 
@@ -48,6 +62,10 @@ Read both before writing or reviewing code here. They are not
 copied into this repository.
 
 ## Commands
+
+A task installs the tools of its environment the first time it runs. A bare
+`cargo` command below needs the `rust` environment: `export MISE_ENV=rust`
+in the shell, or start it with `MISE_ENV=rust mise x --`.
 
 - `mise run ci` — the full gate (every `lint:*`, then `test`)
 - `mise run test` — `cargo nextest run --workspace --locked

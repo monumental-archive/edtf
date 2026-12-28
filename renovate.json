@@ -1,9 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>monumental-archive/.github#v5.5.1"],
+  "extends": ["github>monumental-archive/.github#v6.0.0"],
   "packageRules": [
     {
-      "description": "pgrx moves in lockstep: the crate deps plus the cargo-pgrx build input pinned in mise.toml, which must equal them",
+      "description": "pgrx moves in lockstep: the crate deps plus the cargo-pgrx build input pinned in mise.pgrx.toml, which must equal them",
       "matchPackageNames": ["pgrx", "pgrx-tests", "cargo-pgrx"],
       "groupName": "pgrx"
     }

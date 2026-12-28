@@ -1,0 +1,27 @@
+# What a Postgres extension is built and tested with (#3460). The belt holds
+# none of it: the pins are this repository's, and its pgrx tasks name
+# `rust,pgrx`, so cargo-pgrx is built where one runs and on no other row.
+
+[tools]
+# Build input of the pgrx-extension class; must equal the pgrx version
+# Cargo.lock resolves.
+"cargo:cargo-pgrx" = "0.20.1"
+# The Postgres edtf-postgres is compiled and tested against in the gate,
+# one entry per major the crate's features declare (.github#813). The
+# belt derives the majors from Cargo.toml and reds if a declared one is
+# not pinned here.
+"aqua:theseus-rs/postgresql-binaries" = [
+  "19.0.0",
+  "18.7.0",
+  "17.12.0",
+  "16.16.0",
+  "15.20.0",
+]
+# ICU's headers, for building edtf-postgres on a Mac: the prebuilt
+# Postgres is built against ICU and ships no headers, and pgrx binds
+# every Postgres header from 0.19.3. macOS only — the runner has
+# libicu-dev. The belt holds this to the major Postgres was built
+# against, so it moves with the Postgres pin above, never on its own.
+"github:unicode-org/icu" = { version = "79.1", version_prefix = "release-", asset_pattern = "icu4c-*-sources.tgz", os = [
+  "macos",
+] }

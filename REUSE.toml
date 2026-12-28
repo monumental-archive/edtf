@@ -13,3 +13,34 @@ path = "**"
 precedence = "closest"
 SPDX-FileCopyrightText = "Copyright (c) the edtf contributors"
 SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+# The licence texts of the crates compiled into edtf-postgres that ship no
+# licence file, one directory for each crate at the version Cargo.lock
+# resolves, unedited: a release copies them beside the extension. pgrx's is
+# the LICENSE at the root of its repository, at its tag v0.20.1.
+[[annotations]]
+path = [
+  "THIRD-PARTY-LICENSES/pgrx@0.20.1/**",
+  "THIRD-PARTY-LICENSES/pgrx-macros@0.20.1/**",
+  "THIRD-PARTY-LICENSES/pgrx-pg-sys@0.20.1/**",
+  "THIRD-PARTY-LICENSES/pgrx-sql-entity-graph@0.20.1/**",
+]
+precedence = "override"
+SPDX-FileCopyrightText = [
+  "Portions Copyright 2019-2021 ZomboDB, LLC.",
+  "Portions Copyright 2021-2023 Technology Concepts & Design, Inc.",
+  "Portions Copyright 2023 PgCentral Foundation, Inc.",
+]
+SPDX-License-Identifier = "MIT"
+
+# seahash's text, which its maintainers added after 4.1.0 (their commit
+# 3088c5c9), has no copyright line of its own: these are the two authors
+# its Cargo.toml names.
+[[annotations]]
+path = "THIRD-PARTY-LICENSES/seahash@4.1.0/**"
+precedence = "override"
+SPDX-FileCopyrightText = [
+  "ticki <ticki@users.noreply.github.com>",
+  "Tom Almeida <tom@tommoa.me>",
+]
+SPDX-License-Identifier = "MIT"

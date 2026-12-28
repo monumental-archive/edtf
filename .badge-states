@@ -13,7 +13,10 @@
 # reuse: registered 2026-11-14 at the org path. The pre-transfer
 # registration named github.com/CarlAllenn/edtf, and api.reuse.software
 # binds the badge to that URL, so the org path needed its own.
+# licence: REUSE.toml also names MIT alone, for the crates' licence texts
+# under THIRD-PARTY-LICENSES/, so which expression is this project's is said here.
 crates edtf-core
 npm edtf-wasm
 bestpractices 13992
 reuse registered
+licence MIT OR Apache-2.0

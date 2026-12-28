@@ -1,3 +1,5 @@
 #!/usr/bin/env bash
+#MISE description="The criterion benchmarks whose numbers the README publishes"
+#MISE mise_env="rust"
 set -euo pipefail
 cargo bench -p edtf-core --bench core

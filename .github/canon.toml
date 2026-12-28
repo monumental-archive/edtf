@@ -1,0 +1,51 @@
+# What this repository tells the canon's files. `mise run fix` writes
+# them from here; nobody edits them by hand.
+#
+# Each table is a workflow the repository runs, named for its file in
+# workflow-templates/ of monumental-archive/.github. Its keys are the
+# inputs the workflow passes, with the repository's reasons as comments
+# beside them; an empty table passes none.
+default-branch = "main"
+
+[workflows."ci.yml"]
+
+[workflows."deep-tests.yml"]
+
+[workflows."dependencies.yml"]
+
+[workflows."dependency-review.yml"]
+
+[workflows."level.yml"]
+tracks = "build source dependency"
+
+[workflows."mutants.yml"]
+
+[workflows."own-audits.yml"]
+
+[workflows."public-api.yml"]
+
+[workflows."publish.yml"]
+# The maximal spread in the org: six crates, the CLI binary, the
+# extension across every supported major (with its FROM scratch
+# artifact images), and the npm package.
+classes = "rust-crate,rust-binary,pgrx-extension,wasm-npm"
+# wasm-npm: the crate wasm-pack builds, and the scope it publishes
+# under. First publish of @monumental-archive/edtf-wasm is manual.
+crate-dir = "crates/edtf-wasm"
+npm-scope = "monumental-archive"
+# pgrx-extension: the extension crate and the majors it supports.
+extension-crate-dir = "crates/edtf-postgres"
+pg-majors = "15,16,17,18,19"
+# The record's licence and creators come from CITATION.cff, which
+# lint:citation requires wherever this is true.
+mint-doi = true
+
+[workflows."records.yml"]
+
+[workflows."release.yml"]
+
+[workflows."scorecard.yml"]
+
+[workflows."security-release.yml"]
+
+[workflows."source-attest.yml"]

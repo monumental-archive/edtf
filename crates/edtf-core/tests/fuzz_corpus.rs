@@ -56,7 +56,8 @@ const TARGETS: [(&str, Seeds); 3] = [
 static COMMITTED: Mutex<()> = Mutex::new(());
 
 /// The command that rewrites missing seeds, quoted in every failure.
-const REMEDY: &str = "EDTF_WRITE_FUZZ_CORPUS=1 cargo test -p edtf-core --test fuzz_corpus";
+const REMEDY: &str = "EDTF_WRITE_FUZZ_CORPUS=1 MISE_ENV=rust mise x -- cargo test \
+                      -p edtf-core --test fuzz_corpus";
 
 /// The committed corpora, one directory per target.
 fn committed_corpus() -> PathBuf {

@@ -16,7 +16,7 @@ use serde::Serialize;
 use crate::corpus::at;
 
 /// The command that rewrites the record, quoted in every failure.
-const REMEDY: &str = "EDTF_WRITE_OUTPUTS=1 cargo nextest run \
+const REMEDY: &str = "EDTF_WRITE_OUTPUTS=1 MISE_ENV=rust mise x -- cargo nextest run \
                       -p edtf-core --test outputs -p edtf-normalize --test outputs";
 
 /// One generated file.

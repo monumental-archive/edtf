@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+#MISE description="The workspace doctests, with the same arguments as `test`"
+#MISE mise_env="rust"
 set -euo pipefail
-"${ORG_PYTHON:?${ORG_PYTHON_UNSET}}" -I "${ORG_CANON_DIR:?}" measured \
+mise run belt -- measured \
   cargo test --doc --workspace --locked --all-features --exclude edtf-postgres
