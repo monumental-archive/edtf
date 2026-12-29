@@ -304,11 +304,11 @@ impl Masked {
             }
             if let Some(next) = self.months.next() {
                 self.month = next;
-                self.days = slot_values(self.mask.day(), day_candidates_of);
+                self.days = slot_values(self.mask.day(), |f| day_candidates_of(f).collect());
             } else {
                 let mask = self.mask.year();
                 self.year = self.years.find(|candidate| completes(*candidate, &mask))?;
-                self.months = slot_values(self.mask.month(), month_candidates_of);
+                self.months = slot_values(self.mask.month(), |f| month_candidates_of(f).collect());
             }
         }
     }

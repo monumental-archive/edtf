@@ -22,8 +22,7 @@
 //! - Open interval ends (`..`) are infinite; unknown ends (empty) are
 //!   [`Bound::Unknown`].
 
-use alloc::{vec, vec::Vec};
-use core::fmt;
+use core::{fmt, ops::RangeInclusive};
 
 use crate::types::{
     Date, DateField, Edtf, Interval, IntervalEndpoint, Set, SetElement, ValueError, Year, YearKind,
@@ -278,12 +277,15 @@ pub(crate) fn completion_span(
     month: Option<DateField>,
     day: Option<DateField>,
 ) -> Option<(BoundDate, BoundDate)> {
-    let first_in = |y| extremum_in_year(y, month, day, true);
-    let last_in = |y| extremum_in_year(y, month, day, false);
+    let in_year = |y| span_in_year(y, month, day);
     match (year.kind(), year.value()) {
         (_, Some(value)) => {
-            let (first, last) = significant_range(value, year.significant_digits(), year.width())?;
-            Some((first_in(first)?, last_in(last)?))
+            let Some(kept) = year.significant_digits() else {
+                return in_year(value);
+            };
+            let (first, last) = significant_range(value, kept, year.width())?;
+            let ((earliest, _), (_, latest)) = (in_year(first)?, in_year(last)?);
+            Some((earliest, latest))
         }
         (
             YearKind::Standard {
@@ -293,8 +295,8 @@ pub(crate) fn completion_span(
             None,
         ) => {
             let years = matching_years(digits)?;
-            let earliest = years.clone().find_map(first_in)?;
-            let latest = years.rev().find_map(last_in)?;
+            let (earliest, _) = years.clone().find_map(in_year)?;
+            let (_, latest) = years.rev().find_map(in_year)?;
             Some((earliest, latest))
         }
         // Only a four-digit year is masked.
@@ -302,15 +304,12 @@ pub(crate) fn completion_span(
     }
 }
 
-/// The year range denoted by a value with `S<precision>` significant digits
+/// The year range denoted by a value with `S<kept>` significant digits
 /// over a `width`-digit form (ISO 8601-2 §4.4.3): keep the leading
-/// `precision` digits, sweep the rest 0..9. A year has at most 18 digits
+/// `kept` digits, sweep the rest 0..9. A year has at most 18 digits
 /// (decision D30), so the sweep tops out at `10^18 - 1` and fits `i64`;
 /// `None` is a range outside `i64`, or more digits kept than the form has.
-fn significant_range(value: i64, precision: Option<u32>, width: u32) -> Option<(i64, i64)> {
-    let Some(kept) = precision else {
-        return Some((value, value));
-    };
+fn significant_range(value: i64, kept: u32, width: u32) -> Option<(i64, i64)> {
     let modulus = 10_i64.checked_pow(width.checked_sub(kept)?)?;
     let magnitude = value.checked_abs()?;
     let low = magnitude.checked_sub(magnitude.rem_euclid(modulus))?;
@@ -362,92 +361,84 @@ fn matching_years(digits: [Option<u8>; 4]) -> Option<impl DoubleEndedIterator<It
     Some((filled(0)?..=filled(9)?).filter(matches))
 }
 
-/// Earliest (`ascending`) or latest day within year `y` matching a date's
-/// month and day, if the year admits one. Almost every pattern
-/// resolves in the first year asked; only a February 29 that year lacks
-/// sends the caller on to the next completion. A season starts on the
-/// first day of its first month and ends on the last day of its last, in
-/// the next year when it wraps (D12).
-fn extremum_in_year(
+/// Earliest and latest day within year `y` matching a date's month and day,
+/// if the year admits one. Almost every pattern resolves in the first year
+/// asked; only a February 29 that year lacks sends the caller on to the
+/// next completion. A season starts on the first day of its first month and
+/// ends on the last day of its last, in the next year when it wraps (D12).
+fn span_in_year(
     y: i64,
     month_field: Option<DateField>,
     day_field: Option<DateField>,
-    ascending: bool,
-) -> Option<BoundDate> {
+) -> Option<(BoundDate, BoundDate)> {
     let Some(month) = month_field else {
-        return Some(if ascending {
-            BoundDate::first_of_year(y)
-        } else {
-            BoundDate::last_of_year(y)
-        });
+        return Some((BoundDate::first_of_year(y), BoundDate::last_of_year(y)));
     };
     if let Some(code) = month.value().filter(|code| *code > 12) {
         let (first, last, wraps) = season_months(code)?;
-        if ascending {
-            return Some(BoundDate {
+        let end_year = if wraps { y.checked_add(1)? } else { y };
+        return Some((
+            BoundDate {
                 year: y,
                 month: first,
                 day: 1,
-            });
-        }
-        let year = if wraps { y.checked_add(1)? } else { y };
-        return Some(BoundDate {
-            year,
-            month: last,
-            day: last_day(last, is_leap(year))?,
-        });
+            },
+            BoundDate {
+                year: end_year,
+                month: last,
+                day: last_day(last, is_leap(end_year))?,
+            },
+        ));
     }
-    let mut months = month_candidates_of(month);
-    if !ascending {
-        months.reverse();
-    }
-    for m in months {
-        let Some(day) = day_field else {
-            return Some(BoundDate {
-                year: y,
-                month: m,
-                day: if ascending {
-                    1
-                } else {
-                    last_day(m, is_leap(y))?
-                },
-            });
+    let on = |m: u8, day: u8| BoundDate {
+        year: y,
+        month: m,
+        day,
+    };
+    let in_month = |m: u8| {
+        let length = last_day(m, is_leap(y))?;
+        let (first, last) = match day_field {
+            None => (1, length),
+            Some(field) => ends(day_candidates_of(field).filter(|day| (1..=length).contains(day)))?,
         };
-        let mut days = day_candidates_of(day);
-        if !ascending {
-            days.reverse();
-        }
-        if let Some(dd) = days
-            .into_iter()
-            .find(|dd| last_day(m, is_leap(y)).is_some_and(|last| *dd <= last))
-        {
-            return Some(BoundDate {
-                year: y,
-                month: m,
-                day: dd,
-            });
-        }
-    }
-    None
+        Some((on(m, first), on(m, last)))
+    };
+    let ((earliest, _), (_, latest)) = ends(month_candidates_of(month).filter_map(in_month))?;
+    Some((earliest, latest))
 }
 
-/// Every month value a (possibly masked) month field admits: its own value
-/// when specified, else the calendar months 01–12 its digits match (D14).
-pub(crate) fn month_candidates_of(f: DateField) -> Vec<u8> {
-    f.value().map_or_else(
-        || (1..=12).filter(|v| field_matches(f, *v)).collect(),
-        |v| vec![v],
-    )
+/// The first and the last of `values`: one value is both.
+fn ends<T>(mut values: impl DoubleEndedIterator<Item = T>) -> Option<(T, T)>
+where
+    T: Copy,
+{
+    let first = values.next()?;
+    Some((first, values.next_back().unwrap_or(first)))
 }
 
-/// Every day value a (possibly masked) day field admits: its own value when
-/// it is 1–31, else the days 1–31 its digits match.
-pub(crate) fn day_candidates_of(f: DateField) -> Vec<u8> {
-    match f.value() {
-        Some(v) if (1..=31).contains(&v) => vec![v],
-        Some(_) => Vec::new(),
-        None => (1..=31).filter(|v| field_matches(f, *v)).collect(),
-    }
+/// Every month value a (possibly masked) month field admits, ascending: its
+/// own value when specified, else the calendar months 01–12 its digits match
+/// (D14).
+pub(crate) fn month_candidates_of(f: DateField) -> impl DoubleEndedIterator<Item = u8> {
+    candidates_of(f, 1..=12)
+}
+
+/// Every day value a (possibly masked) day field admits, ascending: its own
+/// value when specified, else the days 1–31 its digits match. Whether the
+/// month has the day is the caller's question.
+pub(crate) fn day_candidates_of(f: DateField) -> impl DoubleEndedIterator<Item = u8> {
+    candidates_of(f, 1..=31)
+}
+
+/// A field's own value when specified, else the values of `calendar` its
+/// digits match.
+fn candidates_of(
+    f: DateField,
+    calendar: RangeInclusive<u8>,
+) -> impl DoubleEndedIterator<Item = u8> {
+    f.value()
+        .map_or(calendar, |v| v..=v)
+        .filter(move |v| field_matches(f, *v))
 }
 
 /// Whether a concrete value matches a field's digits, masked positions free.
@@ -534,8 +525,8 @@ mod tests {
     // both ends negated, so the range still reads low to high.
     #[test]
     fn significant_range_splits_on_the_sign_at_zero() {
-        assert_eq!(significant_range(0, Some(2), 4), Some((0, 99)));
-        assert_eq!(significant_range(-1985, Some(2), 4), Some((-1999, -1900)));
+        assert_eq!(significant_range(0, 2, 4), Some((0, 99)));
+        assert_eq!(significant_range(-1985, 2, 4), Some((-1999, -1900)));
     }
 
     // `season_months` answers for the 21..=41 codes validation admits;

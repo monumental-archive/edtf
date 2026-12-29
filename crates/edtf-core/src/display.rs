@@ -9,15 +9,11 @@
 //! yields a semantically identical value; spellings that mean the same
 //! thing (`?2004-?06-?11` vs `2004-06-11?`) normalize to one form.
 
-use alloc::vec::Vec;
-use core::{
-    fmt::{self, Display, Formatter, Write as _},
-    iter,
-};
+use core::fmt::{self, Display, Formatter, Write as _};
 
 use crate::types::{
-    Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Qualifier, Set, SetElement,
-    SetKind, Time, Year, YearKind,
+    Date, DateTime, Edtf, Interval, IntervalEndpoint, Qualifier, Set, SetElement, SetKind, Time,
+    Year, YearKind,
 };
 
 impl Display for Edtf {
@@ -47,23 +43,6 @@ fn write_qualifier(f: &mut Formatter<'_>, q: Qualifier) -> fmt::Result {
     qual_symbol(q).map_or(Ok(()), |symbol| f.write_char(symbol))
 }
 
-/// One hyphen-separated part of a date, without its qualifier.
-enum Part<'date> {
-    /// The year, in the form it was written.
-    Year(&'date Year),
-    /// The month or the day.
-    Field(DateField),
-}
-
-impl Display for Part<'_> {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Year(year) => write_year(f, year),
-            Self::Field(field) => write_digits(f, &field.digits()),
-        }
-    }
-}
-
 /// The year's digits in the form the level requires, without its qualifier.
 fn write_year(f: &mut Formatter<'_>, year: &Year) -> fmt::Result {
     match year.kind() {
@@ -87,44 +66,34 @@ fn write_year(f: &mut Formatter<'_>, year: &Year) -> fmt::Result {
 
 /// Each digit in turn, with `X` in every masked position.
 fn write_digits(f: &mut Formatter<'_>, digits: &[Option<u8>]) -> fmt::Result {
-    digits.iter().try_for_each(|digit| match digit {
-        Some(value) => write!(f, "{value}"),
-        None => f.write_char('X'),
+    digits.iter().try_for_each(|digit| {
+        f.write_char(digit.map_or('X', |value| char::from(b'0'.saturating_add(value))))
     })
-}
-
-/// Index of the last leading part sharing the year's qualifier `q0` — the
-/// reach of one group marker. The first part is the year itself, so a
-/// uniformly qualified date's marker reaches its last part.
-fn qualified_prefix_end<T>(parts: &[(T, Qualifier)], q0: Qualifier) -> usize {
-    parts.iter().skip(1).take_while(|(_, q)| *q == q0).count()
 }
 
 impl Display for Date {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let year = self.year();
-        let q0 = year.qualifier();
-        let fields = [self.month(), self.day()].into_iter().flatten();
-        let parts: Vec<(Part<'_>, Qualifier)> = iter::once((Part::Year(&year), q0))
-            .chain(fields.map(|field| (Part::Field(field), field.qualifier())))
-            .collect();
-
-        // The longest prefix sharing the year's qualifier takes one group
-        // marker after it; each part beyond it takes its own, on its left.
-        // A uniformly qualified date's prefix spans every part, so it gets
-        // one trailing symbol; an unqualified part gets none.
-        let prefix_end = qualified_prefix_end(&parts, q0);
-        for (i, (part, q)) in parts.iter().enumerate() {
-            if i > 0 {
-                f.write_char('-')?;
+        // The longest run of leading parts sharing the year's qualifier takes
+        // one group marker after it; each part beyond it takes its own, on
+        // its left. A uniformly qualified date's run is the whole date, so it
+        // gets one trailing symbol; an unqualified part gets none.
+        let group = year.qualifier();
+        let mut in_group = true;
+        write_year(f, &year)?;
+        for field in [self.month(), self.day()].into_iter().flatten() {
+            if in_group && field.qualifier() != group {
+                write_qualifier(f, group)?;
+                in_group = false;
             }
-            if i > prefix_end {
-                write_qualifier(f, *q)?;
+            f.write_char('-')?;
+            if !in_group {
+                write_qualifier(f, field.qualifier())?;
             }
-            part.fmt(f)?;
-            if i == prefix_end {
-                write_qualifier(f, q0)?;
-            }
+            write_digits(f, &field.digits())?;
+        }
+        if in_group {
+            write_qualifier(f, group)?;
         }
         Ok(())
     }
@@ -204,9 +173,10 @@ impl Display for Set {
 
 #[cfg(test)]
 mod tests {
-    use alloc::{format, string::String};
+    use alloc::format;
 
     use super::*;
+    use crate::types::DateField;
 
     const UNCERTAIN: Qualifier = Qualifier {
         uncertain: true,
@@ -218,27 +188,6 @@ mod tests {
     #[test]
     fn unqualified_has_no_symbol() {
         assert_eq!(qual_symbol(Qualifier::default()), None);
-    }
-
-    /// The prefix scan's length guard: parts that all share `q0` walk to the
-    /// last index instead of indexing past the end. `Display for Date` hands
-    /// it such a slice for every uniformly qualified date.
-    #[test]
-    fn prefix_scan_stops_at_the_final_part() {
-        let uniform = [
-            (String::from("2004"), UNCERTAIN),
-            (String::from("06"), UNCERTAIN),
-            (String::from("11"), UNCERTAIN),
-        ];
-        assert_eq!(qualified_prefix_end(&uniform, UNCERTAIN), 2);
-
-        // A mixed shape, for contrast: the scan stops before the day.
-        let mixed = [
-            (String::from("2004"), UNCERTAIN),
-            (String::from("06"), UNCERTAIN),
-            (String::from("11"), Qualifier::default()),
-        ];
-        assert_eq!(qualified_prefix_end(&mixed, UNCERTAIN), 1);
     }
 
     /// A date whose every part carries the same qualifier renders as its

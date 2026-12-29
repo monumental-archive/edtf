@@ -297,25 +297,36 @@ impl Each {
     /// Returns false if the input was refused, its line not written, or its
     /// prose a `noMatch`.
     fn apply(self, input: &str, out: &mut impl Write, err: &mut impl Write) -> bool {
-        let parse = || Edtf::parse(input).map_err(|error| error.to_string());
         let result = match self {
             // A Julian date, not an EDTF expression: `edtf-calendars` reads it.
             Self::FromJulian => edtf_calendars::parse_julian(input)
                 .and_then(|(year, month, day)| edtf_calendars::convert(year, month, day))
                 .map(|value| value.to_string())
                 .map_err(|error| error.to_string()),
-            Self::Validate => {
-                parse().map(|parsed| format!("{input}: ok (level {})", parsed.level()))
-            }
-            Self::Canonical => parse().map(|parsed| parsed.to_string()),
-            Self::Level => parse().map(|parsed| parsed.level().to_string()),
-            Self::Info => parse().map(|parsed| json_line(input, json!(parsed.summary()))),
+            Self::Validate => parsed(input, |edtf| {
+                format!("{input}: ok (level {})", edtf.level())
+            }),
+            Self::Canonical => parsed(input, Edtf::to_string),
+            Self::Level => parsed(input, |edtf| edtf.level().to_string()),
+            Self::Info => parsed(input, |edtf| json_line(input, json!(edtf.summary()))),
             Self::Normalize(options) => return normalize(input, options, out),
         };
         match result {
             Ok(line) => writeln!(out, "{line}").is_ok(),
             Err(error) => refuse(err, format_args!("{input}: {error}")),
         }
+    }
+}
+
+/// What `print` makes of the EDTF expression `input`.
+///
+/// # Errors
+///
+/// The parser's words, when `input` is not one.
+fn parsed(input: &str, print: impl FnOnce(&Edtf) -> String) -> Result<String, String> {
+    match &Edtf::parse(input) {
+        Ok(edtf) => Ok(print(edtf)),
+        Err(error) => Err(error.to_string()),
     }
 }
 
