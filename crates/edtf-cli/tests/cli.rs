@@ -287,13 +287,14 @@ fn unknown_command() {
     assert!(run.stderr.contains("USAGE"));
 }
 
+/// A bad line is never skipped without a word. Before #552 it ended the
+/// reading, and `1991` was not read.
 #[test]
-fn stdin_read_errors_fail_the_run() {
-    // Invalid UTF-8 makes `lines()` return an Err — the run must stop with
-    // a diagnostic rather than skipping silently.
-    let run = edtf_reading(&["validate", "-"], b"\xff\xfe\n").expect("edtf runs");
-    assert!(!run.success);
-    assert!(run.stderr.contains("stdin:"));
+fn a_non_utf8_line_is_reported_and_the_rest_are_read() {
+    let run = edtf_reading(&["canonical"], b"1990\n\xff\n1991\n").expect("edtf runs");
+    assert_eq!(run.code, Some(1_i32), "stderr: {}", run.stderr);
+    assert_eq!(run.stderr, "\u{fffd}: not valid UTF-8\n");
+    assert_eq!(run.stdout, "1990\n1991\n");
 }
 
 #[test]

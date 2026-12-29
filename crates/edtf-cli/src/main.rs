@@ -18,6 +18,9 @@
 //! all, stdin is read. Handy for validating whole data files:
 //! `cut -f3 dates.tsv | edtf validate -`. `relation` reads no stdin.
 //!
+//! An input that is not UTF-8, argument or line of stdin, is reported and
+//! fails the run, and the inputs after it are still read.
+//!
 //! A leading `--` after the command is skipped; inputs that begin with
 //! `-` need no `--`.
 //!
@@ -32,6 +35,9 @@
 //!
 //! [Stability]: https://github.com/monumental-archive/edtf#stability
 
+extern crate alloc;
+
+use alloc::borrow::Cow;
 use core::fmt::Arguments;
 use std::{
     env::args_os,
@@ -60,6 +66,9 @@ USAGE:
 
     a leading '--' after the command is skipped; inputs that begin with
     '-' need no '--'. For normalize a leading '--' ends the options.
+
+    an input that is not UTF-8, argument or line of stdin, is reported
+    and fails the run; the inputs after it are still read.
 
 COMMANDS:
     validate     check inputs; exit 0 only if every input is valid EDTF
@@ -330,16 +339,19 @@ fn parsed(input: &str, print: impl FnOnce(&Edtf) -> String) -> Result<String, St
     }
 }
 
-/// The text of one argument, or its diagnostic to `err` if it is not UTF-8.
-fn text<'args>(argument: &'args OsStr, err: &mut impl Write) -> Option<&'args str> {
-    let decoded = argument.to_str();
-    if decoded.is_none() {
-        refuse(
-            err,
-            format_args!("{}: not valid UTF-8", argument.to_string_lossy()),
-        );
+/// The text of one input, or its diagnostic to `err` if it is not UTF-8.
+///
+/// `decoded` is the input as a lossy decoder of the standard library gives
+/// it, which borrows an input that is UTF-8, and owns the text of one in
+/// which it had to put a U+FFFD.
+fn text<'input>(decoded: Cow<'input, str>, err: &mut impl Write) -> Option<&'input str> {
+    match decoded {
+        Cow::Borrowed(input) => Some(input),
+        Cow::Owned(lossy) => {
+            refuse(err, format_args!("{lossy}: not valid UTF-8"));
+            None
+        }
     }
-    decoded
 }
 
 /// Apply `each` to every operand in order: an input verbatim, or, at a `-`,
@@ -360,24 +372,37 @@ fn each_operand(
                 .take()
                 .is_none_or(|lines| each_line(each, lines, out, err))
         } else {
-            text(operand, err).is_some_and(|input| each.apply(input, out, err))
+            text(operand.to_string_lossy(), err).is_some_and(|input| each.apply(input, out, err))
         };
     }
     ok
 }
 
-/// Apply `each` to every non-empty line of `stdin`. A read error (bytes
-/// that are not UTF-8, say) ends the reading and fails the run.
-fn each_line(each: Each, stdin: impl BufRead, out: &mut impl Write, err: &mut impl Write) -> bool {
+/// Apply `each` to every non-empty line of `stdin`. A line ends at a line
+/// feed, or at a carriage return and a line feed. One that is not UTF-8 is
+/// an error, as such an operand is, and the next line is read. A read that
+/// fails ends the reading and fails the run.
+fn each_line(
+    each: Each,
+    mut stdin: impl BufRead,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> bool {
     let mut ok = true;
-    for read in stdin.lines() {
-        match read {
-            Ok(line) if line.is_empty() => {}
-            Ok(line) => ok &= each.apply(&line, out, err),
+    let mut read = Vec::new();
+    loop {
+        read.clear();
+        match stdin.read_until(b'\n', &mut read) {
+            Ok(0) => return ok,
+            Ok(_) => {}
             Err(error) => return refuse(err, format_args!("edtf: stdin: {error}")),
         }
+        let ([line @ .., b'\r', b'\n'] | [line @ .., b'\n'] | line) = read.as_slice();
+        if !line.is_empty() {
+            ok &= text(String::from_utf8_lossy(line), err)
+                .is_some_and(|input| each.apply(input, out, err));
+        }
     }
-    ok
 }
 
 /// `edtf relation <A> <B>`: print the three-valued temporal relation.
@@ -389,7 +414,7 @@ fn relation(rest: &[OsString], out: &mut impl Write, err: &mut impl Write) -> bo
         );
     };
     let mut parse = |operand: &OsStr| {
-        let input = text(operand, err)?;
+        let input = text(operand.to_string_lossy(), err)?;
         match Edtf::parse(input) {
             Ok(parsed) => Some(parsed),
             Err(error) => {
@@ -435,6 +460,7 @@ fn json_line(input: &str, mut summary: Value) -> String {
 #[cfg(test)]
 mod tests {
     use core::iter::repeat_n;
+    use std::io::{self, BufReader, Read};
 
     use proptest::prelude::*;
 
@@ -450,6 +476,11 @@ mod tests {
 
     /// Run the program on `args` with `stdin`, capturing both writers.
     fn edtf(args: &[impl AsRef<OsStr>], stdin: &[u8]) -> Ran {
+        edtf_reading(args, stdin)
+    }
+
+    /// The same, with any reader for stdin.
+    fn edtf_reading(args: &[impl AsRef<OsStr>], stdin: impl BufRead) -> Ran {
         let owned: Vec<OsString> = args.iter().map(|arg| arg.as_ref().to_owned()).collect();
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let code = run(&owned, stdin, &mut out, &mut err);
@@ -460,23 +491,39 @@ mod tests {
         }
     }
 
+    /// A reader that fails once, and is at its end after that.
+    struct FailsOnce(Option<io::Error>);
+
+    impl Read for FailsOnce {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            self.0.take().map_or(Ok(0), Err)
+        }
+    }
+
+    /// A stdin that gives `before`, fails to read once, and would then give
+    /// `behind`.
+    fn failing_between(before: &[u8], behind: &[u8]) -> impl BufRead {
+        let failure = FailsOnce(Some(io::Error::other("the disk is gone")));
+        before.chain(BufReader::new(failure)).chain(behind)
+    }
+
     /// `cmd` followed by `before`, then `inputs`, as one argument list.
     fn argv<'args>(
         cmd: &'args str,
         before: &[&'args str],
-        inputs: &'args [String],
-    ) -> Vec<&'args str> {
-        let mut args = vec![cmd];
-        args.extend_from_slice(before);
-        args.extend(inputs.iter().map(String::as_str));
+        inputs: &'args [impl AsRef<OsStr>],
+    ) -> Vec<&'args OsStr> {
+        let mut args = vec![OsStr::new(cmd)];
+        args.extend(before.iter().map(|&arg| OsStr::new(arg)));
+        args.extend(inputs.iter().map(AsRef::as_ref));
         args
     }
 
     /// The same inputs as stdin lines.
-    fn lines(inputs: &[String]) -> Vec<u8> {
+    fn lines(inputs: &[impl AsRef<OsStr>]) -> Vec<u8> {
         inputs
             .iter()
-            .flat_map(|input| format!("{input}\n").into_bytes())
+            .flat_map(|input| [input.as_ref().as_encoded_bytes(), b"\n"].concat())
             .collect()
     }
 
@@ -549,14 +596,36 @@ mod tests {
         })
     }
 
+    /// The same, and among them inputs that are not UTF-8, where an
+    /// argument can be one.
+    fn encoded_inputs() -> impl Strategy<Value = Vec<OsString>> {
+        let encoded = prop_oneof![
+            input().prop_map(OsString::from),
+            any_arg().prop_filter("no argument and no line", |arg| {
+                !arg.is_empty()
+                    && !arg
+                        .as_encoded_bytes()
+                        .iter()
+                        .any(|byte| b"\n\r\0".contains(byte))
+            }),
+        ]
+        .prop_filter("a `-` operand is stdin", |arg| arg != "-");
+        prop::collection::vec(encoded, 1..6).prop_filter("a leading `--` is the marker", |inputs| {
+            inputs.first().is_some_and(|first| first != "--")
+        })
+    }
+
     /// Whether `cmd` reads the first of `inputs` as an option: `normalize`
     /// alone has any, and only before its first input.
-    fn leads_with_an_option(cmd: &str, inputs: &[String]) -> bool {
+    fn leads_with_an_option(cmd: &str, inputs: &[impl AsRef<OsStr>]) -> bool {
         cmd == "normalize"
-            && inputs
-                .first()
-                .and_then(|first| first.split('=').next())
-                .is_some_and(|name| ["--lang", "--order", "--century"].contains(&name))
+            && inputs.first().is_some_and(|first| {
+                let argument = first.as_ref().to_string_lossy();
+                let name = argument
+                    .split_once('=')
+                    .map_or(&*argument, |(name, _)| name);
+                ["--lang", "--order", "--century"].contains(&name)
+            })
     }
 
     /// Each option of `normalize` or its absence, as the arguments that
@@ -694,19 +763,20 @@ mod tests {
         }
 
         /// The same non-empty inputs as arguments and as stdin lines (after
-        /// `-`, or after the bare command) print the same and exit alike.
+        /// `-`, or after the bare command) print the same and exit alike,
+        /// UTF-8 or not.
         #[test]
         fn arguments_and_stdin_lines_agree(
             cmd in command(),
-            inputs in inputs(),
+            inputs in encoded_inputs(),
             dash in any::<bool>(),
         ) {
             prop_assume!(!leads_with_an_option(cmd, &inputs));
-            let from_args = edtf(&argv(cmd, &[], &inputs), b"");
             let stdin_args: &[&str] = if dash { &[cmd, "-"] } else { &[cmd] };
-            let from_stdin = edtf(stdin_args, &lines(&inputs));
-            prop_assert_eq!(from_args.out, from_stdin.out);
-            prop_assert_eq!(from_args.success, from_stdin.success);
+            prop_assert_eq!(
+                edtf(&argv(cmd, &[], &inputs), b""),
+                edtf(stdin_args, &lines(&inputs))
+            );
         }
 
         /// One leading `--` after the command is dropped; a second is an
@@ -892,26 +962,73 @@ mod tests {
     /// Also where the first ended at a read error, with lines left behind it.
     #[test]
     fn a_second_dash_adds_nothing() {
-        for stdin in [&b"1990\n"[..], b"1990\n\xff\n1991\n"] {
-            for cmd in EACH {
-                assert_eq!(
-                    edtf(&[cmd, "1985", "-", "-"], stdin),
-                    edtf(&[cmd, "1985", "-"], stdin),
-                    "{cmd}"
-                );
-            }
+        for cmd in EACH {
+            assert_eq!(
+                edtf(&[cmd, "1985", "-", "-"], b"1990\n"),
+                edtf(&[cmd, "1985", "-"], b"1990\n"),
+                "{cmd}"
+            );
+            assert_eq!(
+                edtf_reading(
+                    &[cmd, "1985", "-", "-"],
+                    failing_between(b"1990\n", b"1991\n")
+                ),
+                edtf_reading(&[cmd, "1985", "-"], failing_between(b"1990\n", b"1991\n")),
+                "{cmd}"
+            );
         }
     }
 
     /// The inputs after the `-` are still handled, as after any other
-    /// input that fails; the lines behind the error are not.
+    /// input that fails; the line the failure cut short and those behind
+    /// it are not.
     #[test]
     fn a_read_error_fails_the_run_and_ends_stdin_alone() {
-        let run = edtf(&["canonical", "1985", "-", "1992"], b"1990\n\xff\n1991\n");
-        assert!(!run.success);
-        assert_eq!(run.out, "1985\n1990\n1992\n");
-        assert!(run.err.starts_with("edtf: stdin: "), "{}", run.err);
-        assert_eq!(run.err.lines().count(), 1, "{}", run.err);
+        assert_eq!(
+            edtf_reading(
+                &["canonical", "1985", "-", "1992"],
+                failing_between(b"1990\n1991", b"\n1993\n")
+            ),
+            Ran {
+                success: false,
+                out: "1985\n1990\n1992\n".to_owned(),
+                err: "edtf: stdin: the disk is gone\n".to_owned(),
+            }
+        );
+    }
+
+    /// The case of #552: a line that is not UTF-8 ended the reading.
+    #[test]
+    fn a_line_that_is_not_utf8_is_reported_and_the_next_is_read() {
+        assert_eq!(
+            edtf(&["canonical", "1985", "-", "1992"], b"1990\n\xff\n1991\n"),
+            Ran {
+                success: false,
+                out: "1985\n1990\n1991\n1992\n".to_owned(),
+                err: "\u{fffd}: not valid UTF-8\n".to_owned(),
+            }
+        );
+    }
+
+    /// One carriage return before a line feed ends the line with it; any
+    /// other is the line's own. The last line needs no line feed.
+    #[test]
+    fn a_line_ends_at_a_line_feed_or_crlf() {
+        assert_eq!(
+            edtf(&["canonical"], b"1990\r\n\r\n1991\r\n1992"),
+            Ran {
+                success: true,
+                out: "1990\n1991\n1992\n".to_owned(),
+                err: String::new(),
+            }
+        );
+        for stdin in [&b"1990\r\r\n"[..], b"1990\r"] {
+            assert_eq!(
+                edtf(&["canonical"], stdin),
+                edtf(&["canonical", "1990\r"], b""),
+                "{stdin:?}"
+            );
+        }
     }
 
     /// A `-` that is not an operand of a list command is an expression,
