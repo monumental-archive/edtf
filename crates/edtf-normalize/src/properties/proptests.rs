@@ -11,10 +11,11 @@ extern crate std;
 
 use core::ops::RangeInclusive;
 
-use alloc::{format, string::String, vec, vec::Vec};
+use alloc::{collections::BTreeSet, format, string::String, vec, vec::Vec};
 
 use edtf_core::{Edtf, SetElement, SetKind};
 use proptest::{
+    collection::vec,
     prelude::*,
     sample::{Index, select},
     strategy::Union,
@@ -197,6 +198,39 @@ fn optioned() -> impl Strategy<Value = (Options, String)> {
     })
 }
 
+/// A language and letters of its Roman numerals: a numeral, or any one to
+/// ten of the letters, each in either case and in Latin or a lookalike.
+fn roman_letters() -> impl Strategy<Value = (Language, String)> {
+    let any_letters = vec(select(vec!['I', 'V', 'X', 'L', 'C']), 1..=10)
+        .prop_map(|letters| letters.into_iter().collect::<String>());
+    let numeral = select(roman_numerals()).prop_map(|(_, numeral)| numeral);
+    (
+        language(),
+        prop_oneof![any_letters, numeral],
+        vec((any::<bool>(), any::<bool>()), 10),
+    )
+        .prop_map(|(language, letters, typing)| {
+            let rows = lang_for(language).roman_letters;
+            let typed = letters
+                .chars()
+                .zip(typing)
+                .map(|(latin, (lookalike, capital))| {
+                    let small = latin.to_ascii_lowercase();
+                    let letter = rows
+                        .iter()
+                        .find(|row| lookalike && row.1 == small)
+                        .map_or(small, |row| row.0);
+                    if capital {
+                        letter.to_uppercase().collect()
+                    } else {
+                        String::from(letter)
+                    }
+                })
+                .collect();
+            (language, typed)
+        })
+}
+
 // -----------------------------------------------------------------------
 // The rules, driven by proptest
 
@@ -265,6 +299,13 @@ proptest! {
     #[test]
     fn readings_are_honest((options, input) in optioned()) {
         check_honest(&observe_honest(&input, options));
+    }
+
+    #[test]
+    fn roman_letters_are_a_century_exactly_when_a_numeral((lang, letters) in roman_letters()) {
+        if let Some(observation) = observe_roman(&letters, lang) {
+            check_roman(&observation);
+        }
     }
 }
 
@@ -484,6 +525,47 @@ fn century_parts_partition_the_century() {
                 next = end + 1;
             }
             assert_eq!(next - 1, last, "the {n}th century's parts end at {last}");
+        }
+    }
+}
+
+/// `letters` followed by "век", as the reading of a Roman century: its EDTF.
+fn roman_century(letters: &str) -> Option<String> {
+    let input = format!("{letters} \u{432}\u{435}\u{43a}");
+    let Outcome::Normalized(century) = normalize_with(&input, ru()) else {
+        return None;
+    };
+    century
+        .notes
+        .contains(&Note::RomanCentury)
+        .then_some(century.edtf)
+}
+
+/// N15: every form of every numeral, however it is typed.
+#[test]
+fn each_of_the_143_roman_forms_reads_as_its_century() {
+    let numerals = roman_numerals();
+    let forms: BTreeSet<&str> = numerals.iter().map(|(_, form)| form.as_str()).collect();
+    assert_eq!((numerals.len(), forms.len()), (143, 143));
+    for (value, form) in &numerals {
+        let expected = Some(format!("{:02}XX", value - 1));
+        let cyrillic: String = form
+            .chars()
+            .map(|letter| match letter {
+                'I' => '\u{406}',
+                'X' => '\u{425}',
+                'L' => '\u{41b}',
+                'C' => '\u{421}',
+                other => other,
+            })
+            .collect();
+        for typed in [
+            form.clone(),
+            form.to_lowercase(),
+            cyrillic.to_lowercase(),
+            cyrillic,
+        ] {
+            assert_eq!(roman_century(&typed), expected, "{typed:?}");
         }
     }
 }
