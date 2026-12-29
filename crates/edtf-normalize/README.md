@@ -41,6 +41,6 @@ public API: changing one is a major version
 `Outcome::summary()` is the result as a surface prints it: the EDTF, its
 level, and each note's name, N-decision and words. With the `serde` feature it
 serialises to the JSON that both
-[`edtf-wasm`](https://www.npmjs.com/package/edtf-wasm)'s `normalize()` and
-the `edtf normalize` command of
+[`@monumental-archive/edtf-wasm`](https://www.npmjs.com/package/@monumental-archive/edtf-wasm)'s
+`normalize()` and the `edtf normalize` command of
 [`edtf-cli`](https://crates.io/crates/edtf-cli) return.
