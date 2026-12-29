@@ -24,7 +24,7 @@ pub mod record;
 pub mod seeds;
 
 use alloc::{borrow::ToOwned as _, collections::BTreeSet, string::String, vec, vec::Vec};
-use std::io;
+use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 
@@ -32,7 +32,7 @@ use crate::{
     Century, Language, NoMatchReason, Note, NumericOrder, Options, Outcome, normalize_with,
     properties::{LANGUAGES, RowInputs, table_inputs},
 };
-use corpus::fixture;
+use corpus::{at, fixture};
 use record::{Generated, differences, repository, rewriting, write};
 use seeds::prose_inputs;
 
@@ -435,4 +435,31 @@ fn every_option_is_in_the_record() {
         );
     }
     assert!(set.iter().any(|one| one.default_century.is_some()));
+}
+
+/// The inputs `mise run audit:speed` times are a fixed sample of the
+/// record's (#517), and the audit needs every release to read them.
+#[test]
+fn every_speed_input_is_a_recorded_input() {
+    let inputs = inputs().expect("the fixtures read");
+    let (read, _) = lines(&inputs);
+    for language in LANGUAGES {
+        let lang = tag(language);
+        let recorded: BTreeSet<&str> = read
+            .iter()
+            .filter(|line| line.lang == lang && line.options.is_none())
+            .map(|line| line.input)
+            .collect();
+        let path = repository().join(format!("tests/fixtures/speed/prose-{lang}.txt"));
+        let sample = fs::read_to_string(&path)
+            .map_err(at(&path))
+            .expect("the sample reads");
+        let timed: BTreeSet<&str> = sample.lines().collect();
+        let unrecorded: Vec<&&str> = timed.difference(&recorded).collect();
+        assert!(
+            unrecorded.is_empty(),
+            "{} holds inputs the record does not: {unrecorded:?}",
+            path.display()
+        );
+    }
 }
