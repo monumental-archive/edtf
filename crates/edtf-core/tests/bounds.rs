@@ -69,6 +69,25 @@ fn masked_digit_bounds() {
     assert_bounds("XXXX-12-XX", "0000-12-01", "9999-12-31");
 }
 
+/// The first and the last match of a month or day are the first and the
+/// last the calendar has: a written value is both, a match past either end
+/// of the month is neither, and a day with no match left is refused.
+#[test]
+fn the_ends_of_a_masked_month_or_day_are_calendar_days() {
+    assert_bounds("1985-04-12", "1985-04-12", "1985-04-12");
+    assert_bounds("1985-1X", "1985-10-01", "1985-12-31");
+    assert_bounds("1985-04-0X", "1985-04-01", "1985-04-09"); // no day 00
+    assert_bounds("1985-04-X1", "1985-04-01", "1985-04-21"); // no 31 April
+    assert_bounds("1985-04-3X", "1985-04-30", "1985-04-30");
+    assert_bounds("1985-02-2X", "1985-02-20", "1985-02-28");
+    assert_bounds("2004-02-2X", "2004-02-20", "2004-02-29");
+    assert_bounds("1985-XX-31", "1985-01-31", "1985-12-31");
+    assert_bounds("1985-X2-30", "1985-12-30", "1985-12-30"); // not February
+    for none in ["1985-02-3X", "1985-04-00", "1985-04-31", "1985-04-45"] {
+        assert!(!is_valid(none), "{none}");
+    }
+}
+
 #[test]
 fn season_bounds_full_table() {
     assert_bounds("2001-21", "2001-03-01", "2001-05-31"); // spring
