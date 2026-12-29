@@ -675,7 +675,8 @@ fn without_edge<'list, 'text>(
 }
 
 /// `operand` without the qualifiers at its edges, and what they say
-/// together. A text that is one EDTF value carries its own (N10).
+/// together. A text that is one EDTF value carries its own, and so does one
+/// that is left once a phrase's words are off (N10).
 fn unmarked(operand: &str, lang: &Lang) -> (String, Qualifier) {
     let tokens = lex(operand, lang);
     let mut kept = trimmed(&tokens);
@@ -1985,6 +1986,10 @@ mod planted {
             // One EDTF value carries its own, and so does a range's end.
             ("1914?/1918~", "1914?/1918~", false, false),
             ("1914 to circa 1918", "1914 to circa 1918", false, false),
+            // An interval's own mark is none of the phrase's.
+            ("the 1914/1918~", "1914/1918~", false, false),
+            ("circa 1914/1918?", "1914/1918?", false, true),
+            ("1914/1918 ~", "1914/1918", false, true),
             ("circa", "circa", false, false),
         ] {
             let said = Qualifier {

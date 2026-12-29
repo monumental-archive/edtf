@@ -306,6 +306,68 @@ fn year_num(t: &Token<'_>) -> Option<i64> {
 // ---------------------------------------------------------------------------
 // Qualifiers, noise and phrases
 
+/// Whose the mark at the edge of an EDTF interval inside a phrase is
+/// ("the 1914/1918~").
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EdgeMark {
+    /// The interval's: it belongs to the endpoint it is written on.
+    Interval,
+    /// The expression's, as any other trailing mark is.
+    Expression,
+}
+
+/// Whether `tokens`, taken whole, are an EDTF interval. A set holds its
+/// marks inside its brackets, in its one token.
+fn is_interval(tokens: &[Token<'_>]) -> bool {
+    edtf(tokens).is_some_and(|written| matches!(written.value, Edtf::Interval(_)))
+}
+
+/// Whether the last word of `tokens`, which end with a mark, ends with an
+/// EDTF interval that holds it.
+///
+/// EDTF ends with one mark at most, so only the first of several in a row can
+/// be the interval's. The word is searched for that one alone, once however
+/// many marks follow it.
+fn ends_with_marked_interval(tokens: &[Token<'_>]) -> bool {
+    if let [.., before, _] = tokens {
+        if matches!(before.kind, Kind::Symbol(_)) {
+            return false;
+        }
+    }
+    let word = tokens.rsplit(Token::is_blank).next().unwrap_or_default();
+    (0..word.len()).any(|at| word.get(at..).is_some_and(is_interval))
+}
+
+/// Read an expression without the noise and qualifiers around it: `read` is
+/// given what is left and what they say.
+///
+/// EDTF is tried first, then prose (N10). Where the expression ends with an
+/// EDTF interval and its mark, it is read with that mark the interval's own;
+/// only where that gives no reading is the mark the expression's. So "the
+/// 1985-04/1990~" is an interval, and "June 1985-04/1990~" a prose range.
+fn read_expression<T, E>(
+    tokens: &[Token<'_>],
+    lang: &Lang,
+    read: impl Fn(&[Token<'_>], Qualifier) -> Result<Option<T>, E>,
+) -> Result<Option<T>, E> {
+    let (bare, all_said) = strip_qualifiers(tokens, lang, EdgeMark::Expression);
+    let (marked, said) = strip_qualifiers(tokens, lang, EdgeMark::Interval);
+    if marked.len() != bare.len() {
+        // The mark is part of the interval's text now, so no arm takes it for
+        // a part of the expression.
+        let mut settled = marked.to_vec();
+        if let Some(mark) = settled.last_mut() {
+            if matches!(mark.kind, Kind::Symbol(_)) {
+                mark.kind = Kind::Word;
+            }
+        }
+        if let Some(found) = read(&settled, said)? {
+            return Ok(Some(found));
+        }
+    }
+    read(bare, all_said)
+}
+
 /// Strip noise and qualifier words from around an expression.
 ///
 /// Leading noise ("the", "в"), trailing noise ("гг.", "года"), leading and
@@ -313,10 +375,12 @@ fn year_num(t: &Token<'_>) -> Option<i64> {
 /// "ок.1920") and a trailing `?`, `~` or `%` on the last token ("1868-1871?").
 /// Returns the remainder and the accumulated whole-expression qualifier
 /// (N10). Text that is one EDTF word ("1984?/2004~") carries its own
-/// qualifiers and is returned untouched (N18).
+/// qualifiers and is returned untouched (N18); `edge` says whether an EDTF
+/// interval inside a phrase does too.
 fn strip_qualifiers<'list, 'text>(
     tokens: &'list [Token<'text>],
     lang: &Lang,
+    edge: EdgeMark,
 ) -> (&'list [Token<'text>], Qualifier) {
     let mut kept = trimmed(tokens);
     let mut q = Qualifier::default();
@@ -336,7 +400,8 @@ fn strip_qualifiers<'list, 'text>(
             }
         }
         if let [prefix, rest @ ..] = kept {
-            if prefix.kind == Kind::Prefix {
+            let own = edge == EdgeMark::Interval && is_interval(kept);
+            if prefix.kind == Kind::Prefix && !own {
                 q.approximate = true;
                 kept = rest;
                 continue;
@@ -354,8 +419,9 @@ fn strip_qualifiers<'list, 'text>(
             }
         }
         if let [rest @ .., last] = kept {
-            if let Kind::Symbol(symbol) = last.kind {
-                merge(&mut q, symbol);
+            let own = edge == EdgeMark::Interval && ends_with_marked_interval(kept);
+            if let (Kind::Symbol(symbol), false) = (&last.kind, own) {
+                merge(&mut q, *symbol);
                 kept = trimmed(rest);
                 continue;
             }
@@ -1007,15 +1073,16 @@ fn parse_open(
         trailing_row(tokens, lang.open_postfixes, Stops::EndIgnored),
     ];
     let under = |(open, rest)| {
-        let (inner, q) = strip_qualifiers(rest, lang);
-        let Some(operand) = parse_operand(inner, opts, lang)? else {
-            return Ok(None);
-        };
-        combine([operand], |parts| {
-            let [mut c] = <[Candidate; 1]>::try_from(parts).ok()?;
-            c.expr = open_expr(open, &c.expr, q)?;
-            c.notes.push(Note::BeforeAfter);
-            Some(vec![c])
+        read_expression(rest, lang, |inner, q| {
+            let Some(operand) = parse_operand(inner, opts, lang)? else {
+                return Ok(None);
+            };
+            combine([operand], |parts| {
+                let [mut c] = <[Candidate; 1]>::try_from(parts).ok()?;
+                c.expr = open_expr(open, &c.expr, q)?;
+                c.notes.push(Note::BeforeAfter);
+                Some(vec![c])
+            })
         })
     };
     let readings: Vec<Reading> = phrases
@@ -1222,16 +1289,13 @@ fn parse_or(
     }
     let mut parts = Vec::with_capacity(texts.len());
     for text in texts {
-        let (inner, mut q) = strip_qualifiers(text, lang);
-        merge(&mut q, outer);
-        let Some(mut reading) = parse_reading(inner, opts, lang)? else {
+        let part = read_expression(text, lang, |inner, mut q| {
+            merge(&mut q, outer);
+            Ok(parse_reading(inner, opts, lang)?.and_then(|reading| qualify_reading(reading, q)))
+        })?;
+        let Some(reading) = part else {
             return Ok(None);
         };
-        for c in &mut reading {
-            if qualify_candidate(c, q).is_none() {
-                return Ok(None);
-            }
-        }
         parts.push(reading);
     }
     combine(parts, |alternatives| {
@@ -1379,8 +1443,9 @@ fn endpoint_pair(
     opts: Options,
     lang: &Lang,
 ) -> Option<Result<Reading, TooManyReadings>> {
-    let (ls, lq) = strip_qualifiers(left, lang);
-    let (rs, rq) = strip_qualifiers(right, lang);
+    // An endpoint is one date, so a mark on it is never an interval's.
+    let (ls, lq) = strip_qualifiers(left, lang, EdgeMark::Expression);
+    let (rs, rq) = strip_qualifiers(right, lang, EdgeMark::Expression);
     let lres = parse_single(ls, opts, lang, true);
     let rres = parse_single(rs, opts, lang, true);
 
@@ -1676,6 +1741,15 @@ fn qualify_candidate(c: &mut Candidate, q: Qualifier) -> Option<()> {
     Some(())
 }
 
+/// The reading with `q` distributed over every candidate, or `None` where
+/// one has no place for it.
+fn qualify_reading(mut reading: Reading, q: Qualifier) -> Option<Reading> {
+    for c in &mut reading {
+        qualify_candidate(c, q)?;
+    }
+    Some(reading)
+}
+
 /// The value a reading denotes, or `None` for the impossible reading. Every
 /// value was built through core's constructors, so it is valid EDTF at a
 /// known level by construction.
@@ -1762,40 +1836,40 @@ pub(crate) fn run(input: &str, opts: Options) -> Outcome {
     let lang = lang_for(opts.language);
     let tokens = lex(input, lang);
     let all = trimmed(&tokens);
-    let (rest, q) = strip_qualifiers(all, lang);
-    if rest.is_empty() {
-        return no_match(NoMatchReason::OutOfGrammar);
-    }
-    if let [t] = rest {
-        let undated = lang.explicit_no_date;
-        if undated.iter().any(|row| t.is_row(row, Stops::Kept)) {
-            // The form decides what "unknown" means; the reason lets it (N12).
-            return no_match(NoMatchReason::ExplicitNoDate);
+    let found = read_expression(all, lang, |rest, q| {
+        if let [t] = rest {
+            let undated = lang.explicit_no_date;
+            if undated.iter().any(|row| t.is_row(row, Stops::Kept)) {
+                // The form decides what "unknown" means; the reason lets it
+                // (N12).
+                return Err(NoMatchReason::ExplicitNoDate);
+            }
         }
-    }
-    // An "or" list takes the whole input's qualifier on each alternative,
-    // before its set is built; any other reading takes it here.
-    let found = parse_reading(rest, opts, lang).and_then(|read| match read {
-        Some(reading) => Ok(Some((reading, false))),
-        None => Ok(parse_or(rest, opts, lang, q)?.map(|reading| (reading, true))),
+        // An "or" list takes the whole input's qualifier on each alternative,
+        // before its set is built; any other reading takes it here.
+        let read = match parse_reading(rest, opts, lang) {
+            Ok(Some(reading)) => Ok(qualify_reading(reading, q)),
+            Ok(None) => parse_or(rest, opts, lang, q),
+            Err(TooManyReadings) => Err(TooManyReadings),
+        };
+        let Some(mut reading) = read.map_err(|TooManyReadings| NoMatchReason::TooManyReadings)?
+        else {
+            return Ok(None);
+        };
+        // Already-valid EDTF is noted only where the EDTF token is the whole
+        // input, with nothing stripped from around it (N18).
+        if rest.len() < all.len() {
+            for c in &mut reading {
+                c.notes.retain(|n| *n != Note::AlreadyValidEdtf);
+            }
+        }
+        Ok(Some(reading))
     });
-    let (mut reading, qualified) = match found {
-        Ok(Some(matched)) => matched,
-        Ok(None) => return no_match(NoMatchReason::OutOfGrammar),
-        Err(TooManyReadings) => return no_match(NoMatchReason::TooManyReadings),
-    };
-    // Already-valid EDTF is noted only where the EDTF token is the whole
-    // input, with nothing stripped from around it (N18).
-    let whole = rest.len() == all.len();
-    for c in &mut reading {
-        if !whole {
-            c.notes.retain(|n| *n != Note::AlreadyValidEdtf);
-        }
-        if !qualified && qualify_candidate(c, q).is_none() {
-            return no_match(NoMatchReason::OutOfGrammar);
-        }
+    match found {
+        Ok(Some(reading)) => outcome_from(reading),
+        Ok(None) => no_match(NoMatchReason::OutOfGrammar),
+        Err(reason) => no_match(reason),
     }
-    outcome_from(reading)
 }
 
 #[cfg(test)]

@@ -53,6 +53,20 @@ fn any_number_of_noise_words_is_dropped() {
     assert_normalized(&before_an_era, ru(), "-0043");
 }
 
+/// Taking marks off takes no longer for each than for the first: whether an
+/// interval holds the mark is asked once for all of them.
+#[test]
+fn any_number_of_marks_is_taken_off_in_bounded_time() {
+    let many = 30_000;
+    for marks in ["~".repeat(many), " ~".repeat(many)] {
+        let answer = answer_in_time(format!("the 1914/1918{marks}"));
+        assert!(
+            matches!(&answer, Ok(Outcome::Normalized(n)) if n.edtf == "1914~/1918~"),
+            "got {answer:?}"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Roman numerals (Cyrillic lookalikes included, N15)
 
@@ -928,6 +942,56 @@ fn trailing_qualifier_symbols_scope_the_whole_expression() {
     // Valid EDTF carries its own qualifiers and passes through untouched.
     ok("1984?/2004~", "1984?/2004~");
     assert_eq!(notes_of("1984?/2004~"), Ok(vec![Note::AlreadyValidEdtf]));
+}
+
+#[test]
+fn an_edtf_interval_keeps_its_own_marks_in_a_phrase() {
+    // Where the interval reads as EDTF, a mark in it belongs to the
+    // endpoint it is written on (N10, #526).
+    ok("1914/1918~", "1914/1918~");
+    ok("the 1914/1918~", "1914/1918~");
+    ok("the ../1918~", "../1918~");
+    ok("no earlier than 1914/1918~", "[1914..]");
+    ok("before 1914/1918~", "[..1913]");
+    ok("since 1914/1918~", "1914/..");
+    ok("no earlier than 1914?/1918~", "[1914?..]");
+    ambiguous("1863 or 1914/1918~", &["1863", "1914/1918~"]);
+    ambiguous("1914/1918~ or 1863", &["1914/1918~", "1863"]);
+    ok("on or after 191-~240", "[0191..]");
+    ok("on or after 0191/0240~", "[0191..]");
+    // It is noted as spread only where a qualifier outside it is.
+    assert_eq!(notes_of("the 1914/1918~"), Ok(vec![]));
+    ok("circa 1914/1918?", "1914~/1918%");
+    ok("c.1914/1918?", "1914~/1918%");
+    ok("the ~1914/1918", "1914~/1918");
+}
+
+#[test]
+fn a_mark_follows_the_reading_of_its_word() {
+    // The same word is EDTF after "the" and a prose range's end after
+    // "June", marked or not (N10, #526).
+    ok("June 1985-04/1990", "1985-06/1990-04");
+    ok("June 1985-04/1990~", "1985-06~/1990-04~");
+    ok("12 June 1985-04/1990?", "1985-06-12?/1990-04?");
+    ok("the 1985-04/1990", "1985-04/1990");
+    ok("the 1985-04/1990~", "1985-04/1990~");
+    // The mark of the prose range is still the whole expression's.
+    ambiguous(
+        "1863 or June 1985-04/1990~",
+        &["1863~", "1985-06~/1990-04~"],
+    );
+    ok("since June 1985-04/1990~", "1985-06~/..");
+}
+
+#[test]
+fn a_qualifier_outside_an_interval_scopes_all_of_it() {
+    // Prose keeps N10's rule: a trailing mark, or one that stands apart
+    // from an EDTF interval, is the whole expression's.
+    ok("1868-1871~", "1868~/1871~");
+    ok("1863 or 1918~", "[1863~,1918~]");
+    ok("circa 1914/1918", "1914~/1918~");
+    ok("1914/1918 ~", "1914~/1918~");
+    ok("the 2004-06-11~", "2004-06-11~");
 }
 
 #[test]
