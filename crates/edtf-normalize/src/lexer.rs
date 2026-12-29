@@ -722,14 +722,10 @@ impl<'text> Lexer<'text, '_> {
         Some((ordinal, kind, text.strip_prefix(ordinal)?))
     }
 
-    /// Whether `text` is letters the language reads as Roman digits (N15).
+    /// Whether `text` is a Roman numeral the language reads (N15).
     fn is_roman(&self, text: &str) -> bool {
-        self.lang.roman_centuries
-            && !text.is_empty()
-            && text
-                .chars()
-                .flat_map(fold)
-                .all(|letter| self.lang.roman_digit(letter).is_some())
+        let folded: String = text.chars().flat_map(fold).collect();
+        self.lang.roman_numeral(&folded).is_some()
     }
 
     /// Record every EDTF text in `word`, whose tokens start at `first`.

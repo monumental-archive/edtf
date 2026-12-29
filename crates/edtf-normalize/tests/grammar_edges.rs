@@ -74,12 +74,37 @@ fn any_number_of_marks_is_taken_off_in_bounded_time() {
 fn cyrillic_lookalike_roman_numerals() {
     // A real Russian keyboard produces Cyrillic Х/І in "ХІХ век" (N15).
     assert_normalized("Х\u{456}Х век", ru(), "18XX");
-    // The full lookalike alphabet maps (л=L, с=C, д=D, м=M) but values
-    // above 99 are not centuries — refuse, never guess.
-    assert_no_match("см век", ru());
-    assert_no_match("дм век", ru());
-    // L (50) alone is a syntactically fine century ordinal.
+    // л is L and с is C.
     assert_normalized("хл век", ru(), "39XX");
+    assert_normalized("хс век", ru(), "89XX");
+    // д and м stand for nothing: no numeral up to 99 holds a D or an M.
+    no_match_because("см век", ru(), NoMatchReason::OutOfGrammar);
+    no_match_because("дм век", ru(), NoMatchReason::OutOfGrammar);
+}
+
+#[test]
+fn a_roman_numeral_is_read_by_its_form() {
+    // The standard form, and the additive fours (N15).
+    assert_normalized("XIX век", ru(), "18XX");
+    assert_normalized("IIII век", ru(), "03XX");
+    assert_normalized("XXXX век", ru(), "39XX");
+    // The same letters in no numeral's form are not added up.
+    for malformed in [
+        "IVX век",
+        "VX век",
+        "IIX век",
+        "VV век",
+        "IC век",
+        "XXXXX век",
+        "ccccxd век",
+        "ссссхд век",
+    ] {
+        no_match_because(malformed, ru(), NoMatchReason::OutOfGrammar);
+    }
+    // Nor alone, nor with the century's letter written onto them.
+    assert_normalized("IXв", ru(), "08XX");
+    no_match_because("IVX", ru(), NoMatchReason::OutOfGrammar);
+    no_match_because("IVXв", ru(), NoMatchReason::OutOfGrammar);
 }
 
 #[test]
@@ -762,12 +787,12 @@ fn numeric_fields_are_at_most_five_digits() {
 }
 
 #[test]
-fn subtractive_roman_numerals_reach_c_d_and_m() {
-    // The signed accumulation reads any numeral whose total is 1-99, so the
-    // C, D and M values are live even though no century is 100+ (N15).
+fn subtractive_roman_numerals_reach_c_and_not_d_or_m() {
+    // XC is the one place C has in a numeral up to 99, and D and M have
+    // none (N15).
     assert_normalized("xc век", ru(), "89XX");
-    assert_normalized("ccccxd век", ru(), "89XX");
-    assert_normalized("dccccxm век", ru(), "89XX");
+    no_match_because("ccccxd век", ru(), NoMatchReason::OutOfGrammar);
+    no_match_because("dccccxm век", ru(), NoMatchReason::OutOfGrammar);
 }
 
 #[test]

@@ -235,30 +235,6 @@ fn ordinal_num(t: &Token<'_>, lang: &Lang) -> Option<u32> {
     })
 }
 
-/// Roman numeral ("xix" → 19).
-///
-/// The language's lookalike letters are read too, from its `roman_letters`
-/// table — Russian sources routinely type "ХІХ век" with Cyrillic Х (N15).
-/// The folded text is read, so an EDTF token in capitals is a numeral as
-/// well ("XXXX века" → `39XX`).
-fn roman_num(t: &Token<'_>, lang: &Lang) -> Option<u32> {
-    // Read from the right, a letter counts against the total where a larger
-    // one follows it. The total is signed: "xiiiiiiv" passes below zero on
-    // its way to 9.
-    let mut total: i64 = 0;
-    let mut largest: u32 = 0;
-    for letter in t.folded.chars().rev() {
-        let value = lang.roman_digit(letter)?;
-        total = if value < largest {
-            total.checked_sub(i64::from(value))?
-        } else {
-            largest = value;
-            total.checked_add(i64::from(value))?
-        };
-    }
-    u32::try_from(total).ok()
-}
-
 /// The two leading digits of the `n`th century, 1 to 99: 18 for the 19th.
 ///
 /// There is no century 0 ("0-1в"): the subtraction refuses it.
@@ -275,10 +251,7 @@ fn century_ordinal(t: &Token<'_>, lang: &Lang) -> Option<(u8, bool)> {
     if let Some(n) = ordinal_num(t, lang) {
         return Some((hundreds_of(n)?, false));
     }
-    if lang.roman_centuries {
-        return Some((hundreds_of(roman_num(t, lang)?)?, true));
-    }
-    None
+    Some((hundreds_of(lang.roman_numeral(&t.folded)?)?, true))
 }
 
 /// A number that can be a month: 1 to 12.
@@ -594,8 +567,8 @@ fn century_words(words: &[&[Token<'_>]], lang: &Lang) -> Option<(u8, bool)> {
         // A bare Roman numeral reads as a century where the language writes
         // centuries that way ("XIX—XX вв." endpoints) — but a lone letter
         // with no century word is too weak a signal.
-        [[t]] if lang.roman_centuries && t.folded.chars().count() >= 2 => {
-            Some((hundreds_of(roman_num(t, lang)?)?, true))
+        [[t]] if t.folded.chars().count() >= 2 => {
+            Some((hundreds_of(lang.roman_numeral(&t.folded)?)?, true))
         }
         // The century word stands alone, or is one letter written onto the
         // ordinal: "19c", "19в".

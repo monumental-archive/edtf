@@ -31,6 +31,8 @@
 //!    impossible date or for too many readings ([`check_options`], N5, N6).
 //! 8. No masked year beside a stated one ([`check_no_masked_year`], N9).
 //! 9. Readings are honest ([`check_honest`]).
+//! 10. Letters beside a century word are a century exactly when they are a
+//!     Roman numeral by its form ([`check_roman`], N15).
 
 use alloc::{
     format,
@@ -328,22 +330,21 @@ where
         .collect()
 }
 
-/// Roman numerals of the 1st to the 99th century, each letter the lookalike
-/// the language has for it (N15), which between them hold every Roman digit
-/// such a numeral is written with: I, V, X, L and C.
-fn roman_numerals(lang: &Lang) -> [String; 3] {
-    ["xix", "xlv", "xc"].map(|latin| {
-        latin
-            .chars()
-            .map(|letter| {
-                let value = lang.roman_digit(letter);
-                lang.roman_letters
-                    .iter()
-                    .find(|row| Some(row.1) == value)
-                    .map_or(letter, |row| row.0)
+/// XIX, XLV and XC, which between them hold every Roman digit, with each
+/// letter the lookalike `letters` has for it (N15).
+fn lookalike_numerals(letters: &[(char, char)]) -> Vec<String> {
+    let every = roman_numerals();
+    [19, 45, 90]
+        .into_iter()
+        // The subtractive form of a number is the last one listed.
+        .filter_map(|number| every.iter().rfind(|numeral| numeral.0 == number))
+        .map(|(_, capitals)| {
+            let latin = capitals.to_lowercase();
+            letters.iter().fold(latin, |typed, &(lookalike, letter)| {
+                typed.replace(letter, &String::from(lookalike))
             })
-            .collect()
-    })
+        })
+        .collect()
 }
 
 /// EDTF with each lookalike letter in the place of the letter it stands for
@@ -487,7 +488,7 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
         }),
         row_inputs(roman_centuries.then_some("XIX"), ordinal),
         row_inputs(roman_letters.iter().map(|row| row.0), |letter| {
-            roman_numerals(lang)
+            lookalike_numerals(roman_letters)
                 .into_iter()
                 .filter(|numeral| numeral.contains(letter))
                 .map(|numeral| format!("{numeral} {century}"))
@@ -1383,6 +1384,100 @@ pub fn check_honest(observation: &Honesty) {
                 .iter()
                 .any(|reading| reading.value == *valid),
             "{input:?}: valid EDTF was not among its readings"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 10. Roman numerals (N15)
+
+/// One decimal place of a Roman numeral, 0 to 9, in every form it takes:
+/// each digit with its additive form, and 4 and 9 with their subtractive
+/// pair as well.
+fn roman_place(one: &str, five: &str, ten: &str) -> Vec<(u32, String)> {
+    let mut forms = Vec::new();
+    for (base, head) in [(0, ""), (5, five)] {
+        for (count, digit) in (base..).take(5).enumerate() {
+            forms.push((digit, format!("{head}{}", one.repeat(count))));
+        }
+    }
+    forms.push((4, format!("{one}{five}")));
+    forms.push((9, format!("{one}{ten}")));
+    forms
+}
+
+/// Every Roman numeral from 1 to 99 with its value, in Latin capitals: a
+/// tens part, then a ones part, at least one of them.
+#[must_use]
+pub fn roman_numerals() -> Vec<(u32, String)> {
+    let ones = roman_place("I", "V", "X");
+    let mut all = Vec::new();
+    for (tens, left) in roman_place("X", "L", "C") {
+        for (digit, right) in &ones {
+            let value = tens.saturating_mul(10).saturating_add(*digit);
+            if value > 0 {
+                all.push((value, format!("{left}{right}")));
+            }
+        }
+    }
+    all
+}
+
+/// Letters beside each century word of a language.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RomanObservation {
+    /// The letters, in Latin capitals.
+    pub letters: String,
+    /// They, as typed, before each century word, and with each one-letter
+    /// word written onto them as well.
+    pub forms: Forms,
+}
+
+/// `typed` beside every century word of `language`; `None` where the
+/// language does not write centuries in Roman numerals.
+#[must_use]
+pub fn observe_roman(typed: &str, language: Language) -> Option<RomanObservation> {
+    let lang = lang_for(language);
+    if !lang.roman_centuries {
+        return None;
+    }
+    let mut inputs = Vec::new();
+    for word in lang.century_words {
+        inputs.push(format!("{typed} {word}"));
+        if word.chars().count() == 1 {
+            inputs.push(format!("{typed}{word}"));
+        }
+    }
+    Some(RomanObservation {
+        letters: typed
+            .to_lowercase()
+            .chars()
+            .map(|letter| lang.roman_letter(letter))
+            .collect::<String>()
+            .to_uppercase(),
+        forms: observe_all(inputs, options(language)),
+    })
+}
+
+/// Rule 10: letters beside a century word are that century when they are
+/// one of [`roman_numerals`], and are refused when they are not.
+///
+/// # Panics
+///
+/// When a numeral gives another answer, or other letters are read.
+pub fn check_roman(observation: &RomanObservation) {
+    let expected = roman_numerals()
+        .into_iter()
+        .find(|(_, form)| *form == observation.letters)
+        .map_or(
+            Answer::Refused(NoMatchReason::OutOfGrammar),
+            |(value, _)| Answer::Read(vec![format!("{:02}XX", value.saturating_sub(1))]),
+        );
+    for (input, answer) in &observation.forms {
+        assert_eq!(
+            *answer, expected,
+            "{input:?} is not read by the numeral's form"
         );
     }
 }
@@ -2495,5 +2590,53 @@ mod planted {
         let mut observation = honesty(vec![emitted("1915"), emitted("1916")]);
         observation.valid = Some(parsed("1914"));
         check_honest(&observation);
+    }
+
+    #[test]
+    fn roman_letters_are_observed_beside_every_century_word() {
+        // Cyrillic х and small і, typed in both cases.
+        let observation = observe_roman("\u{445}\u{406}v", Language::Russian)
+            .expect("Russian writes centuries in Roman numerals");
+        assert_eq!(observation.letters, "XIV");
+        let inputs: Vec<&str> = observation
+            .forms
+            .iter()
+            .map(|(input, _)| input.as_str())
+            .collect();
+        assert_eq!(inputs.len(), 13, "twelve words, and one of one letter");
+        for input in [
+            "\u{445}\u{406}v \u{432}\u{435}\u{43a}",
+            "\u{445}\u{406}v \u{432}",
+            "\u{445}\u{406}v\u{432}",
+        ] {
+            assert!(inputs.contains(&input), "{input:?}");
+        }
+        assert_eq!(observe_roman("xiv", Language::English), None);
+    }
+
+    /// Rule 10 over `letters`, whose one form gave `answer`.
+    fn check_letters(letters: &str, answer: Answer) {
+        check_roman(&RomanObservation {
+            letters: String::from(letters),
+            forms: vec![(String::from("x"), answer)],
+        });
+    }
+
+    #[test]
+    #[should_panic(expected = "\"x\" is not read by the numeral's form")]
+    fn a_numeral_read_as_another_century_fails() {
+        check_letters("XIX", read(&["19XX"]));
+    }
+
+    #[test]
+    #[should_panic(expected = "\"x\" is not read by the numeral's form")]
+    fn a_numeral_refused_fails() {
+        check_letters("XXXX", Answer::Refused(NoMatchReason::OutOfGrammar));
+    }
+
+    #[test]
+    #[should_panic(expected = "\"x\" is not read by the numeral's form")]
+    fn letters_that_are_no_numeral_read_as_a_century_fail() {
+        check_letters("IVX", read(&["03XX"]));
     }
 }

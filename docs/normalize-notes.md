@@ -414,10 +414,17 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   "XVII-XIX вв." parse as centuries, including with Cyrillic lookalike
   letters (Х/х for X, etc.), which real Russian sources routinely contain.
   Those letters are a row of the language's table (`roman_letters`: і, х,
-  л, с, д, м), the same table that holds its EDTF lookalikes (N18); the
-  grammar holds no Cyrillic. Numerals are read in either case, including
-  numerals that *start* with a subtractive pair ("IV век",
-  "IX-X вв." — the accumulator is signed for exactly this reason). A *bare*
+  л, с for I, X, L, C), the same table that holds its EDTF lookalikes
+  (N18); the grammar holds no Cyrillic. Numerals are read in either case.
+  **A numeral is read by its form, not by adding its letters up.** It is a
+  tens part, then a ones part, at least one of them. The tens are X, XX,
+  XXX, XL or XXXX, L, LX, LXX, LXXX, XC or LXXXX; the ones are I, II, III,
+  IV or IIII, V, VI, VII, VIII, IX or VIIII. That is the standard form,
+  and beside it the additive fours, which clock faces and early imprints
+  carry and which have one possible value: 143 forms for 1 to 99. Any
+  other string of those letters is no numeral ("IVX век", "VV век" and
+  "IC век" are refused): a typing slip is never a confident century. A
+  century is 1 to 99, so no numeral holds D or M. A *bare*
   Roman numeral is accepted as a century only when it is at least two
   letters ("I" alone is too weak a signal; "I век" is fine). Roman
   provenance is cited on results as `Note::RomanCentury`.
@@ -458,8 +465,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   A whole input and a one-token part of a phrase alike are tried as EDTF
   before they are read as prose, so Russian "xxxx" is the masked year
   `XXXX`, not a century, and "до xxxx" is refused, as any year-less
-  operand of "before" is (N8); forty as a Roman numeral is XL ("до xxxx
-  века", before the 40th century, is `[..3899]`). The one exception is a
+  operand of "before" is (N8); forty alone is written XL, and with a
+  century word either way (N15: "до xxxx века", before the 40th century,
+  is `[..3899]`). The one exception is a
   colliding sub-year token, which stays N13's question. Any EDTF value
   may be an alternative ("1914 or 1985/1990", "1914 or [1667,1668]"); an
   interval with two dated ends is a span, so it is a before/after operand
@@ -517,14 +525,16 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   through (N8); case and whitespace never change an answer (N18); every
   emitted string re-reads as itself (N13); an option changes only what
   it resolves (N5, N6); no `XXXX` beside a stated year (N9); and every
-  reading is canonical, reparses to its value and is reported once. The
-  proptest engine (`src/properties/proptests.rs`) builds its atoms from
-  every row of every language's tables and its compositions from every
-  range pair, "or" word and before/after phrase, so a new row or
-  language is covered without a new test; the `normalize` fuzz target
-  drives the same checks over arbitrary input. The constructive tests
-  live there too: for every century 2 to 20, century parts partition
-  ISO's century exactly as one-of ranges, and BC arithmetic.
+  reading is canonical, reparses to its value and is reported once; and
+  letters beside a century word are a century exactly when they are a
+  Roman numeral by its form (N15). The proptest engine
+  (`src/properties/proptests.rs`) builds its atoms from every row of
+  every language's tables and its compositions from every range pair,
+  "or" word and before/after phrase, so a new row or language is covered
+  without a new test; the `normalize` fuzz target drives the same checks
+  over arbitrary input. The constructive tests live there too: for every
+  century 2 to 20, century parts partition ISO's century exactly as
+  one-of ranges, and BC arithmetic.
 - `src/outputs.rs` — the outputs record (`tests/fixtures/outputs/`): what
   every row of every language's tables reads as, with the inputs no row
   yields from `tests/fixtures/natlang/normalize-inputs.json`. Every note,

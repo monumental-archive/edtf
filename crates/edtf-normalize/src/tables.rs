@@ -14,6 +14,8 @@
 //! text is, and dotless where the comparison ignores dots (era phrases,
 //! trailing noise).
 
+use alloc::string::String;
+
 use crate::NumericOrder;
 
 /// Which part of a century a modifier selects (N1).
@@ -101,9 +103,9 @@ pub(crate) struct Lang {
     /// both cases, → the upper-case Latin letter (N18). Folded only where
     /// the result parses as EDTF, so prose is never rewritten.
     pub edtf_letters: &'static [(char, char)],
-    /// Lower-case letters of the language's script that stand for Roman
-    /// digits, → the digit's value (N15).
-    pub roman_letters: &'static [(char, u32)],
+    /// Lower-case letters of the language's script that stand for the
+    /// letters of a Roman numeral, → the lower-case Latin letter (N15).
+    pub roman_letters: &'static [(char, char)],
     /// Numeric day/month order implied by the language's convention, if any;
     /// "12.04.1985" is unambiguously day-first in Russian usage (N5).
     pub implied_numeric_order: Option<NumericOrder>,
@@ -120,25 +122,66 @@ impl Lang {
             .to_ascii_uppercase()
     }
 
-    /// The value of a lower-case Roman digit, Latin or a lookalike of the
-    /// language's script (N15).
-    pub(crate) fn roman_digit(&self, letter: char) -> Option<u32> {
-        Some(match letter {
-            'i' => 1,
-            'v' => 5,
-            'x' => 10,
-            'l' => 50,
-            'c' => 100,
-            'd' => 500,
-            'm' => 1000,
-            other => {
-                self.roman_letters
-                    .iter()
-                    .find(|&&(lookalike, _)| lookalike == other)?
-                    .1
-            }
-        })
+    /// `folded` as a Roman numeral, 1 to 99 ("xix" → 19), where the
+    /// language writes centuries in them (N15).
+    ///
+    /// It is read by its form: a tens part, then a ones part. With neither
+    /// it is empty, as no token is, and the value is 0, which is no
+    /// century. The language's lookalike letters are read as the letters
+    /// they stand for: Russian sources routinely type "ХІХ век" with
+    /// Cyrillic Х.
+    pub(crate) fn roman_numeral(&self, folded: &str) -> Option<u32> {
+        if !self.roman_centuries {
+            return None;
+        }
+        let latin: String = folded.chars().map(|c| self.roman_letter(c)).collect();
+        // No tens part holds an i or a v, and every ones part starts with one.
+        let (tens, ones) = latin.split_at(latin.find(['i', 'v']).unwrap_or(latin.len()));
+        roman_tens(tens)?.checked_add(roman_ones(ones)?)
     }
+
+    /// `letter` as a Roman numeral writes it: a lookalike as the Latin
+    /// letter it stands for (N15).
+    pub(crate) fn roman_letter(&self, letter: char) -> char {
+        self.roman_letters
+            .iter()
+            .find(|&&(lookalike, _)| lookalike == letter)
+            .map_or(letter, |&(_, latin)| latin)
+    }
+}
+
+/// The value of a Roman numeral's tens part: 0 where it has none (N15).
+fn roman_tens(part: &str) -> Option<u32> {
+    Some(match part {
+        "" => 0,
+        "x" => 10,
+        "xx" => 20,
+        "xxx" => 30,
+        "xl" | "xxxx" => 40,
+        "l" => 50,
+        "lx" => 60,
+        "lxx" => 70,
+        "lxxx" => 80,
+        "xc" | "lxxxx" => 90,
+        _ => return None,
+    })
+}
+
+/// The value of a Roman numeral's ones part: 0 where it has none (N15).
+fn roman_ones(part: &str) -> Option<u32> {
+    Some(match part {
+        "" => 0,
+        "i" => 1,
+        "ii" => 2,
+        "iii" => 3,
+        "iv" | "iiii" => 4,
+        "v" => 5,
+        "vi" => 6,
+        "vii" => 7,
+        "viii" => 8,
+        "ix" | "viiii" => 9,
+        _ => return None,
+    })
 }
 
 /// Table set for the requested language.
@@ -637,14 +680,12 @@ static RU: Lang = Lang {
         ('\u{442}', 'T'),
         ('\u{422}', 'T'),
     ],
-    // і (Ukrainian/Belarusian i) х л с д м, as typed in "ХІХ век".
+    // і (Ukrainian/Belarusian i) х л с, as typed in "ХІХ век".
     roman_letters: &[
-        ('\u{456}', 1),
-        ('\u{445}', 10),
-        ('\u{43b}', 50),
-        ('\u{441}', 100),
-        ('\u{434}', 500),
-        ('\u{43c}', 1000),
+        ('\u{456}', 'i'),
+        ('\u{445}', 'x'),
+        ('\u{43b}', 'l'),
+        ('\u{441}', 'c'),
     ],
     implied_numeric_order: Some(NumericOrder::DayFirst),
 };
