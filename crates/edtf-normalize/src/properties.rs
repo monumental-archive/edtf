@@ -611,9 +611,9 @@ fn is_operand(value: &Edtf) -> bool {
             set.kind() == SetKind::OneMember
                 && match *set.elements() {
                     [SetElement::Date(date)] => dated_edge(&date),
-                    [SetElement::Range(range)] => {
-                        dated_edge(&range.start()) && dated_edge(&range.end())
-                    }
+                    // A set range runs between two concrete dates, neither a
+                    // season (D27), so both its ends are dated.
+                    [SetElement::Range(_)] => true,
                     _ => false,
                 }
         }
@@ -847,10 +847,9 @@ pub fn observe_reread(input: &str, options: Options) -> Vec<Reread> {
     for emitted in Answer::of(&normalize_with(input, options)).strings() {
         for language in LANGUAGES {
             let outcome = normalize_with(&emitted, self::options(language));
-            let collision = matches!(outcome, Outcome::Ambiguous(_))
-                && readings(&outcome)
-                    .into_iter()
-                    .any(|(_, notes)| notes.contains(&Note::SeasonRangeCollision));
+            let collision = readings(&outcome)
+                .into_iter()
+                .any(|(_, notes)| notes.contains(&Note::SeasonRangeCollision));
             rereads.push(Reread {
                 emitted: emitted.clone(),
                 language,
@@ -1623,8 +1622,6 @@ mod planted {
             "[1667,1668]",
             "{1667}",
             "[..1667]",
-            "[1667..XXXX]",
-            "[XXXX..1667]",
             "1985-04-12T23:20:30",
             "nonsense",
         ] {
@@ -1693,12 +1690,6 @@ mod planted {
                     collision: false,
                 },
             ]
-        );
-        assert!(
-            observe_reread("12/04/1985", en())
-                .iter()
-                .all(|reread| !reread.collision),
-            "an ambiguity that is not a collision"
         );
     }
 

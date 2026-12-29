@@ -621,6 +621,14 @@ fn time_constructors_name_the_rule_their_arguments_break() {
     assert_eq!(TimeShift::offset(-840, true).map(drop), Ok(()));
 }
 
+/// `Z` is the UTC designator; a numeric shift is not one, even of zero.
+#[test]
+fn only_the_designator_is_utc() {
+    let zero = TimeShift::offset(0, false).expect("a zero shift");
+    assert!(TimeShift::UTC.is_utc(), "Z");
+    assert!(!zero.is_utc(), "+00:00");
+}
+
 /// Every rule an interval's and a set's constructors check (D31).
 #[test]
 fn interval_and_set_constructors_name_the_rule_their_arguments_break() {

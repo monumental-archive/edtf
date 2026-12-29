@@ -1031,6 +1031,8 @@ fn any_edtf_value_is_an_alternative_and_a_span_an_operand() {
     // is an operand by its near edge (N8).
     ambiguous("1914 or 1985/1990", &["1914", "1985/1990"]);
     ok("1914 or [1667,1668]", "[1914,1667,1668]");
+    // An all-members set is no one date, so it joins no one-of set (N14).
+    ambiguous("1914 or {1667,1668}", &["1914", "{1667,1668}"]);
     ok("before 1985/1990", "[..1984]");
     ok("after 1985/1990", "[1991..]");
     // A one-element set is its element.
