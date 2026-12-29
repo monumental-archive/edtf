@@ -286,10 +286,10 @@ bounds in a generated column, and an update must not change them unseen.
 
 `tests/fixtures/outputs/` records the outputs of parsing, bounds, relations
 and normalising, one JSON object a line, for a set of inputs taken from the
-test fixtures. The promise covers every input, recorded or not. A changed
-line of a `*.snapshot.jsonl` file there is a broken promise. The
-`*-refused.jsonl` files beside them record the refusals, and promise
-nothing.
+test fixtures and from every row of the normaliser's language tables. The
+promise covers every input, recorded or not. A changed line of a
+`*.snapshot.jsonl` file there is a broken promise. The `*-refused.jsonl`
+files beside them record the refusals, and promise nothing.
 
 ## Development
 

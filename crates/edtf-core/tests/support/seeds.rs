@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The inputs the fixtures define: the seeds of the fuzz corpus and the
-//! inputs of the outputs record. The including test declares `corpus`
-//! and `extern crate alloc`.
+//! inputs of the outputs record. The including module declares `corpus`
+//! beside this one, and its crate `extern crate alloc`.
 
-use alloc::collections::BTreeSet;
+use alloc::{borrow::ToOwned as _, collections::BTreeSet, string::String};
 use std::io;
 
 use serde_json::Value;
 
-use crate::corpus::{cases, fixture, text};
+use super::corpus::{cases, fixture, text};
 
 /// Every case's `field` in the named lists of a corpus.
 ///

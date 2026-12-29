@@ -7,14 +7,16 @@
 //! corpus, every key of the golden snapshot, and every example and invalid
 //! case of the `LoC` interop corpus: the inputs the rest of this suite
 //! already knows are interesting. The prose seed set adds every `input` of
-//! the natural-language corpus, for the normaliser. Each target in
+//! the normaliser's outputs record, read or refused, in every language
+//! (#525), so the record and the corpus hold the same prose. Each target in
 //! [`TARGETS`] must carry each seed of its set as the exact content of some
 //! file in `fuzz/corpus/<target>/`; files beyond the seed set (crash
 //! regressions and inputs the fuzzer found) are allowed.
 //!
 //! Run with `EDTF_WRITE_FUZZ_CORPUS=1` and this test is also the writer:
 //! it adds each missing seed, named by the FNV-1a 64 hash of its bytes, and
-//! never overwrites a file holding other bytes.
+//! never overwrites a file holding other bytes. Rewrite the outputs record
+//! first (`EDTF_WRITE_OUTPUTS=1`): its lines are read here.
 
 extern crate alloc;
 
@@ -30,8 +32,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use corpus::at;
-use seeds::{edtf_strings, prose_inputs};
+use corpus::{at, text};
+use seeds::edtf_strings;
+use serde_json::Value;
 
 /// Which seed set a fuzz target's corpus must hold.
 #[derive(Clone, Copy)]
@@ -64,15 +67,25 @@ fn committed_corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus")
 }
 
-/// The prose seed set: the EDTF seeds plus every input of the
-/// natural-language corpus, matched or not.
+/// The prose seed set: the EDTF seeds plus every input of the normaliser's
+/// outputs record.
 ///
 /// # Errors
 ///
-/// The natural-language corpus cannot be read or lacks a list.
+/// A file of the record cannot be read, or one of its lines is not JSON or
+/// has no input; the error names the file.
 fn prose_seeds(edtf: &BTreeSet<String>) -> io::Result<BTreeSet<String>> {
-    let mut seeds = prose_inputs()?;
-    seeds.extend(edtf.iter().cloned());
+    let outputs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/outputs");
+    let mut seeds = edtf.clone();
+    for name in ["normalize.snapshot.jsonl", "normalize-refused.jsonl"] {
+        let path = outputs.join(name);
+        for line in fs::read_to_string(&path).map_err(at(&path))?.lines() {
+            let case: Value = serde_json::from_str(line).map_err(|err| at(&path)(err.into()))?;
+            let input = text(&case, "input")
+                .ok_or_else(|| at(&path)(io::Error::other(format!("no input: {line}"))))?;
+            seeds.insert(input.to_owned());
+        }
+    }
     Ok(seeds)
 }
 

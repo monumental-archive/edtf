@@ -75,11 +75,16 @@ in the shell, or start it with `MISE_ENV=rust mise x --`.
 - `mise run fix` — every write-mode fixer (`fix:rust`, `fix:markdown`, …)
 - `cargo nextest run -p edtf-core parser::` — a single crate or test
   filter
-- `EDTF_WRITE_OUTPUTS=1 cargo nextest run -p edtf-core --test outputs
-  -p edtf-normalize --test outputs` — rewrite the outputs record
+- `EDTF_WRITE_OUTPUTS=1 cargo nextest run -p edtf-core -p edtf-normalize
+  -E 'binary(outputs) + test(outputs::)'` — rewrite the outputs record
   (`tests/fixtures/outputs/`, and `crates/edtf-postgres/tests/outputs.sql`
   from it). A changed or removed line of a `*.snapshot.jsonl` file is a
-  break; an added one is not
+  break; an added one is not. The checks are
+  `crates/edtf-core/tests/outputs.rs` and
+  `crates/edtf-normalize/src/outputs.rs`, whose inputs come from the
+  language tables: a new table row adds its own lines. What no row yields
+  goes in `tests/fixtures/natlang/normalize-inputs.json`. The fuzz corpus
+  is written after it
 - `mise run coverage:check` — the committed ratchet in `.coverage-floor`
 - `mise run bench` — the criterion benchmarks the README quotes
 - `mise run audit:speed` — the belt's: each case of `speed.toml` timed
@@ -130,7 +135,8 @@ drives the same checks, so each general rule is asserted once. The seed
 corpus is committed under
 `fuzz/corpus/<target>/`, and `crates/edtf-core/tests/fuzz_corpus.rs` holds
 it to the fixtures: every EDTF string they define must be a file there,
-and the `normalize` corpus holds the natural-language inputs too.
+and the `normalize` corpus holds every input of the normaliser's outputs
+record too.
 `EDTF_WRITE_FUZZ_CORPUS=1 cargo test -p edtf-core --test fuzz_corpus`
 writes any missing seed; a crash the fuzzer finds is committed beside them.
 

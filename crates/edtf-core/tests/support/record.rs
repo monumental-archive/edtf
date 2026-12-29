@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The outputs record: generated files that are committed, so that a
-//! changed output is a changed line. The including test declares `corpus`
-//! and `extern crate alloc`.
+//! changed output is a changed line. The including module declares `corpus`
+//! beside this one, and its crate `extern crate alloc`.
 
-use alloc::collections::BTreeSet;
+use alloc::{collections::BTreeSet, string::String, vec::Vec};
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
@@ -13,11 +13,11 @@ use std::{
 
 use serde::Serialize;
 
-use crate::corpus::at;
+use super::corpus::at;
 
 /// The command that rewrites the record, quoted in every failure.
 const REMEDY: &str = "EDTF_WRITE_OUTPUTS=1 MISE_ENV=rust mise x -- cargo nextest run \
-                      -p edtf-core --test outputs -p edtf-normalize --test outputs";
+                      -p edtf-core -p edtf-normalize -E 'binary(outputs) + test(outputs::)'";
 
 /// One generated file.
 #[derive(Debug, Clone, PartialEq, Eq)]

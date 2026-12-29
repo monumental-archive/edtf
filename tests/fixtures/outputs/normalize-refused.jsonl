@@ -16,7 +16,9 @@
 {"lang":"en","input":"1932, printed 1976 by Gunther Sander","reason":"outOfGrammar"}
 {"lang":"en","input":"1938, printed 1940s-1950s","reason":"outOfGrammar"}
 {"lang":"en","input":"23rd Dynasty","reason":"outOfGrammar"}
+{"lang":"en","input":"80s or 80s or 80s or 80s or 80s or 80s or 80s","reason":"tooManyReadings"}
 {"lang":"en","input":"90","reason":"outOfGrammar"}
+{"lang":"en","input":"February 30, 1985","reason":"impossibleDate"}
 {"lang":"en","input":"a day in about Spring 1849?","reason":"outOfGrammar"}
 {"lang":"en","input":"active late 17th-19th centuries","reason":"outOfGrammar"}
 {"lang":"en","input":"after approx Summer 1928","reason":"outOfGrammar"}
@@ -29,8 +31,13 @@
 {"lang":"en","input":"decade in 1800s","reason":"outOfGrammar"}
 {"lang":"en","input":"decade somewhere during the 1800s","reason":"outOfGrammar"}
 {"lang":"en","input":"month in 1872","reason":"outOfGrammar"}
+{"lang":"en","input":"n.d","reason":"explicitNoDate"}
+{"lang":"en","input":"n.d.","reason":"explicitNoDate"}
+{"lang":"en","input":"no date","reason":"explicitNoDate"}
 {"lang":"en","input":"notcirca 1860","reason":"outOfGrammar"}
 {"lang":"en","input":"this isn't a date","reason":"outOfGrammar"}
+{"lang":"en","input":"undated","reason":"explicitNoDate"}
+{"lang":"en","input":"unknown","reason":"explicitNoDate"}
 {"lang":"ru","input":"","reason":"outOfGrammar"}
 {"lang":"ru","input":"1 AD","reason":"outOfGrammar"}
 {"lang":"ru","input":"10c","reason":"outOfGrammar"}
@@ -77,6 +84,7 @@
 {"lang":"ru","input":"2nd century bc","reason":"outOfGrammar"}
 {"lang":"ru","input":"2nd century bce","reason":"outOfGrammar"}
 {"lang":"ru","input":"2nd century ce","reason":"outOfGrammar"}
+{"lang":"ru","input":"30 февраля 1985","reason":"impossibleDate"}
 {"lang":"ru","input":"90","reason":"outOfGrammar"}
 {"lang":"ru","input":"Autumn 1872","reason":"outOfGrammar"}
 {"lang":"ru","input":"Circa 1840s","reason":"outOfGrammar"}
@@ -154,3 +162,9 @@
 {"lang":"ru","input":"year in the 1860s","reason":"outOfGrammar"}
 {"lang":"ru","input":"~ Feb 1812","reason":"outOfGrammar"}
 {"lang":"ru","input":"~19c","reason":"outOfGrammar"}
+{"lang":"ru","input":"б.д","reason":"explicitNoDate"}
+{"lang":"ru","input":"б.д.","reason":"explicitNoDate"}
+{"lang":"ru","input":"без даты","reason":"explicitNoDate"}
+{"lang":"ru","input":"не датировано","reason":"explicitNoDate"}
+{"lang":"ru","input":"неизвестна","reason":"explicitNoDate"}
+{"lang":"ru","input":"неизвестно","reason":"explicitNoDate"}

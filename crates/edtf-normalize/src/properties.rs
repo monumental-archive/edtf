@@ -52,7 +52,7 @@ use crate::{
         DASHES, HYPHENS, Kind, Stops, Token, edtf, first_word, last_word, lex, trimmed, words,
     },
     normalize_with,
-    tables::{Lang, lang_for},
+    tables::{Lang, Open, lang_for},
 };
 
 #[cfg(test)]
@@ -209,9 +209,8 @@ const fn endpoint_date(endpoint: IntervalEndpoint) -> Option<Date> {
 
 /// What the language's range forms write before their left side and between
 /// their sides: each range pair, and each range sign, unspaced and spaced.
-fn range_templates(lang: &Lang) -> Vec<[String; 2]> {
-    let mut templates: Vec<[String; 2]> = lang
-        .range_pairs
+fn range_templates(pairs: &[(Option<&str>, &str)]) -> Vec<[String; 2]> {
+    let mut templates: Vec<[String; 2]> = pairs
         .iter()
         .map(|&(lead, sep)| {
             let before = lead.map(|word| format!("{word} ")).unwrap_or_default();
@@ -229,10 +228,15 @@ fn range_templates(lang: &Lang) -> Vec<[String; 2]> {
 /// language, and each range sign, unspaced and spaced.
 #[must_use]
 pub fn range_forms(left: &str, right: &str, language: Language) -> Vec<String> {
-    range_templates(lang_for(language))
+    range_templates(lang_for(language).range_pairs)
         .into_iter()
         .map(|[before, between]| format!("{before}{left}{between}{right}"))
         .collect()
+}
+
+/// "`left` or `right`", with the "or" word `word`.
+fn or_form(left: &str, word: &str, right: &str) -> String {
+    format!("{left} {word} {right}")
 }
 
 /// "`left` or `right`", once per "or" word of the language.
@@ -241,7 +245,7 @@ pub fn or_forms(left: &str, right: &str, language: Language) -> Vec<String> {
     lang_for(language)
         .or_words
         .iter()
-        .map(|word| format!("{left} {word} {right}"))
+        .map(|word| or_form(left, word, right))
         .collect()
 }
 
@@ -254,8 +258,9 @@ struct OpenTemplate {
     /// The phrase its answers are held to: its own, when it is read before
     /// its operand. For one read after it, the first phrase of the same
     /// meaning that is read before ("on or after"): held to itself, a row
-    /// with the wrong meaning would pass.
-    held_to: String,
+    /// with the wrong meaning would pass. `None` where the language has no
+    /// such phrase.
+    held_to: Option<String>,
 }
 
 impl OpenTemplate {
@@ -271,22 +276,19 @@ impl OpenTemplate {
 
 /// Every before/after row of the language: the phrases read before their
 /// operand, then those read after it (N8).
-fn open_templates(lang: &Lang) -> Vec<OpenTemplate> {
-    let before = lang.open_phrases.iter().map(|&(row, _)| OpenTemplate {
+fn open_templates(phrases: &[(&[&str], Open)], postfixes: &[(&[&str], Open)]) -> Vec<OpenTemplate> {
+    let before = phrases.iter().map(|&(row, _)| OpenTemplate {
         phrase: row.join(" "),
         after: false,
-        held_to: row.join(" "),
+        held_to: Some(row.join(" ")),
     });
-    let after = lang.open_postfixes.iter().filter_map(|&(row, meaning)| {
-        let (same, _) = lang
-            .open_phrases
+    let after = postfixes.iter().map(|&(row, meaning)| OpenTemplate {
+        phrase: row.join(" "),
+        after: true,
+        held_to: phrases
             .iter()
-            .find(|phrase| phrase.1 == meaning)?;
-        Some(OpenTemplate {
-            phrase: row.join(" "),
-            after: true,
-            held_to: same.join(" "),
-        })
+            .find(|phrase| phrase.1 == meaning)
+            .map(|phrase| phrase.0.join(" ")),
     });
     before.chain(after).collect()
 }
@@ -294,10 +296,215 @@ fn open_templates(lang: &Lang) -> Vec<OpenTemplate> {
 /// `operand` with each before/after phrase of the language.
 #[must_use]
 pub fn open_forms(operand: &str, language: Language) -> Vec<String> {
-    open_templates(lang_for(language))
+    let lang = lang_for(language);
+    open_templates(lang.open_phrases, lang.open_postfixes)
         .into_iter()
         .map(|template| template.parts(operand).concat())
         .collect()
+}
+
+/// One row of a language's tables, and the inputs built from it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RowInputs {
+    /// The words of the row, each of which every input holds.
+    pub row: String,
+    /// The inputs: the row, with fixed digits and other rows of the language.
+    pub inputs: Vec<String>,
+}
+
+/// Each of `rows` with the inputs `forms` builds from it.
+fn row_inputs<Row>(
+    rows: impl IntoIterator<Item = Row>,
+    forms: impl Fn(&str) -> Vec<String>,
+) -> Vec<RowInputs>
+where
+    Row: Into<String>,
+{
+    rows.into_iter()
+        .map(|given| {
+            let row = given.into();
+            let inputs = forms(&row);
+            RowInputs { row, inputs }
+        })
+        .collect()
+}
+
+/// XIX, XLV and XC, which between them hold every Roman digit, with each
+/// letter the lookalike `letters` has for it (N15).
+fn lookalike_numerals(letters: &[(char, char)]) -> Vec<String> {
+    let every = roman_numerals();
+    [19, 45, 90]
+        .into_iter()
+        // The subtractive form of a number is the last one listed.
+        .filter_map(|number| every.iter().rfind(|numeral| numeral.0 == number))
+        .map(|(_, capitals)| {
+            let latin = capitals.to_lowercase();
+            letters.iter().fold(latin, |typed, &(lookalike, letter)| {
+                typed.replace(letter, &String::from(lookalike))
+            })
+        })
+        .collect()
+}
+
+/// EDTF with each lookalike letter in the place of the letter it stands for
+/// (N18).
+fn letter_inputs(letters: &[(char, char)]) -> Vec<RowInputs> {
+    letters
+        .iter()
+        .map(|&(lookalike, letter)| {
+            let row = String::from(lookalike);
+            let inputs = ["198X", "Y17E7", "1985-04-12T23:20:30Z"]
+                .into_iter()
+                .filter(|edtf| edtf.contains(letter))
+                .map(|edtf| edtf.replace(letter, &row))
+                .collect();
+            RowInputs { row, inputs }
+        })
+        .collect()
+}
+
+/// Each ordinal suffix, with a century it is written in: an English one after
+/// a number it goes with, a Russian one before a noun it agrees with. The last
+/// suffix is feminine, and no century with a feminine noun reads (#525).
+const SUFFIXED_CENTURIES: [(&str, &str); 10] = [
+    ("st", "21st century"),
+    ("nd", "22nd century"),
+    ("rd", "23rd century"),
+    ("th", "19th century"),
+    ("-\u{439}", "19-\u{439} \u{432}\u{435}\u{43a}"),
+    (
+        "-\u{433}\u{43e}",
+        "19-\u{433}\u{43e} \u{432}\u{435}\u{43a}\u{430}",
+    ),
+    ("-\u{43c}", "19-\u{43c} \u{432}\u{435}\u{43a}\u{435}"),
+    (
+        "-\u{43e}\u{43c}",
+        "19-\u{43e}\u{43c} \u{432}\u{435}\u{43a}\u{435}",
+    ),
+    (
+        "-\u{435}",
+        "19-\u{435} \u{441}\u{442}\u{43e}\u{43b}\u{435}\u{442}\u{438}\u{435}",
+    ),
+    ("-\u{44f}", "19-\u{44f} \u{432}\u{435}\u{43a}"),
+];
+
+/// The century [`SUFFIXED_CENTURIES`] writes `suffix` in; none for a suffix
+/// it does not name.
+fn suffixed_centuries(suffix: &str) -> Vec<String> {
+    SUFFIXED_CENTURIES
+        .iter()
+        .filter(|&&(known, _)| known == suffix)
+        .map(|&(_, input)| input.into())
+        .collect()
+}
+
+/// Inputs from every row of every table of `language`, at least one a row,
+/// and one from every range sign. The language reads each, but for an
+/// explicit "no date" (N12).
+///
+/// `Lang` is taken apart with every field named, so a table added to it does
+/// not compile until it has inputs here.
+#[must_use]
+pub fn table_inputs(language: Language) -> Vec<RowInputs> {
+    let lang = lang_for(language);
+    let Lang {
+        months,
+        seasons,
+        ordinal_words,
+        ordinal_suffixes,
+        approx_leading,
+        approx_attached,
+        uncertain_leading,
+        approx_trailing,
+        uncertain_trailing,
+        noise_leading,
+        noise_trailing,
+        explicit_no_date,
+        eras,
+        century_words,
+        decade_suffixes,
+        modifiers,
+        open_phrases,
+        open_postfixes,
+        or_words,
+        range_pairs,
+        roman_centuries,
+        edtf_letters,
+        roman_letters,
+        implied_numeric_order,
+    } = *lang;
+    let century = century_words.first().copied().unwrap_or_default();
+    let decade = decade_suffixes.first().copied().unwrap_or_default();
+    let leading = |word: &str| vec![format!("{word} 1985")];
+    let trailing = |word: &str| vec![format!("1985 {word}")];
+    let ordinal = |word: &str| vec![format!("{word} {century}")];
+    let opens = open_templates(open_phrases, open_postfixes)
+        .into_iter()
+        .map(|template| {
+            let inputs = vec![template.parts("1985").concat()];
+            let row = template.phrase;
+            RowInputs { row, inputs }
+        });
+    let ranges = range_templates(range_pairs)
+        .into_iter()
+        .map(|[before, between]| RowInputs {
+            row: [before.trim(), between.trim()].join(" ").trim().into(),
+            inputs: vec![format!("{before}1914{between}1920")],
+        });
+    [
+        row_inputs(months.iter().map(|row| row.0), |month| {
+            vec![format!("{month} 1985"), format!("12 {month} 1985")]
+        }),
+        row_inputs(seasons.iter().map(|row| row.0), leading),
+        row_inputs(ordinal_words.iter().map(|row| row.0), ordinal),
+        row_inputs(ordinal_suffixes.iter().copied(), suffixed_centuries),
+        row_inputs(
+            [approx_leading, uncertain_leading, noise_leading].concat(),
+            leading,
+        ),
+        row_inputs(
+            [approx_trailing, uncertain_trailing, noise_trailing].concat(),
+            trailing,
+        ),
+        // "~1985" is EDTF, so only the decade shows that a "~" is a prefix.
+        row_inputs(approx_attached.iter().copied(), |prefix| {
+            vec![format!("{prefix}1985"), format!("{prefix}1980{decade}")]
+        }),
+        row_inputs(explicit_no_date.iter().map(|row| row.join(" ")), |phrase| {
+            vec![phrase.into()]
+        }),
+        row_inputs(eras.iter().map(|row| row.0.join(" ")), |era| {
+            vec![format!("500 {era}")]
+        }),
+        row_inputs(century_words.iter().copied(), |word| {
+            vec![format!("19 {word}")]
+        }),
+        row_inputs(decade_suffixes.iter().copied(), |suffix| {
+            vec![format!("1980{suffix}"), format!("80{suffix}")]
+        }),
+        row_inputs(modifiers.iter().map(|row| row.0.join(" ")), |part| {
+            vec![format!("{part} 19 {century}")]
+        }),
+        row_inputs(roman_centuries.then_some("XIX"), ordinal),
+        row_inputs(roman_letters.iter().map(|row| row.0), |letter| {
+            lookalike_numerals(roman_letters)
+                .into_iter()
+                .filter(|numeral| numeral.contains(letter))
+                .map(|numeral| format!("{numeral} {century}"))
+                .collect()
+        }),
+        row_inputs(implied_numeric_order.map(|_| "12.04.1985"), |date| {
+            vec![date.into()]
+        }),
+        letter_inputs(edtf_letters),
+        row_inputs(or_words.iter().copied(), |word| {
+            vec![or_form("1914", word, "1920")]
+        }),
+        opens.collect(),
+        ranges.collect(),
+    ]
+    .concat()
 }
 
 /// How loosely a word of a composition binds, tightest first: "or" lists
@@ -415,7 +622,7 @@ pub fn observe_range_forms(left: &str, right: &str, language: Language) -> Optio
         .into_iter()
         .all(|side| binds_within(side, Level::Range, lang) && one_date(side, language))
         .then(|| {
-            let forms = range_templates(lang)
+            let forms = range_templates(lang.range_pairs)
                 .into_iter()
                 .filter(|[before, between]| keeps_tokens(&[before, left, between, right], lang))
                 .map(|[before, between]| format!("{before}{left}{between}{right}"))
@@ -727,27 +934,25 @@ pub fn observe_open(operand: &str, language: Language) -> Option<OpenObservation
     }
     let (bare, qualifier) = unmarked(operand, lang);
     let alone = Answer::of(&normalize_with(&bare, opts)).strings();
-    let forms = open_templates(lang)
+    let forms = open_templates(lang.open_phrases, lang.open_postfixes)
         .into_iter()
         .filter(|template| keeps_tokens(&template.parts(operand), lang))
-        .map(|template| {
+        .filter_map(|template| {
+            let held_to = template.held_to.as_ref()?;
             let mut answers: Vec<Answer> = Vec::new();
             for reading in &alone {
-                let answer = Answer::of(&normalize_with(
-                    &format!("{} {reading}", template.held_to),
-                    opts,
-                ));
+                let answer = Answer::of(&normalize_with(&format!("{held_to} {reading}"), opts));
                 if !answers.contains(&answer) {
                     answers.push(answer);
                 }
             }
             let input = template.parts(operand).concat();
             let answer = Answer::of(&normalize_with(&input, opts));
-            OpenForm {
+            Some(OpenForm {
                 input,
                 answer,
                 over_readings: answers,
-            }
+            })
         })
         .collect();
     Some(OpenObservation { qualifier, forms })
@@ -1282,8 +1487,6 @@ mod planted {
     //! Each check's assertions, pinned: one fabricated bad observation per
     //! assertion, and a test that each observation observes.
 
-    extern crate std;
-
     use alloc::{string::String, vec, vec::Vec};
 
     use edtf_core::Edtf;
@@ -1400,6 +1603,19 @@ mod planted {
     }
 
     #[test]
+    fn a_phrase_with_no_like_meaning_before_the_operand_is_still_a_row() {
+        let templates = open_templates(
+            &[(&["before"], Open::Before)],
+            &[(&["or", "later"], Open::OnOrAfter)],
+        );
+        let rows: Vec<_> = templates
+            .iter()
+            .map(|template| (template.phrase.as_str(), template.held_to.as_deref()))
+            .collect();
+        assert_eq!(rows, [("before", Some("before")), ("or later", None)]);
+    }
+
+    #[test]
     fn a_phrase_read_after_its_operand_is_held_to_its_meaning() {
         let observation = observe_open("1985", Language::English).expect("a date is an operand");
         assert!(observation.forms.contains(&OpenForm {
@@ -1407,11 +1623,12 @@ mod planted {
             answer: read(&["[1985..]"]),
             over_readings: vec![read(&["[1985..]"])],
         }));
+        let english = lang_for(Language::English);
         assert_eq!(
-            open_templates(lang_for(Language::English))
+            open_templates(english.open_phrases, english.open_postfixes)
                 .into_iter()
                 .filter(|template| template.after)
-                .map(|template| template.held_to)
+                .filter_map(|template| template.held_to)
                 .collect::<Vec<_>>(),
             ["on or after", "on or before", "on or after", "on or before"]
         );

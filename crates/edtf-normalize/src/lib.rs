@@ -48,6 +48,9 @@
 #![no_std]
 
 extern crate alloc;
+#[cfg(test)]
+#[macro_use]
+extern crate std;
 
 use alloc::{string::String, vec::Vec};
 
@@ -55,6 +58,8 @@ use edtf_core::Edtf;
 
 mod engine;
 mod lexer;
+#[cfg(test)]
+pub mod outputs;
 #[cfg(any(test, fuzzing))]
 pub mod properties;
 mod summary;

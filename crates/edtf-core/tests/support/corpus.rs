@@ -26,8 +26,8 @@ pub(crate) fn fixture(name: &str) -> io::Result<Value> {
 }
 
 /// The cases listed under `list`, if the corpus has that list.
-pub(crate) fn cases<'corpus>(corpus: &'corpus Value, list: &str) -> Option<&'corpus Vec<Value>> {
-    corpus.get(list)?.as_array()
+pub(crate) fn cases<'corpus>(corpus: &'corpus Value, list: &str) -> Option<&'corpus [Value]> {
+    Some(corpus.get(list)?.as_array()?)
 }
 
 /// The text of a case's `field`, if it has one.

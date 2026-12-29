@@ -1,0 +1,59 @@
+{
+  "note": "Inputs of the normaliser's outputs record (tests/fixtures/outputs/normalize.snapshot.jsonl and normalize-refused.jsonl) that no row of a language table yields. A table row reaches the record by itself. 'options' are the wasm binding's, given where they are not the defaults. The outputs are in the record, never here.",
+  "inputs": [
+    { "language": "en", "input": "1985/04/12" },
+    { "language": "en", "input": "31/12/1985" },
+    { "language": "en", "input": "12/31/1985" },
+    { "language": "en", "input": "04/04/1985" },
+    { "language": "en", "input": "12/04/1985" },
+    {
+      "language": "en",
+      "input": "12/04/1985",
+      "options": { "numericOrder": "dayFirst" }
+    },
+    {
+      "language": "en",
+      "input": "12/04/1985",
+      "options": { "numericOrder": "monthFirst" }
+    },
+    { "language": "ru", "input": "31.12.1985" },
+    { "language": "ru", "input": "04.04.1985" },
+    {
+      "language": "ru",
+      "input": "12.04.1985",
+      "options": { "numericOrder": "monthFirst" }
+    },
+    { "language": "en", "input": "1914-18" },
+    { "language": "en", "input": "1914 to 18" },
+    { "language": "ru", "input": "1914–18 гг." },
+    { "language": "en", "input": "1914-21" },
+    { "language": "ru", "input": "1914-21" },
+    {
+      "language": "en",
+      "input": "the 80s",
+      "options": { "defaultCentury": 1900 }
+    },
+    {
+      "language": "ru",
+      "input": "80-е годы",
+      "options": { "defaultCentury": 1900 }
+    },
+    { "language": "en", "input": "80s 19th century" },
+    { "language": "ru", "input": "80-е годы XIX века" },
+    { "language": "en", "input": "198x" },
+    { "language": "en", "input": "y17e7" },
+    { "language": "en", "input": "1985-04-12t23:20:30z" },
+    { "language": "en", "input": "winter 1941-42" },
+    { "language": "ru", "input": "зима 1941-42" },
+    { "language": "en", "input": "June-July 1940" },
+    { "language": "ru", "input": "с июня по июль 1940" },
+    { "language": "ru", "input": "XVII—XIX вв." },
+    { "language": "ru", "input": "II век до н. э." },
+    { "language": "en", "input": "February 30, 1985" },
+    { "language": "ru", "input": "30 февраля 1985" },
+    {
+      "language": "en",
+      "input": "80s or 80s or 80s or 80s or 80s or 80s or 80s"
+    }
+  ]
+}
