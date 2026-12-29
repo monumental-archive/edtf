@@ -9,9 +9,11 @@
 # expressions.txt is every EDTF string of the JSON files in tests/fixtures
 # that the last release accepts, forty times over. julian-dates.txt is
 # every day of every third Julian year from 1500 to 1917. prose-en.txt and
-# prose-ru.txt are the inputs normalize.snapshot.jsonl reads in each
-# language under the default options, forty times over; the normaliser's
-# record check writes them.
+# prose-ru.txt are the inputs that tests/fixtures/outputs/
+# normalize.snapshot.jsonl held for each language under the default
+# options when they were taken, forty times over. They are a fixed sample
+# and do not follow that record: an input recorded after a release is one
+# that release refuses.
 build = ["cargo", "build", "--release", "--locked", "-p", "edtf-cli"]
 
 [[case]]
