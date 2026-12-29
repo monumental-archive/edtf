@@ -11,5 +11,6 @@ What an export returns for an input an earlier release accepted is
 public API: changing one is a major version
 ([Stability](https://github.com/monumental-archive/edtf#stability)).
 
-Published on npm as `edtf-wasm` (built with wasm-pack). Part of the
+Published on npm as `@monumental-archive/edtf-wasm` (built with
+wasm-pack). Part of the
 [`edtf`](https://github.com/monumental-archive/edtf) crate family.

@@ -259,7 +259,7 @@ with it.
 JavaScript, via the wasm package:
 
 ```js
-import { isValid, parse, normalize } from "edtf-wasm";
+import { isValid, parse, normalize } from "@monumental-archive/edtf-wasm";
 isValid("2004-06~-11");            // true
 JSON.parse(parse("1985-04-12/.."));// { kind: "interval", earliest: "1985-04-12", latest: "infinity", … }
 JSON.parse(normalize("circa 1920"));// { kind: "normalized", edtf: "1920~", … }

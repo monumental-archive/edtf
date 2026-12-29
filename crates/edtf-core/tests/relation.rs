@@ -159,6 +159,15 @@ fn unknown_bound_is_possible_everything() {
     assert_rel("/1985", "1990", &ALL, None);
 }
 
+#[test]
+fn unknown_end_leaves_a_date_before_the_start_open() {
+    // 0000S1 ends before 100X?-0X? starts, so the known bounds alone would
+    // place it before the interval. The interval's end is unknown, so every
+    // relation stays possible and none is definite (D23 (d)).
+    assert_rel("0000S1", "100X?-0X?/", &ALL, None);
+    assert_rel("100X?-0X?/", "0000S1", &ALL, None);
+}
+
 // ------------------------------------------------------------ API shape
 
 #[test]
