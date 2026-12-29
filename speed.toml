@@ -12,8 +12,8 @@
 # prose-ru.txt are the inputs that tests/fixtures/outputs/
 # normalize.snapshot.jsonl held for each language under the default
 # options when they were taken, forty times over. They are a fixed sample
-# and do not follow that record: an input recorded after a release is one
-# that release refuses.
+# and do not follow that record: nothing says that a release reads an
+# input recorded after it, and one refused line drops the case.
 build = ["cargo", "build", "--release", "--locked", "-p", "edtf-cli"]
 
 [[case]]
