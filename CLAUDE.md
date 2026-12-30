@@ -33,6 +33,10 @@ Consequences worth knowing before you reach for a knob:
 - There is **no repo-local clippy or rustfmt config**, deliberately.
   `lint:rust` refuses one: the knobs are org policy, delivered at run time.
   A setting this repo genuinely needs is argued into the canon.
+- `deny.toml` holds the lists of this dependency tree alone: the
+  duplicates, build scripts, shipped scripts and licence exceptions it
+  needs let through. The policy is the canon's, and `lint:deny` refuses
+  any other key, and any entry nothing uses.
 - Suppressions are `#[expect(..., reason = "…")]` at the narrowest scope the
   reason is true at, never `#[allow]` and never a whole clippy group. An
   `#[expect]` errors the moment it stops being needed, which is the point.
@@ -42,15 +46,17 @@ Consequences worth knowing before you reach for a knob:
   `mise.rust.toml`, Postgres and `cargo-pgrx` in `mise.pgrx.toml`. Its own
   tasks are the files of `mise-tasks/`, each naming its environment in its
   header (`#MISE mise_env="rust"`).
-- The workflows, `.editorconfig`, `CODEOWNERS`, `lefthook.yml`,
+- The workflows, `renovate.json`, `CODEOWNERS`, `lefthook.yml`,
   `.miserc.toml`, `mise.linux.toml`, `.config/mise/conf.d/canon.toml`,
   `SECURITY-INSIGHTS.yml` and the "Code standard" section below are written by
   `mise run fix` from the canon and `.github/canon.toml`. Change a workflow's
-  inputs there, never in the workflow.
+  inputs there, never in the workflow. `.editorconfig`, `mise.toml` and each
+  `mise.<env>.toml` are the canon's down to the marker line and this
+  repository's below it.
 - `THIRD-PARTY-LICENSES/<crate>@<version>/` holds the licence text of each
-  crate compiled into the extension that ships none. The release refuses such
-  a crate without one, so a bump of `pgrx` or `seahash` moves its directory
-  too.
+  crate compiled into the extension that ships none. `lint:notices` and the
+  release refuse such a crate without one, so a bump of `pgrx` or `seahash`
+  moves its directory too.
 
 ## Code standard
 

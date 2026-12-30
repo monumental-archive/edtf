@@ -1,137 +1,155 @@
-# Dependency policy. Canonical baseline: monumental-archive/.github scaffold/deny.toml
-# (issue #5, 2026-07-26); per-repo sections filled for this tree. CI runs
-# `cargo deny check -D unmatched-skip` so stale skips/ignores fail.
+# What this workspace's dependency tree needs let through, each with its
+# reason. The policy itself is the org's, mise/deny-org.toml of
+# monumental-archive/.github: `mise run lint:deny` checks the bans,
+# licences and sources of this workspace against the two together, and
+# `mise run audit:deny` its advisories. Any other key is refused, and an
+# entry nothing in the tree uses is red: delete it.
 
-[graph]
-# Check the graph with every feature enabled — default feature resolution can
-# hide whole feature-gated subtrees from all four checks.
-all-features = true
-# The platforms we actually build for (mirrors mise lockfile_platforms).
-targets = [
-  "aarch64-apple-darwin",
-  "x86_64-unknown-linux-gnu",
-  "aarch64-unknown-linux-gnu",
-]
+# The duplicates upstream forces. Each names a range over the major or
+# minor that lags, spelt `name:req`: an exact version would be red on the
+# next patch of that crate.
 
-[advisories]
-yanked = "deny"
-# Unmaintained advisories fail for the whole graph, not just direct deps —
-# a transitive unmaintained crate is the same supply-chain exposure.
-unmaintained = "all"
-unused-ignored-advisory = "deny"
+# Several procedural macro crates lag the move to syn 3.
+[[bans.skip]]
+crate = "syn:^2.0"
 
-[licenses]
-# Exactly the licenses present in the tree today — extended deliberately,
-# fail-closed, when a new dependency arrives with a new (permissive) one.
-# BSD-3-Clause, ISC and Zlib arrived with the pgrx tree when edtf-postgres
-# joined the workspace (#54) — all permissive, all OSI-approved. Before
-# that the crate sat outside the workspace and its ~150 dependencies were
-# never seen by this gate at all.
-allow = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "ISC", "Zlib"]
-unused-allowed-license = "deny"
-unused-license-exception = "deny"
-private = { ignore = true }
+# serde_cbor, which pgrx brings in, lags half 2.
+[[bans.skip]]
+crate = "half:^1.8"
+
+# ring 0.17, which pgrx-c-macros brings in, lags getrandom 0.4.
+[[bans.skip]]
+crate = "getrandom:^0.2"
+
+# The crates that may run a build script. A crate that gains one is red
+# until its script is read and it is named here.
+
+# Compiles the C function that criterion's stack allocation calls.
+[[bans.build.allow-build-scripts]]
+crate = "alloca"
+
+# Writes the name of the target it is built for.
+[[bans.build.allow-build-scripts]]
+crate = "bindgen"
+
+# Compiles the C half of its sigsetjmp wrapper, for pgrx-pg-sys.
+[[bans.build.allow-build-scripts]]
+crate = "cee-scape"
+
+# Finds libclang, which bindgen reads the Postgres headers with.
+[[bans.build.allow-build-scripts]]
+crate = "clang-sys"
+
+# Asks rustc which target features it knows.
+[[bans.build.allow-build-scripts]]
+crate = "cpufeatures"
+
+# Asks rustc which features it has.
+[[bans.build.allow-build-scripts]]
+crate = "eyre"
+
+# Sets a cfg where the memory sanitizer is on.
+[[bans.build.allow-build-scripts]]
+crate = "getrandom"
+
+# Asks for the versions of rustc and of the target's C library.
+[[bans.build.allow-build-scripts]]
+crate = "libc"
+
+# Compiles the libFuzzer runtime every fuzz target links, so no harness
+# exists without it.
+[[bans.build.allow-build-scripts]]
+crate = "libfuzzer-sys"
+
+# Asks rustc whether it has `f64::total_cmp`.
+[[bans.build.allow-build-scripts]]
+crate = "num-traits"
+
+# Runs bindgen over the headers of the local Postgres and writes the
+# bindings pgrx is made of.
+[[bans.build.allow-build-scripts]]
+crate = "pgrx-pg-sys"
+
+# Asks rustc which features it has.
+[[bans.build.allow-build-scripts]]
+crate = "proc-macro2"
+
+# Asks for the version of rustc.
+[[bans.build.allow-build-scripts]]
+crate = "quote"
+
+# Compiles its C and assembly, for pgrx-c-macros.
+[[bans.build.allow-build-scripts]]
+crate = "ring"
+
+# Asks rustc which features it has.
+[[bans.build.allow-build-scripts]]
+crate = "rustix"
+
+# Asks for the version of rustc, which its macros compare.
+[[bans.build.allow-build-scripts]]
+crate = "rustversion"
+
+# Asks for the version of rustc, and writes a module named for the
+# crate's own version.
+[[bans.build.allow-build-scripts]]
+crate = "serde"
+
+# The same as serde's.
+[[bans.build.allow-build-scripts]]
+crate = "serde_core"
+
+# Sets a cfg by the target's word size, and writes a module named for the
+# crate's own version.
+[[bans.build.allow-build-scripts]]
+crate = "serde_json"
+
+# Asks rustc which features it has, and writes a module named for the
+# crate's own version.
+[[bans.build.allow-build-scripts]]
+crate = "thiserror"
+
+# Sets cfgs by the version of rustc and the target's features.
+[[bans.build.allow-build-scripts]]
+crate = "wasm-bindgen"
+
+# Hashes the files that define what the macro and the command line tool
+# exchange, and asks git for the commit it is built from.
+[[bans.build.allow-build-scripts]]
+crate = "wasm-bindgen-shared"
+
+# Asks for the version of rustc.
+[[bans.build.allow-build-scripts]]
+crate = "zerocopy"
+
+# Asks for the version of rustc.
+[[bans.build.allow-build-scripts]]
+crate = "zmij"
+
+# The scripts shipped inside a crate that runs at build time.
+
+# BoringSSL's perlasm source. A registry build compiles the shipped
+# `pregenerated/` assembly: ring 0.17.14's build.rs runs perl only where a
+# `.git` directory exists or RING_PREGENERATE_ASM=1, and neither holds for
+# a crate from crates.io (#285).
+[[bans.build.bypass]]
+crate = "ring"
+allow-globs = ["crypto/**/*.pl"]
+
+# CI and release scripts left in the published crate, which its build.rs
+# never runs.
+[[bans.build.bypass]]
+crate = "zerocopy"
+allow-globs = ["ci/**", "*.sh", "*.bat"]
+
+# A JavaScript snippet the macro embeds for workers: data, and nothing a
+# build runs.
+[[bans.build.bypass]]
+crate = "wasm-bindgen-macro"
+allow-globs = ["src/worker.js"]
 
 # libfuzzer-sys is (MIT OR Apache-2.0) AND NCSA: it vendors LLVM's
-# libFuzzer, which is under NCSA, and no cargo-fuzz target links without
-# it. An exception names the one crate; NCSA in `allow` above would
-# allow it for every crate in the graph.
+# libFuzzer, which is under NCSA, and no cargo-fuzz target links without it.
 [[licenses.exceptions]]
 allow = ["NCSA"]
 crate = "libfuzzer-sys"
-
-[bans]
-multiple-versions = "deny"
-multiple-versions-include-dev = true
-wildcards = "deny"
-allow-wildcard-paths = true
-# Cross-major ecosystem lag. Each entry is a RANGE over the lagging
-# major/minor, not an exact version: `crate = "syn@2.0.119"` is parsed by
-# cargo-deny as an exact requirement, so every Renovate lockfile refresh
-# that moved a patch turned this gate red with `skipped crate was not
-# encountered`. A range survives patch churn and still dies
-# (-D unmatched-skip) the moment the laggard catches up. A range is
-# spelt `name:req`: from cargo-deny 0.22.2, `name@^req` is refused as an
-# exact version with a comparator. Audited 2026-07-26;
-# extended 2026-07-31 when edtf-postgres became a workspace member and its
-# tree became visible to this gate for the first time.
-skip = [
-  { crate = "syn:^2.0", reason = "several proc-macro crates lag the syn 3 move" },
-  { crate = "half:^1.8", reason = "serde_cbor (via pgrx) lags half 2; see the RUSTSEC-2021-0127 ignore" },
-  { crate = "getrandom:^0.2", reason = "ring 0.17 (via pgrx-c-macros) lags getrandom 0.4" },
-]
-
-[bans.workspace-dependencies]
-duplicates = "deny"
-include-path-dependencies = true
-unused = "deny"
-
-[bans.build]
-# Every crate in the tree with a build script or compile-time execution,
-# enumerated from the lockfile (cargo metadata, 2026-07-26; extended
-# 2026-07-31 for the pgrx tree). New entries arrive via CI failure ->
-# review -> addition here. An entry leaves when `lint:deny` reports it
-# unmatched, or its crate as having no build script. pgrx cannot work
-# without build scripts: pgrx-pg-sys runs bindgen against the local
-# Postgres headers to generate its FFI bindings, which is the entire
-# mechanism. libfuzzer-sys compiles the libFuzzer runtime every fuzz
-# target links, so no harness exists without it.
-allow-build-scripts = [
-  "alloca",
-  "bindgen",
-  "cee-scape",
-  "clang-sys",
-  "cpufeatures",
-  "eyre",
-  "getrandom",
-  "libc",
-  "libfuzzer-sys",
-  "num-traits",
-  "pgrx-pg-sys",
-  "proc-macro2",
-  "quote",
-  "ring",
-  "rustix",
-  "rustversion",
-  "serde",
-  "serde_core",
-  "serde_json",
-  "thiserror",
-  "wasm-bindgen",
-  "wasm-bindgen-shared",
-  "zerocopy",
-  "zmij",
-]
-executables = "deny"
-interpreted = "deny"
-enable-builtin-globs = true
-
-# Reviewed script shipments inside compile-time crates (audited 2026-07-26).
-[[bans.build.bypass]]
-crate = "ring"
-# BoringSSL perlasm source (via pgrx-c-macros, a build dependency of
-# pgrx-pg-sys). A registry build compiles the shipped `pregenerated/`
-# assembly; ring 0.17.14's build.rs runs perl only when a `.git`
-# directory exists or RING_PREGENERATE_ASM=1, neither of which holds
-# for a crate from crates.io (#285).
-allow-globs = ["crypto/**/*.pl"]
-
-[[bans.build.bypass]]
-crate = "zerocopy"
-# CI/release helper scripts left in the published crate, never executed by
-# build.rs.
-allow-globs = ["ci/**", "*.sh", "*.bat"]
-
-[[bans.build.bypass]]
-crate = "wasm-bindgen-macro"
-# Static JS snippet embedded by the macro for wasm worker support; data, not
-# a compile-time executable.
-allow-globs = ["src/worker.js"]
-
-[sources]
-unknown-registry = "deny"
-unknown-git = "deny"
-allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-required-git-spec = "rev"
-unused-allowed-source = "deny"
-unused-allowed-org = "deny"

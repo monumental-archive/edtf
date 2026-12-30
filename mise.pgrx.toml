@@ -2,6 +2,8 @@
 # none of it: the pins are this repository's, and its pgrx tasks name
 # `rust,pgrx`, so cargo-pgrx is built where one runs and on no other row.
 
+# The canon writes what is above this line; what is below is this repository's.
+
 [tools]
 # Build input of the pgrx-extension class; must equal the pgrx version
 # Cargo.lock resolves.

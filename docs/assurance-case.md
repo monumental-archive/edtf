@@ -89,11 +89,15 @@ browser hosting the code.
 - **Injection-class defects** (CWE-89 and friends): the SQL surface takes
   `text` arguments through Postgres's typed function interface; nothing
   interpolates strings into queries. The extension performs no I/O.
-- **Known-vulnerable dependencies** (CWE-1104): cargo-deny advisories
-  gate every commit; Renovate proposes updates continuously with a
-  seven-day cooling-off; the one accepted advisory (RUSTSEC-2021-0127,
-  an unmaintained-crate notice reached only via pgrx) is pinned to a
-  documented ignore that fails the build if it goes stale.
+- **Known-vulnerable dependencies** (CWE-1104): the `audit:deny` task
+  checks `Cargo.lock` against the RustSec advisories every Monday, and
+  on each release commit before it merges; Renovate proposes updates
+  continuously with a seven-day cooling-off. The one accepted advisory
+  (RUSTSEC-2021-0127, an unmaintained-crate notice for `serde_cbor`,
+  reached only via pgrx) is stated in `.vex/edtf.openvex.json`. The
+  decision the audit reads is the organisation's, in `security/vex/` of
+  `monumental-archive/.github`, and covers `serde_cbor` 0.11.2 alone: at
+  any other version the advisory is red again until it is decided.
 - **Static analysis**: clippy at `all` + `pedantic` with warnings as
   errors on every commit, and CodeQL (Rust and Actions packs) on every
   pull request and weekly on `main`.
