@@ -38,10 +38,10 @@ Consequences worth knowing before you reach for a knob:
   `#[expect]` errors the moment it stops being needed, which is the point.
 - `mise.toml` includes the belt and holds the `[env]` its tasks read. This
   repo's own pins sit in the environment file of the work that starts them:
-  the toolchains, `cargo-auditable` and `wasm-pack` in `mise.rust.toml`,
-  Postgres and `cargo-pgrx` in `mise.pgrx.toml`, node in
-  `mise.typescript.toml`. Its own tasks are the files of `mise-tasks/`, each
-  naming its environment in its header (`#MISE mise_env="rust"`).
+  the toolchains, `cargo-auditable`, `wasm-pack` and node in
+  `mise.rust.toml`, Postgres and `cargo-pgrx` in `mise.pgrx.toml`. Its own
+  tasks are the files of `mise-tasks/`, each naming its environment in its
+  header (`#MISE mise_env="rust"`).
 - The workflows, `.editorconfig`, `CODEOWNERS`, `lefthook.yml`,
   `.miserc.toml`, `mise.linux.toml`, `.config/mise/conf.d/canon.toml`,
   `SECURITY-INSIGHTS.yml` and the "Code standard" section below are written by

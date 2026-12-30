@@ -1,4 +1,4 @@
-# The belt's Rust tools and this repository's own Rust pins, at
+# The belt's Rust tools and this repository's own pins, at
 # the canon commit this repository's gate stub pins, as mise.toml's include
 # is (#3460).
 include = [
@@ -45,3 +45,5 @@ rust = [
 "github:rust-secure-code/cargo-auditable" = "v0.7.8"
 # Build input of the wasm-npm class.
 "aqua:rustwasm/wasm-pack" = "0.15.2"
+# Build input of the wasm-npm class, which packs and publishes with npm.
+node = "26.15.1"
