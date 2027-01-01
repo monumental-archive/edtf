@@ -2284,6 +2284,24 @@ mod planted {
     }
 
     #[test]
+    fn a_marked_colliding_code_is_reread_as_a_collision() {
+        let rereads = observe_reread("1914-21?", en());
+        assert_eq!(
+            rereads
+                .iter()
+                .map(|reread| (reread.emitted.as_str(), reread.collision))
+                .collect::<Vec<_>>(),
+            [
+                ("1914-21?", true),
+                ("1914-21?", true),
+                ("1914?/1921?", false),
+                ("1914?/1921?", false)
+            ]
+        );
+        check_idempotent(&rereads);
+    }
+
+    #[test]
     fn rereads_are_observed_in_every_language() {
         let rereads = observe_reread("1914-21", en());
         assert_eq!(

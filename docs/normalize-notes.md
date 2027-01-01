@@ -356,22 +356,22 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   trailing qualifier word: a trailing symbol on a range or an "or" list
   scopes all of it ("1868-1871~" → `1868~/1871~`, "1914 or 1985~" →
   `[1914~,1985~]`). Text that is valid EDTF as it stands carries its
-  own qualifiers and passes through untouched ("1984?/2004~"). Inside a
-  phrase EDTF is tried first, then prose: where an expression ends with an
-  EDTF interval or set, mark included, it is read with the mark that
-  value's own, and only where that gives no reading is the mark the
-  expression's. So "no earlier than 1914/1918~" is `[1914..]`, "1863 or
-  1914/1918~" is `1863` or `1914/1918~`, and "the 1985-04/1990~" is
-  `1985-04/1990~`, while in "June 1985-04/1990~" the same word is the end
-  of a prose range, `1985-06~/1990-04~`. EDTF follows ISO's rule, where a
-  mark in an interval belongs to the endpoint it follows (ISO 8601-2 Annex
-  A), and prose the cataloguers', where one trailing mark is the range's
-  (RDA 1.9.2.4 writes "between 1846 and 1853?", DACS 2.4 "circa
-  1870-1879"). A qualifier outside the interval still scopes all of it:
-  "circa 1914/1918" and "1914/1918 ~" are `1914~/1918~`. python-edtf
-  attaches the trailing qualifier to the end year only (`1868/1871?`);
-  prose uncertainty scopes the whole range, so we diverge. Endpoint-local
-  qualifiers stay local: "1856-ca. 1865" → `1856/1865~`.
+  own qualifiers and passes through untouched ("1984?/2004~"), except
+  N13's code. Inside a phrase EDTF is tried first, then prose: where an
+  expression ends with an EDTF interval or set, mark included, it is read
+  with the mark that value's own, and only where that gives no reading is
+  the mark the expression's. So "no earlier than 1914/1918~" is `[1914..]`,
+  "1863 or 1914/1918~" is `1863` or `1914/1918~`, and "the 1985-04/1990~" is
+  `1985-04/1990~`, while in "June 1985-04/1990~" the same word is the end of
+  a prose range, `1985-06~/1990-04~`. EDTF follows ISO's rule, where a mark
+  in an interval belongs to the endpoint it follows (ISO 8601-2 Annex A),
+  and prose the cataloguers', where one trailing mark is the range's (RDA
+  1.9.2.4 writes "between 1846 and 1853?", DACS 2.4 "circa 1870-1879"). A
+  qualifier outside the interval still scopes all of it: "circa 1914/1918"
+  and "1914/1918 ~" are `1914~/1918~`. python-edtf attaches the trailing
+  qualifier to the end year only (`1868/1871?`); prose uncertainty scopes
+  the whole range, so we diverge. Endpoint-local qualifiers stay local:
+  "1856-ca. 1865" → `1856/1865~`.
 
 - **N11 — no substring extraction:** inputs with trailing annotations
   ("1861-67 (later print)", "1863, printed 1870", "birthday in 1872") are
@@ -400,7 +400,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   form (N7, N8) and a reading with no form refuses the input (N14). Where
   no elided reading exists the token is simply the sub-year date ("no
   later than 1985-21" → `[..1985-21]`). As a range endpoint a colliding
-  token is refused.
+  token is refused. One qualification symbol written after the code changes
+  nothing: "1914-21?" is `1914-21?` or `1914?/1921?`, as "1914-21 ?" is. A
+  symbol inside the text ("1914?-21") is EDTF's own, and the text passes
+  through (N10).
 
 - **N14 — alternatives are one set, and dead readings poison:**
   "1863 or 1864" ("1863 или 1864") → `[1863,1864]`, ISO's one-of set

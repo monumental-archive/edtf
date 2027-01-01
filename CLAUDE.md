@@ -42,8 +42,9 @@ Consequences worth knowing before you reach for a knob:
   `#[expect]` errors the moment it stops being needed, which is the point.
 - `mise.toml` includes the belt and holds the `[env]` its tasks read. This
   repo's own pins sit in the environment file of the work that starts them:
-  the toolchains, `cargo-auditable`, `cargo-hakari`, `wasm-pack` and node
-  in `mise.rust.toml`, Postgres and `cargo-pgrx` in `mise.pgrx.toml`. Its own
+  the toolchains, `cargo-auditable`, `cargo-hakari`, `wasm-pack`, the
+  `wasm-bindgen` tool and binaryen that it starts, and node in
+  `mise.rust.toml`, Postgres and `cargo-pgrx` in `mise.pgrx.toml`. Its own
   tasks are the files of `mise-tasks/`, each naming its environment in its
   header (`#MISE mise_env="rust"`).
 - The workflows, `renovate.json`, `CODEOWNERS`, `lefthook.yml`,
@@ -75,9 +76,14 @@ in the shell, or start it with `MISE_ENV=rust mise x --`.
 
 - `mise run ci` — the full gate (every `lint:*`, then `test`)
 - `mise run test` — `cargo nextest run --workspace --locked
-  --all-features --exclude edtf-postgres`, after `test:doc`
+  --all-features --exclude edtf-postgres`, after `test:doc` and
+  `test:wasm`
 - `mise run test:doc` — the doctests (`cargo test --doc`, same
   arguments), which nextest does not run
+- `mise run test:wasm` — the JavaScript package, built by `wasm:pack` and
+  run by `crates/edtf-wasm/tests/smoke.mjs`: the exported names and one
+  answer of each. The release runs the same file on the tarball it
+  publishes, so a new export is added there
 - `mise run fix` — every write-mode fixer (`fix:rust`, `fix:markdown`,
   `fix:hakari`, …)
 - `mise run lint:hakari` — every outside package is built with one set of

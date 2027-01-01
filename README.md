@@ -300,6 +300,7 @@ checksum lockfile; git hooks (lefthook) and CI run the same gauntlet:
 mise install       # what every task starts; a task installs the rest
 mise run ci        # the org gate: every linter, then the test suite
 mise run wasm:pack # build the WebAssembly artifact (npm package)
+mise run test:wasm # build that package and run it in node
 mise run test:pgrx # Postgres extension tests, every declared major
 ```
 
