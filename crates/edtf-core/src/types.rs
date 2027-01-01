@@ -144,7 +144,7 @@ impl ValueError {
     }
 
     /// The rule the arguments break.
-    #[must_use]
+    #[must_use = "this only lends the rule's text: nothing is reported here"]
     pub const fn message(self) -> &'static str {
         self.message
     }
@@ -179,7 +179,7 @@ pub struct Qualifier {
 
 impl Qualifier {
     /// True if either flag is set.
-    #[must_use]
+    #[must_use = "this only tests the two flags, and has no other effect"]
     pub const fn is_qualified(self) -> bool {
         self.uncertain || self.approximate
     }
@@ -337,25 +337,25 @@ impl Year {
     }
 
     /// This year with its qualifier replaced by `qualifier`.
-    #[must_use]
+    #[must_use = "this year keeps its qualifier: only the one returned has the new one"]
     pub const fn with_qualifier(self, qualifier: Qualifier) -> Self {
         Self { qualifier, ..self }
     }
 
     /// Which syntactic form the year uses, and its digits.
-    #[must_use]
+    #[must_use = "this only reads the form and its digits, and has no other effect"]
     pub const fn kind(&self) -> YearKind {
         self.kind
     }
 
     /// `S`-suffix significant digits (ISO 8601-2 §4.4.3, §4.7.4).
-    #[must_use]
+    #[must_use = "this only reads the digit count, and has no other effect"]
     pub const fn significant_digits(&self) -> Option<u32> {
         self.significant_digits
     }
 
     /// Qualification applying to the year component.
-    #[must_use]
+    #[must_use = "this only reads the qualifier, and has no other effect"]
     pub const fn qualifier(&self) -> Qualifier {
         self.qualifier
     }
@@ -367,7 +367,7 @@ impl Year {
     /// `1950S2`, "some year between 1900 and 1999, estimated to be 1950"
     /// (ISO 8601-2 §4.7.4). [`Year::exact`] says whether it is the one year
     /// meant.
-    #[must_use]
+    #[must_use = "this only reads the number: that the year is masked is told by the `None` alone"]
     pub const fn value(&self) -> Option<i64> {
         self.value
     }
@@ -377,7 +377,7 @@ impl Year {
     /// A year names several when a digit is unspecified (`195X`), or when it
     /// has fewer significant digits than its form writes (`1950S2`). With as
     /// many as it writes, it names one (`1950S4` is 1950).
-    #[must_use]
+    #[must_use = "this only reads the one year: that it may be several is told by the `None` alone"]
     pub const fn exact(&self) -> Option<i64> {
         match self.significant_digits {
             Some(count) if count < self.width() => None,
@@ -386,7 +386,7 @@ impl Year {
     }
 
     /// True if any digit is unspecified (`X`).
-    #[must_use]
+    #[must_use = "this only tests for an `X`, and has no other effect"]
     pub const fn has_unspecified(&self) -> bool {
         self.value.is_none()
     }
@@ -480,32 +480,32 @@ impl DateField {
     }
 
     /// This field with its qualifier replaced by `qualifier`.
-    #[must_use]
+    #[must_use = "this field keeps its qualifier: only the one returned has the new one"]
     pub const fn with_qualifier(self, qualifier: Qualifier) -> Self {
         Self { qualifier, ..self }
     }
 
     /// Tens digit then ones digit; `None` is an `X`.
-    #[must_use]
+    #[must_use = "this only reads the two digits, and has no other effect"]
     pub const fn digits(self) -> [Option<u8>; 2] {
         self.digits
     }
 
     /// Qualification applying to this component.
-    #[must_use]
+    #[must_use = "this only reads the qualifier, and has no other effect"]
     pub const fn qualifier(self) -> Qualifier {
         self.qualifier
     }
 
     /// The numeric value when both digits are specified.
-    #[must_use]
+    #[must_use = "this only reads the number: that a digit is an `X` is told by the `None` alone"]
     pub fn value(self) -> Option<u8> {
         let [tens, ones] = self.digits;
         tens?.checked_mul(10)?.checked_add(ones?)
     }
 
     /// True if either digit is unspecified (`X`).
-    #[must_use]
+    #[must_use = "this only tests for an `X`, and has no other effect"]
     pub fn has_unspecified(self) -> bool {
         self.digits.iter().any(Option::is_none)
     }
@@ -611,19 +611,19 @@ impl Date {
     }
 
     /// The year component (always present).
-    #[must_use]
+    #[must_use = "this only reads the year, and has no other effect"]
     pub const fn year(&self) -> Year {
         self.year
     }
 
     /// Month 01–12 or sub-year grouping code 21–41.
-    #[must_use]
+    #[must_use = "this only reads the month or grouping code, and has no other effect"]
     pub const fn month(&self) -> Option<DateField> {
         self.month
     }
 
     /// Calendar day of month.
-    #[must_use]
+    #[must_use = "this only reads the day, and has no other effect"]
     pub const fn day(&self) -> Option<DateField> {
         self.day
     }
@@ -636,7 +636,7 @@ impl Date {
 
     /// This date with `q` merged into the qualifier of every component it
     /// has: whole-expression qualification (ISO 8601-2 §8.4).
-    #[must_use]
+    #[must_use = "this date keeps its qualifiers: only the one returned has `q` merged in"]
     pub const fn qualified(self, q: Qualifier) -> Self {
         let mut out = self;
         out.year.qualifier.merge(q);
@@ -650,7 +650,7 @@ impl Date {
     }
 
     /// The precision of this date (its lowest specified component).
-    #[must_use]
+    #[must_use = "this only reads which components the date has, and has no other effect"]
     pub fn precision(&self) -> Precision {
         if self.day.is_some() {
             Precision::Day
@@ -675,19 +675,19 @@ impl Date {
     }
 
     /// True if any component is marked uncertain (`?` or `%`).
-    #[must_use]
+    #[must_use = "this only tests the qualifiers, and has no other effect"]
     pub fn is_uncertain(&self) -> bool {
         self.any_component(|q| q.uncertain)
     }
 
     /// True if any component is marked approximate (`~` or `%`).
-    #[must_use]
+    #[must_use = "this only tests the qualifiers, and has no other effect"]
     pub fn is_approximate(&self) -> bool {
         self.any_component(|q| q.approximate)
     }
 
     /// True if any component contains an unspecified digit (`X`).
-    #[must_use]
+    #[must_use = "this only tests for an `X`, and has no other effect"]
     pub fn has_unspecified(&self) -> bool {
         self.year.has_unspecified()
             || self.month.is_some_and(DateField::has_unspecified)
@@ -732,19 +732,19 @@ impl TimeShift {
     }
 
     /// True for the `Z` designator.
-    #[must_use]
+    #[must_use = "this only tests for the `Z`, and has no other effect"]
     pub const fn is_utc(self) -> bool {
         self.minutes.is_none()
     }
 
     /// Signed total offset from UTC in minutes, `None` for `Z`.
-    #[must_use]
+    #[must_use = "this only reads the offset, and has no other effect"]
     pub const fn minutes(self) -> Option<i16> {
         self.minutes
     }
 
     /// True when written in the hours-only form `±hh`.
-    #[must_use]
+    #[must_use = "this only tests how the shift is written, and has no other effect"]
     pub const fn hours_only(self) -> bool {
         self.hours_only
     }
@@ -794,31 +794,31 @@ impl Time {
     }
 
     /// This time with its shift replaced by `shift`.
-    #[must_use]
+    #[must_use = "this time keeps its shift: only the one returned has the new one"]
     pub const fn with_shift(self, shift: Option<TimeShift>) -> Self {
         Self { shift, ..self }
     }
 
     /// Clock hour 00–23.
-    #[must_use]
+    #[must_use = "this only reads the hour, and has no other effect"]
     pub const fn hour(self) -> u8 {
         self.hour
     }
 
     /// Clock minute 00–59.
-    #[must_use]
+    #[must_use = "this only reads the minute, and has no other effect"]
     pub const fn minute(self) -> u8 {
         self.minute
     }
 
     /// Clock second 00–60 (60 admits a leap second).
-    #[must_use]
+    #[must_use = "this only reads the second, and has no other effect"]
     pub const fn second(self) -> u8 {
         self.second
     }
 
     /// Optional UTC designator or shift.
-    #[must_use]
+    #[must_use = "this only reads the shift, and has no other effect"]
     pub const fn shift(self) -> Option<TimeShift> {
         self.shift
     }
@@ -859,13 +859,13 @@ impl DateTime {
     }
 
     /// The complete calendar date.
-    #[must_use]
+    #[must_use = "this only reads the date, and has no other effect"]
     pub const fn date(&self) -> Date {
         self.date
     }
 
     /// The complete time of day.
-    #[must_use]
+    #[must_use = "this only reads the time, and has no other effect"]
     pub const fn time(&self) -> Time {
         self.time
     }
@@ -892,7 +892,7 @@ pub enum IntervalEndpoint {
 
 impl IntervalEndpoint {
     /// True unless the endpoint is open (`..`) or unknown (empty).
-    #[must_use]
+    #[must_use = "this only tests the endpoint's kind, and has no other effect"]
     pub const fn is_dated(&self) -> bool {
         !matches!(self, Self::Open | Self::Unknown)
     }
@@ -944,13 +944,13 @@ impl Interval {
     }
 
     /// The start endpoint.
-    #[must_use]
+    #[must_use = "this only reads the start, and has no other effect"]
     pub const fn start(&self) -> IntervalEndpoint {
         self.start
     }
 
     /// The end endpoint.
-    #[must_use]
+    #[must_use = "this only reads the end, and has no other effect"]
     pub const fn end(&self) -> IntervalEndpoint {
         self.end
     }
@@ -1007,13 +1007,13 @@ impl SetRange {
     }
 
     /// The first value.
-    #[must_use]
+    #[must_use = "this only reads the first value, and has no other effect"]
     pub const fn start(&self) -> Date {
         self.start
     }
 
     /// The last value.
-    #[must_use]
+    #[must_use = "this only reads the last value, and has no other effect"]
     pub const fn end(&self) -> Date {
         self.end
     }
@@ -1083,13 +1083,13 @@ impl Set {
     }
 
     /// All-members (`{}`) or one-member (`[]`) semantics.
-    #[must_use]
+    #[must_use = "this only reads which kind the set is, and has no other effect"]
     pub const fn kind(&self) -> SetKind {
         self.kind
     }
 
     /// The elements, in written order.
-    #[must_use]
+    #[must_use = "this only lends the elements, and has no other effect"]
     pub fn elements(&self) -> &[SetElement] {
         &self.elements
     }
@@ -1151,7 +1151,7 @@ impl Edtf {
     /// The minimum EDTF conformance level (0, 1 or 2) able to express this
     /// value. Semantically equivalent spellings classify identically: e.g.
     /// `?1985-?04-?12` reports level 1 because `1985-04-12?` means the same.
-    #[must_use]
+    #[must_use = "this only works out the level, and has no other effect"]
     pub fn level(&self) -> u8 {
         match self {
             Self::Date(d) => date_level(d, false),
@@ -1180,19 +1180,19 @@ impl Edtf {
     }
 
     /// True if any component anywhere is marked uncertain (`?` or `%`).
-    #[must_use]
+    #[must_use = "this only tests the qualifiers, and has no other effect"]
     pub fn is_uncertain(&self) -> bool {
         self.any_date(Date::is_uncertain)
     }
 
     /// True if any component anywhere is marked approximate (`~` or `%`).
-    #[must_use]
+    #[must_use = "this only tests the qualifiers, and has no other effect"]
     pub fn is_approximate(&self) -> bool {
         self.any_date(Date::is_approximate)
     }
 
     /// True if any component anywhere contains an unspecified digit (`X`).
-    #[must_use]
+    #[must_use = "this only tests for an `X`, and has no other effect"]
     pub fn has_unspecified(&self) -> bool {
         self.any_date(Date::has_unspecified)
     }

@@ -74,7 +74,7 @@ pub const LANGUAGES: [Language; 2] = [Language::English, Language::Russian];
 
 /// Where `language` stands in [`LANGUAGES`]. The match is exhaustive, so a
 /// new language does not compile until it is listed there.
-#[must_use]
+#[must_use = "this only looks up the place, and has no other effect"]
 pub const fn position(language: Language) -> usize {
     match language {
         Language::English => 0,
@@ -94,7 +94,7 @@ pub enum Answer {
 
 impl Answer {
     /// The answer an outcome gives.
-    #[must_use]
+    #[must_use = "this only copies the answer out: it is compared with nothing here"]
     pub fn of(outcome: &Outcome) -> Self {
         match outcome.clone() {
             Outcome::Normalized(normalized) => Self::Read(vec![normalized.edtf]),
@@ -110,7 +110,7 @@ impl Answer {
     }
 
     /// The EDTF strings read: none for a refusal.
-    #[must_use]
+    #[must_use = "this takes the answer, so dropping the strings loses them"]
     pub fn strings(self) -> Vec<String> {
         match self {
             Self::Read(strings) => strings,
@@ -130,7 +130,7 @@ pub type Forms = Vec<(String, Answer)>;
 /// crate [`Options`] has no struct literal to name every field in: an option
 /// added there does not compile here until it is a parameter, nor in the
 /// target until it is drawn.
-#[must_use]
+#[must_use = "options change no reading until the normaliser is given them with a text"]
 pub fn named_options(
     language: &str,
     numeric_order: Option<&str>,
@@ -239,7 +239,7 @@ fn range_templates(pairs: &[(Option<&str>, &str)]) -> Vec<[String; 2]> {
 
 /// Every two-sided range form of `left` and `right`: each range pair of the
 /// language, and each range sign, unspaced and spaced.
-#[must_use]
+#[must_use = "this only writes the forms: none is read by the normaliser here"]
 pub fn range_forms(left: &str, right: &str, language: Language) -> Vec<String> {
     range_templates(lang_for(language).range_pairs)
         .into_iter()
@@ -253,7 +253,7 @@ fn or_form(left: &str, word: &str, right: &str) -> String {
 }
 
 /// "`left` or `right`", once per "or" word of the language.
-#[must_use]
+#[must_use = "this only writes the forms: none is read by the normaliser here"]
 pub fn or_forms(left: &str, right: &str, language: Language) -> Vec<String> {
     lang_for(language)
         .or_words
@@ -307,7 +307,7 @@ fn open_templates(phrases: &[(&[&str], Open)], postfixes: &[(&[&str], Open)]) ->
 }
 
 /// `operand` with each before/after phrase of the language.
-#[must_use]
+#[must_use = "this only writes the forms: none is read by the normaliser here"]
 pub fn open_forms(operand: &str, language: Language) -> Vec<String> {
     let lang = lang_for(language);
     open_templates(lang.open_phrases, lang.open_postfixes)
@@ -418,7 +418,7 @@ fn suffixed_centuries(suffix: &str) -> Vec<String> {
 ///
 /// `Lang` is taken apart with every field named, so a table added to it does
 /// not compile until it has inputs here.
-#[must_use]
+#[must_use = "this only writes the inputs: none is read by the normaliser here"]
 pub fn table_inputs(language: Language) -> Vec<RowInputs> {
     let lang = lang_for(language);
     let Lang {
@@ -636,7 +636,7 @@ fn one_date(input: &str, options: Options) -> Option<Date> {
 ///
 /// `None` unless each side reads alone as one unqualified date and holds no
 /// range candidate or looser word.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_range_forms_agree` is given it"]
 pub fn observe_range_forms(left: &str, right: &str, options: Options) -> Option<Forms> {
     let lang = lang_for(options.language);
     [left, right]
@@ -761,7 +761,7 @@ fn combinations(left: &str, right: &str, options: Options) -> usize {
 /// A side can read as a set of dated dates and still hold an alternative
 /// without a year: "12 January or 0957" is `[0957-01-12,0957]`. What such an
 /// alternative takes depends on the whole list, which rule 11 holds.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_or_composes` is given it"]
 pub fn observe_or(left: &str, right: &str, options: Options) -> Option<OrObservation> {
     let sides = [left, right];
     if sides
@@ -950,7 +950,7 @@ fn carries(edtf: &str, qualifier: Qualifier) -> bool {
 /// answers its meaning gives over the operand's readings. `None` when the
 /// operand holds a before/after phrase or a looser word, or unless every
 /// reading of the operand alone is a date that is not a season, or a span.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_open_composes` is given it"]
 pub fn observe_open(operand: &str, options: Options) -> Option<OpenObservation> {
     let lang = lang_for(options.language);
     if !binds_within(operand, Level::Open, lang) {
@@ -1042,7 +1042,7 @@ pub fn check_open_composes(observation: &OpenObservation) {
 // 4. Case (N18)
 
 /// `input` as typed, upper-cased and lower-cased, read.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_case` is given it"]
 pub fn observe_case(input: &str, options: Options) -> Forms {
     observe_all(
         vec![
@@ -1103,7 +1103,7 @@ fn rereads(emitted: &str, options: Options) -> [Reread; 2] {
 
 /// Every string `input` emits under `options`, given back as input under them
 /// in every language.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_idempotent` is given it"]
 pub fn observe_reread(input: &str, options: Options) -> Vec<Reread> {
     Answer::of(&normalize_with(input, options))
         .strings()
@@ -1137,7 +1137,7 @@ pub fn check_idempotent(rereads: &[Reread]) {
 
 /// `input` as typed, padded, with doubled spaces, a tab for each space and
 /// U+00A0 for each space, read.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_whitespace` is given it"]
 pub fn observe_whitespace(input: &str, options: Options) -> Forms {
     observe_all(
         vec![
@@ -1188,7 +1188,7 @@ impl Choice {
     }
 
     /// The notes of an outcome without this option that it exists to resolve.
-    #[must_use]
+    #[must_use = "this only lists the notes: no outcome is searched for them here"]
     pub const fn resolves(self) -> &'static [Note] {
         match self {
             Self::NumericOrder(_) => &[Note::NumericOrderAmbiguous, Note::NumericResolvedByLocale],
@@ -1236,7 +1236,7 @@ pub struct OptionsObservation {
 }
 
 /// `input` under `options`, and under them without each one that is set.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_options` is given it"]
 pub fn observe_options(input: &str, options: Options) -> OptionsObservation {
     let effects = Choice::all(options)
         .into_iter()
@@ -1295,7 +1295,7 @@ pub fn check_options(observation: &OptionsObservation) {
 // 8. No masked year beside a stated one (N9)
 
 /// The value of every reading of `input` under `options`.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_no_masked_year` is given it"]
 pub fn observe_values(input: &str, options: Options) -> Vec<Edtf> {
     readings(&normalize_with(input, options))
         .into_iter()
@@ -1364,7 +1364,7 @@ pub struct Honesty {
 
 /// `input` under `options`, with each reading reparsed and rewritten by
 /// core.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_honest` is given it"]
 pub fn observe_honest(input: &str, options: Options) -> Honesty {
     let outcome = normalize_with(input, options);
     let strings = Answer::of(&outcome).strings();
@@ -1469,7 +1469,7 @@ fn roman_place(one: &str, five: &str, ten: &str) -> Vec<(u32, String)> {
 
 /// Every Roman numeral from 1 to 99 with its value, in Latin capitals: a
 /// tens part, then a ones part, at least one of them.
-#[must_use]
+#[must_use = "this only writes the numerals: none is read by the normaliser here"]
 pub fn roman_numerals() -> Vec<(u32, String)> {
     let ones = roman_place("I", "V", "X");
     let mut all = Vec::new();
@@ -1497,7 +1497,7 @@ pub struct RomanObservation {
 
 /// `typed` beside every century word of the language; `None` where it does
 /// not write centuries in Roman numerals.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_roman` is given it"]
 pub fn observe_roman(typed: &str, options: Options) -> Option<RomanObservation> {
     let lang = lang_for(options.language);
     if !lang.roman_centuries {
@@ -1586,7 +1586,7 @@ fn with_year(dates: &[Date], year: i64) -> Answer {
 /// `None` unless every alternative of both sides reads alone as one date,
 /// some without a year and some not. The dates are unqualified: a qualifier
 /// at the edge of a list scopes all of it (N14), not the one alternative.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_shared_year` is given it"]
 pub fn observe_shared_year(
     left: &str,
     right: &str,

@@ -118,7 +118,7 @@ pub struct Century(u16);
 impl Century {
     /// The century whose first year is `first_year`, or `None` unless
     /// `first_year` is a multiple of 100 in `0..=9900`.
-    #[must_use]
+    #[must_use = "a year that starts no century is told by the `None` alone"]
     pub const fn new(first_year: u16) -> Option<Self> {
         if first_year <= 9900 && first_year % 100 == 0 {
             Some(Self(first_year))
@@ -128,7 +128,7 @@ impl Century {
     }
 
     /// The century's first year: `1900` for the 1900s.
-    #[must_use]
+    #[must_use = "this only reads the year, and has no other effect"]
     pub const fn first_year(self) -> u16 {
         self.0
     }
@@ -208,7 +208,7 @@ pub enum Note {
 
 impl Note {
     /// The N-decision in `docs/normalize-notes.md` this note cites, if any.
-    #[must_use]
+    #[must_use = "this only names the decision, and has no other effect"]
     pub const fn decision(self) -> Option<&'static str> {
         match self {
             Self::AlreadyValidEdtf => None,
@@ -239,7 +239,7 @@ impl Note {
 
     /// The note's name on the JSON surface, the code a caller matches on:
     /// the variant in camelCase, `"numericOrderAmbiguous"`.
-    #[must_use]
+    #[must_use = "this only names the note, and has no other effect"]
     pub const fn name(self) -> &'static str {
         match self {
             Self::AlreadyValidEdtf => "alreadyValidEdtf",
@@ -272,7 +272,7 @@ impl Note {
 
     /// A short human-readable explanation of the note, which any release may
     /// reword: match on [`Note::name`] instead.
-    #[must_use]
+    #[must_use = "this only lends the note's text: nothing is reported here"]
     pub const fn message(self) -> &'static str {
         match self {
             Self::AlreadyValidEdtf => "input was already valid EDTF; canonicalized",
@@ -382,7 +382,7 @@ pub enum NoMatchReason {
 
 impl NoMatchReason {
     /// The N-decision in `docs/normalize-notes.md` this reason cites.
-    #[must_use]
+    #[must_use = "this only names the decision, and has no other effect"]
     pub const fn decision(self) -> &'static str {
         match self {
             Self::OutOfGrammar => "N11",
@@ -394,7 +394,7 @@ impl NoMatchReason {
 
     /// The reason's name on the JSON surface: `"outOfGrammar"`,
     /// `"explicitNoDate"`, `"impossibleDate"` or `"tooManyReadings"`.
-    #[must_use]
+    #[must_use = "this only names the reason, and has no other effect"]
     pub const fn name(self) -> &'static str {
         match self {
             Self::OutOfGrammar => "outOfGrammar",
@@ -430,14 +430,14 @@ pub enum Outcome {
 }
 
 /// Normalize English date prose with default options.
-#[must_use]
+#[must_use = "the input stays as it is: its readings, or the refusal, are in the outcome alone"]
 pub fn normalize(input: &str) -> Outcome {
     engine::run(input, Options::default())
 }
 
 /// Normalize with explicit [`Options`] (language, numeric order, default
 /// century).
-#[must_use]
+#[must_use = "the input stays as it is: its readings, or the refusal, are in the outcome alone"]
 pub fn normalize_with(input: &str, options: Options) -> Outcome {
     engine::run(input, options)
 }

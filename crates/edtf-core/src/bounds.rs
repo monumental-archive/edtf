@@ -70,19 +70,19 @@ impl BoundDate {
     }
 
     /// Astronomical year number.
-    #[must_use]
+    #[must_use = "this only reads the year, and has no other effect"]
     pub const fn year(self) -> i64 {
         self.year
     }
 
     /// Calendar month 1–12.
-    #[must_use]
+    #[must_use = "this only reads the month, and has no other effect"]
     pub const fn month(self) -> u8 {
         self.month
     }
 
     /// Calendar day of month 1–31.
-    #[must_use]
+    #[must_use = "this only reads the day, and has no other effect"]
     pub const fn day(self) -> u8 {
         self.day
     }
@@ -98,7 +98,7 @@ impl BoundDate {
     ///
     /// The function is total: it computes in `i128` with floor division
     /// (Fliegel–Van Flandern / Richards), so every `i64` year is safe.
-    #[must_use]
+    #[must_use = "this only counts the days, and has no other effect"]
     #[expect(
         clippy::as_conversions,
         reason = "each cast widens an i64 or a u8 to i128, so none can lose a value, and `From` is not const, so a const fn cannot call it"
@@ -130,7 +130,7 @@ impl BoundDate {
     /// let leap = BoundDate::new(2000, 2, 28).unwrap();
     /// assert_eq!(leap.next_day(), BoundDate::new(2000, 2, 29).ok());
     /// ```
-    #[must_use]
+    #[must_use = "this day stays as it is: the next, or that there is none, is in the answer alone"]
     pub fn next_day(self) -> Option<Self> {
         if last_day(self.month, is_leap(self.year)).is_some_and(|last| self.day < last) {
             Some(Self {
@@ -161,7 +161,7 @@ impl BoundDate {
     /// let march = BoundDate::new(1900, 3, 1).unwrap();
     /// assert_eq!(march.previous_day(), BoundDate::new(1900, 2, 28).ok());
     /// ```
-    #[must_use]
+    #[must_use = "this day stays as it is: the day before, or that it has none, is in the answer"]
     pub fn previous_day(self) -> Option<Self> {
         if self.day > 1 {
             Some(Self {
@@ -249,7 +249,7 @@ pub struct Bounds {
 
 impl Edtf {
     /// Compute the earliest/latest calendar-day bounds of this expression.
-    #[must_use]
+    #[must_use = "this only computes the two days, and has no other effect"]
     pub fn bounds(&self) -> Bounds {
         match self {
             Self::Date(d) => date_bounds(d),

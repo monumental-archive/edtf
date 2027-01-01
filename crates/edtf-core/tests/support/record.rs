@@ -30,7 +30,7 @@ pub struct Generated {
 
 impl Generated {
     /// The file at `path`, from the repository root, holding `text`.
-    #[must_use]
+    #[must_use = "this writes no file: `write` does, once it is given this one"]
     pub const fn new(path: &'static str, text: String) -> Self {
         Self { path, text }
     }
@@ -57,7 +57,7 @@ impl Generated {
 
     /// Whether every line of `self` stands in `later`, unchanged and in the
     /// same order.
-    #[must_use]
+    #[must_use = "a line that `later` lost is told by the `false` alone: nothing is asserted here"]
     pub fn is_kept_by(&self, later: &Self) -> bool {
         let mut lines = later.text.lines();
         self.text
@@ -95,13 +95,13 @@ impl Generated {
 }
 
 /// The repository's root, where the committed record lives.
-#[must_use]
+#[must_use = "this only joins the path: nothing is opened at it"]
 pub fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 /// Whether this run rewrites the record: `EDTF_WRITE_OUTPUTS=1`.
-#[must_use]
+#[must_use = "this only reads the variable: the record is rewritten by `write`"]
 pub fn rewriting() -> bool {
     env::var_os("EDTF_WRITE_OUTPUTS").is_some_and(|value| value == "1")
 }

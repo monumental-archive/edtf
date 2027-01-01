@@ -15,7 +15,7 @@ pub fn setup(_options: Vec<&str>) {}
 
 /// No extra postgresql.conf settings needed.
 #[inline]
-#[must_use]
+#[must_use = "the harness takes its settings from this list alone: nothing is set here"]
 pub fn postgresql_conf_options() -> Vec<&'static str> {
     Vec::new()
 }
