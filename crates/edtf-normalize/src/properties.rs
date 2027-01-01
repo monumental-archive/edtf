@@ -2212,6 +2212,9 @@ mod planted {
             "spring 1914",
             "1914-21",
             "circa spring 1100",
+            "1914-21?",
+            "1914-21~",
+            "circa 1914-21?",
             "nonsense",
             // A before/after phrase binds no more tightly than another.
             "before 1914",
