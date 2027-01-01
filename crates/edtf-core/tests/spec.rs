@@ -26,7 +26,29 @@ fn level0_dates_and_datetimes() {
     assert_level("2000-02-29", 0); // leap day, leap year
     assert_level("1985-04-12T23:20:30", 0);
     assert_level("1985-04-12T23:59:60Z", 0); // leap second accepted (D3)
-    assert_level("1985-04-12T23:20:30+14:00", 0);
+}
+
+/// A shift is an hour of 00 to 23 and a minute of 00 to 59 with its sign
+/// (ISO 8601-1 4.3.13, 4.3.8, 4.3.9), and is positive at zero (D4).
+#[test]
+fn a_shift_is_an_hour_and_a_minute() {
+    for shift in ["+15:00", "+14:30", "+23:59", "-23:59", "+23", "-23"] {
+        let input = format!("1985-04-12T23:20:30{shift}");
+        let parsed = Edtf::parse(&input);
+        assert_eq!(
+            parsed.as_ref().map(Edtf::level),
+            Ok(0),
+            "level of {input:?}"
+        );
+        assert_eq!(
+            parsed.map(|value| value.to_string()).as_deref(),
+            Ok(input.as_str()),
+            "{input:?} prints as written"
+        );
+    }
+    for shift in ["+24:00", "+24", "+04:60", "-00:00", "-00"] {
+        assert_invalid(&format!("1985-04-12T23:20:30{shift}"));
+    }
 }
 
 #[test]
@@ -133,9 +155,6 @@ fn reject_list_not_edtf() {
     assert_invalid("1985-4-12"); // single-digit month
     assert_invalid("1985-04-12T23:20"); // reduced-precision time
     assert_invalid("1985-04-12T24:00:00"); // hour 24
-    assert_invalid("1985-04-12T23:20:30+15:00"); // shift beyond ±14:00
-    assert_invalid("1985-04-12T23:20:30-00:00"); // negative zero shift (D4)
-    assert_invalid("1985-04-12T23:20:30-00");
     assert_invalid("hello");
     assert_invalid("");
     assert_invalid("1985 -04"); // whitespace
@@ -226,7 +245,7 @@ fn error_offsets_point_at_the_problem() {
     assert_eq!(offset_of("1985-13"), Some(5)); // the bad month
     assert_eq!(offset_of("1985-02-30"), Some(8)); // the bad day
     assert_eq!(offset_of("1985-04-12T25:00:00"), Some(11)); // the bad hour
-    assert_eq!(offset_of("1985-04-12T23:20:30+15:00"), Some(19)); // the bad shift
+    assert_eq!(offset_of("1985-04-12T23:20:30+24:00"), Some(20)); // the bad shift hour
     assert_eq!(offset_of("1985 -04"), Some(4)); // the space
     assert_eq!(offset_of("2004/2003"), Some(5)); // the out-of-order end
     assert_eq!(offset_of("{1960,1985-00}"), Some(11)); // bad month inside a set
@@ -245,8 +264,9 @@ fn rejection_edges_carry_precise_errors() {
     // One year range for every spelling (D30): an exponent too large is
     // the same error as the year it would produce.
     assert_message("Y1E100001", "year out of supported range");
-    // Shift minutes are a separate field from shift magnitude (±14:00).
-    assert_message("1985-04-12T10:00:00+05:60", "shift minutes must be 00-59");
+    // A shift's hour and minute are refused as the time of day's are.
+    assert_message("1985-04-12T10:00:00+24:00", "hour must be 00-23");
+    assert_message("1985-04-12T10:00:00+05:60", "minute must be 00-59");
     // A set range is a single '..' between two dates.
     assert_message("[1985..1990..1995]", "multiple '..'");
 }
@@ -612,8 +632,12 @@ fn time_constructors_name_the_rule_their_arguments_break() {
         (Time::new(0, 60, 0, None).map(drop), "minute must be 00-59"),
         (Time::new(0, 0, 61, None).map(drop), "second must be 00-60"),
         (
-            TimeShift::offset(-841, false).map(drop),
-            "time shift exceeds \u{b1}14:00",
+            TimeShift::offset(1440, false).map(drop),
+            "hour must be 00-23 (24 is not allowed)",
+        ),
+        (
+            TimeShift::offset(-1440, true).map(drop),
+            "hour must be 00-23 (24 is not allowed)",
         ),
         (
             TimeShift::offset(90, true).map(drop),
@@ -632,7 +656,13 @@ fn time_constructors_name_the_rule_their_arguments_break() {
             datetime_date,
         ),
     ]);
-    assert_eq!(TimeShift::offset(-840, true).map(drop), Ok(()));
+    for (minutes, hours_only) in [(1439, false), (-1439, false), (1380, true), (-1380, true)] {
+        assert_eq!(
+            TimeShift::offset(minutes, hours_only).map(drop),
+            Ok(()),
+            "{minutes} minutes"
+        );
+    }
 }
 
 /// `Z` is the UTC designator; a numeric shift is not one, even of zero.

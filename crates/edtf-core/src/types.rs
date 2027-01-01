@@ -98,14 +98,12 @@ impl ValueError {
     pub(crate) const SUB_YEAR_DAY: &'static str = "sub-year groupings cannot carry a day";
     /// D11: a day has at least one valid calendar completion.
     pub(crate) const DAY_RANGE: &'static str = "day is out of range for the month";
-    /// ISO 8601-1 5.3.1: hours run 00-23.
+    /// ISO 8601-1 4.3.8: an hour, of the day or of a shift, runs 00-23.
     pub(crate) const HOUR: &'static str = "hour must be 00-23 (24 is not allowed)";
-    /// Minutes run 00-59.
+    /// ISO 8601-1 4.3.9: a minute, of the day or of a shift, runs 00-59.
     pub(crate) const MINUTE: &'static str = "minute must be 00-59";
     /// D3: seconds run 00-60, 60 admitting a leap second.
     pub(crate) const SECOND: &'static str = "second must be 00-60";
-    /// ISO 8601-1 4.3.13: a shift from UTC is at most fourteen hours.
-    pub(crate) const SHIFT_RANGE: &'static str = "time shift exceeds \u{b1}14:00";
     /// An hours-only shift (`±hh`) has no minutes to spell.
     pub(crate) const SHIFT_HOURS_ONLY: &'static str = "an hours-only time shift has no minutes";
     /// A.4.3: a date-time's date is a plain, complete, unqualified date.
@@ -716,11 +714,12 @@ impl TimeShift {
     ///
     /// # Errors
     ///
-    /// [`ValueError`] when the shift is beyond ±14:00, or is hours-only and
-    /// not a whole number of hours.
+    /// [`ValueError`] when the shift's hour is past 23 (ISO 8601-1 4.3.13,
+    /// 4.3.8), so beyond ±23:59, or the shift is hours-only and not a whole
+    /// number of hours.
     pub const fn offset(minutes: i16, hours_only: bool) -> Result<Self, ValueError> {
-        if minutes.unsigned_abs() > 14 * 60 {
-            return Err(ValueError::new(ValueError::SHIFT_RANGE));
+        if minutes.unsigned_abs() >= 24 * 60 {
+            return Err(ValueError::new(ValueError::HOUR));
         }
         if hours_only && minutes.rem_euclid(60) != 0 {
             return Err(ValueError::new(ValueError::SHIFT_HOURS_ONLY));
