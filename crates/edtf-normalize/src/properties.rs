@@ -17,9 +17,9 @@
 //! The rules, as `docs/normalize-notes.md` states them:
 //!
 //! 1. Range forms agree ([`check_range_forms_agree`]).
-//! 2. "Or" composes, or is refused exactly when its alternatives' readings
-//!    combine in more ways than can be listed ([`check_or_composes`], N14,
-//!    N19).
+//! 2. "Or" composes where every alternative states its year, or is refused
+//!    exactly when the alternatives' readings combine in more ways than can
+//!    be listed ([`check_or_composes`], N14, N19).
 //! 3. Before and after compose: a form gives exactly the answers its row's
 //!    meaning gives over the operand's readings. Over an operand with a
 //!    qualifier at its edge it gives those of the operand without it, each
@@ -33,6 +33,9 @@
 //! 9. Readings are honest ([`check_honest`]).
 //! 10. Letters beside a century word are a century exactly when they are a
 //!     Roman numeral by its form ([`check_roman`], N15).
+//! 11. Alternatives without a year take the one the others state, and the
+//!     list is refused when those do not state one year
+//!     ([`check_shared_year`], N16).
 
 use alloc::{
     format,
@@ -42,7 +45,7 @@ use alloc::{
 };
 
 use edtf_core::{
-    Date, DateField, Edtf, IntervalEndpoint, Qualifier, Set, SetElement, SetKind, YearKind,
+    Date, DateField, Edtf, IntervalEndpoint, Qualifier, Set, SetElement, SetKind, Year, YearKind,
 };
 
 use crate::{
@@ -600,13 +603,21 @@ fn check_agree(rule: &str, forms: &[(String, Answer)]) {
 // ---------------------------------------------------------------------------
 // 1. Range forms agree
 
-/// Whether `input` reads alone as one unqualified date.
-fn one_date(input: &str, language: Language) -> bool {
+/// What `input` reads alone as, when that is one unqualified reading.
+fn one_reading(input: &str, language: Language) -> Option<Edtf> {
     match normalize_with(input, options(language)) {
         Outcome::Normalized(normalized) => {
-            matches!(normalized.value, Edtf::Date(_)) && unqualified(&normalized.edtf)
+            unqualified(&normalized.edtf).then_some(normalized.value)
         }
-        Outcome::Ambiguous(_) | Outcome::NoMatch { reason: _ } => false,
+        Outcome::Ambiguous(_) | Outcome::NoMatch { reason: _ } => None,
+    }
+}
+
+/// The date `input` reads alone as, when that is its one unqualified reading.
+fn one_date(input: &str, language: Language) -> Option<Date> {
+    match one_reading(input, language)? {
+        Edtf::Date(date) => Some(date),
+        Edtf::DateTime(_) | Edtf::Interval(_) | Edtf::Set(_) => None,
     }
 }
 
@@ -620,7 +631,7 @@ pub fn observe_range_forms(left: &str, right: &str, language: Language) -> Optio
     let lang = lang_for(language);
     [left, right]
         .into_iter()
-        .all(|side| binds_within(side, Level::Range, lang) && one_date(side, language))
+        .all(|side| binds_within(side, Level::Range, lang) && one_date(side, language).is_some())
         .then(|| {
             let forms = range_templates(lang.range_pairs)
                 .into_iter()
@@ -657,25 +668,40 @@ pub struct OrObservation {
     pub forms: Forms,
 }
 
-/// The elements a one-of set holding `input`'s one reading would take,
-/// when it reads alone as one unqualified reading that states its year: no
-/// date in it is N9's year-less date, a month under `XXXX`.
-fn or_elements(input: &str, language: Language) -> Option<Vec<SetElement>> {
-    let Outcome::Normalized(normalized) = normalize_with(input, options(language)) else {
-        return None;
-    };
-    if !unqualified(&normalized.edtf) {
-        return None;
+/// The elements a one-of set holding `value` would take: none for a value it
+/// cannot hold.
+fn elements(value: Edtf) -> Option<Vec<SetElement>> {
+    match value {
+        Edtf::Date(date) => Some(vec![SetElement::Date(date)]),
+        Edtf::Set(set) if set.kind() == SetKind::OneMember => Some(set.elements().to_vec()),
+        Edtf::Set(_) | Edtf::Interval(_) | Edtf::DateTime(_) => None,
     }
-    let elements = match normalized.value {
-        Edtf::Date(date) => vec![SetElement::Date(date)],
-        Edtf::Set(set) if set.kind() == SetKind::OneMember => set.elements().to_vec(),
-        Edtf::Set(_) | Edtf::Interval(_) | Edtf::DateTime(_) => return None,
+}
+
+/// Whether a reading of `alternative` alone holds N9's year-less date, a
+/// month under `XXXX`.
+fn leaves_year_out(alternative: &str, language: Language) -> bool {
+    readings(&normalize_with(alternative, options(language)))
+        .into_iter()
+        .filter_map(|(value, _)| elements(value))
+        .flatten()
+        .any(|element| element_date(&element).is_some_and(|date| month_without_year(&date)))
+}
+
+/// The EDTF of "one of `elements`": each written once, in order, and one
+/// date alone as that date (N14).
+fn one_of(elements: Vec<SetElement>) -> Option<String> {
+    let mut distinct: Vec<SetElement> = Vec::new();
+    for element in elements {
+        if !distinct.contains(&element) {
+            distinct.push(element);
+        }
+    }
+    let value = match *distinct.as_slice() {
+        [SetElement::Date(date)] => Edtf::Date(date),
+        _ => Edtf::Set(Set::new(SetKind::OneMember, distinct).ok()?),
     };
-    elements
-        .iter()
-        .all(|element| !element_date(element).is_some_and(|date| month_without_year(&date)))
-        .then_some(elements)
+    Some(value.to_string())
 }
 
 /// The date a set element names that could be year-less. A set range
@@ -721,24 +747,30 @@ fn combinations(left: &str, right: &str, language: Language) -> usize {
 }
 
 /// Every "or" form of `left` and `right`, read, with the set they should
-/// give, when each reads alone as one reading a one-of set can hold and
-/// states its year; `None` otherwise.
+/// give.
+///
+/// `None` unless each reads alone as one reading a one-of set can hold, and
+/// every alternative of both, as written, states its year.
+///
+/// A side can read as a set of dated dates and still hold an alternative
+/// without a year: "12 January or 0957" is `[0957-01-12,0957]`. What such an
+/// alternative takes depends on the whole list, which rule 11 holds.
 #[must_use]
 pub fn observe_or(left: &str, right: &str, language: Language) -> Option<OrObservation> {
-    let mut elements: Vec<SetElement> = Vec::new();
-    for side in [left, right] {
-        for element in or_elements(side, language)? {
-            if !elements.contains(&element) {
-                elements.push(element);
-            }
-        }
+    let sides = [left, right];
+    if sides
+        .into_iter()
+        .flat_map(|side| alternatives(side, language))
+        .any(|alternative| leaves_year_out(&alternative, language))
+    {
+        return None;
     }
-    let expected = match *elements.as_slice() {
-        [SetElement::Date(date)] => Edtf::Date(date),
-        _ => Edtf::Set(Set::new(SetKind::OneMember, elements).ok()?),
-    };
+    let listed: Option<Vec<Vec<SetElement>>> = sides
+        .into_iter()
+        .map(|side| elements(one_reading(side, language)?))
+        .collect();
     Some(OrObservation {
-        expected: expected.to_string(),
+        expected: one_of(listed?.concat())?,
         combinations: combinations(left, right, language),
         forms: observe_all(or_forms(left, right, language), options(language)),
     })
@@ -1482,6 +1514,94 @@ pub fn check_roman(observation: &RomanObservation) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 11. Alternatives share a stated year (N16)
+
+/// A list that holds dates without a year beside dates that state one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SharedYearObservation {
+    /// What the list is to give: its dates with the stated year written on
+    /// each that has none, or a refusal.
+    pub expected: Answer,
+    /// Each "or" form, read.
+    pub forms: Forms,
+}
+
+/// What a list of `dates` gives with `year` written on each that has none.
+///
+/// A year can make one of them impossible: 29 February in a common year.
+fn with_year(dates: &[Date], year: i64) -> Answer {
+    let written: Option<Vec<SetElement>> = dates
+        .iter()
+        .map(|date| {
+            if month_without_year(date) {
+                let stated = Year::from_value(year).ok()?;
+                Date::new(stated, date.month(), date.day()).ok()
+            } else {
+                Some(*date)
+            }
+        })
+        .map(|date| date.map(SetElement::Date))
+        .collect();
+    written
+        .and_then(one_of)
+        .map_or(Answer::Refused(NoMatchReason::ImpossibleDate), |edtf| {
+            Answer::Read(vec![edtf])
+        })
+}
+
+/// Every "or" form of `left` and `right`, read, with what N16 says the list
+/// gives.
+///
+/// `None` unless every alternative of both sides reads alone as one date,
+/// some without a year and some not. The dates are unqualified: a qualifier
+/// at the edge of a list scopes all of it (N14), not the one alternative.
+#[must_use]
+pub fn observe_shared_year(
+    left: &str,
+    right: &str,
+    language: Language,
+) -> Option<SharedYearObservation> {
+    let dates: Vec<Date> = [left, right]
+        .into_iter()
+        .flat_map(|side| alternatives(side, language))
+        .map(|alternative| one_date(&alternative, language))
+        .collect::<Option<_>>()?;
+    let stated: Vec<Option<i64>> = dates
+        .iter()
+        .filter(|date| !month_without_year(date))
+        .map(|date| date.year().value())
+        .collect();
+    if stated.len() == dates.len() {
+        return None;
+    }
+    let (first, others) = stated.split_first()?;
+    let shared = first.filter(|_| others.iter().all(|year| year == first));
+    Some(SharedYearObservation {
+        expected: shared.map_or(Answer::Refused(NoMatchReason::OutOfGrammar), |year| {
+            with_year(&dates, year)
+        }),
+        forms: observe_all(or_forms(left, right, language), options(language)),
+    })
+}
+
+/// Rule 11: in a list, a date without a year takes the one the others state.
+/// Where those disagree, or one is not fully specified, the list is refused
+/// (N16).
+///
+/// # Panics
+///
+/// When a form gives anything else.
+pub fn check_shared_year(observation: &SharedYearObservation) {
+    for (input, answer) in &observation.forms {
+        assert_eq!(
+            *answer, observation.expected,
+            "alternatives do not share the stated year: {input:?}"
+        );
+    }
+}
+
 #[cfg(test)]
 mod planted {
     //! Each check's assertions, pinned: one fabricated bad observation per
@@ -1905,6 +2025,75 @@ mod planted {
     }
 
     #[test]
+    fn an_or_side_holding_an_alternative_without_a_year_is_not_observed() {
+        // N16: alone, "12 january OR,0957" is a set in which every date has a
+        // year, but "12 january" took it from the other alternative.
+        for (right, language) in [
+            ("12 january OR,0957", Language::English),
+            (
+                "12 \u{44f}\u{43d}\u{432}\u{430}\u{440}\u{44f} \u{438}\u{43b}\u{438} 0957",
+                Language::Russian,
+            ),
+        ] {
+            assert_eq!(
+                Answer::of(&normalize_with(right, options(language))),
+                read(&["[0957-01-12,0957]"])
+            );
+            assert_eq!(observe_or("1000", right, language), None, "{right:?}");
+            assert_eq!(observe_or(right, "1000", language), None, "{right:?}");
+        }
+        // A list whose alternatives all state their year still composes.
+        let observation = observe_or("1000", "12 january 0957 or 0957", Language::English);
+        assert_eq!(
+            observation.map(|observed| observed.expected),
+            Some(String::from("[1000,0957-01-12,0957]"))
+        );
+    }
+
+    #[test]
+    fn a_shared_year_is_observed_with_what_the_list_should_give() {
+        let refused = Answer::Refused(NoMatchReason::OutOfGrammar);
+        let impossible = Answer::Refused(NoMatchReason::ImpossibleDate);
+        for (left, right, expected) in [
+            ("june", "1940", read(&["[1940-06,1940]"])),
+            ("1940", "XXXX-06-12", read(&["[1940,1940-06-12]"])),
+            ("44 BC", "june", read(&["[-0043,-0043-06]"])),
+            ("0957 or 12 january", "0957", read(&["[0957,0957-01-12]"])),
+            ("june 1940", "june", read(&["1940-06"])),
+            // The stated years disagree, or one is not fully specified.
+            ("1000", "12 january OR,0957", refused.clone()),
+            ("june", "1940s", refused.clone()),
+            ("1940 or june", "1940s", refused.clone()),
+            ("1940s or june", "1940", refused),
+            // The year makes the date impossible.
+            ("29 february", "1941", impossible.clone()),
+            ("june", "Y17000", impossible),
+        ] {
+            let observation = observe_shared_year(left, right, Language::English)
+                .expect("some alternatives state a year and some do not");
+            assert_eq!(observation.expected, expected, "{left:?} {right:?}");
+            let input = format!("{left} or {right}");
+            assert_eq!(observation.forms, [(input, expected)]);
+            check_shared_year(&observation);
+        }
+        for (left, right) in [
+            ("may", "june"),
+            ("1914", "1920"),
+            ("june", "nonsense"),
+            ("june", "1914-1918"),
+            ("june", "1914~"),
+            ("june", "before 1914"),
+            ("june", "1/2/1914"),
+        ] {
+            assert_eq!(
+                observe_shared_year(left, right, Language::English),
+                None,
+                "{left:?} {right:?}"
+            );
+        }
+    }
+
+    #[test]
     fn before_and_after_are_observed_for_operands_only() {
         let observation =
             observe_open("12/04/1985", Language::English).expect("two dates are two operands");
@@ -2155,6 +2344,26 @@ mod planted {
     #[should_panic(expected = "\"or\" does not compose: \"1914 or 1920\" gives Refused")]
     fn an_or_refused_with_combinations_to_list_fails() {
         check_or_composes(&refused_or(64));
+    }
+
+    fn shared_year(answer: Answer) -> SharedYearObservation {
+        SharedYearObservation {
+            expected: Answer::Refused(NoMatchReason::OutOfGrammar),
+            forms: vec![(String::from("1000 or june or 0957"), answer)],
+        }
+    }
+
+    #[test]
+    fn a_list_that_gives_what_its_stated_years_say_passes() {
+        check_shared_year(&shared_year(Answer::Refused(NoMatchReason::OutOfGrammar)));
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "alternatives do not share the stated year: \"1000 or june or 0957\""
+    )]
+    fn a_list_that_gives_anything_else_fails() {
+        check_shared_year(&shared_year(read(&["[1000,1000-06,0957]"])));
     }
 
     #[test]

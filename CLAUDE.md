@@ -136,7 +136,8 @@ whitespace, qualification never moving bounds), `relate` (the relation
 algebra, and for two dates order and interval, over two parsed values)
 and `normalize` (the normaliser's readings are honest under every
 option; split at a newline into A and B, ranges, "or" lists and
-before/after compose, and every emitted string re-reads as itself). No
+before/after compose, alternatives share a stated year, and every
+emitted string re-reads as itself). No
 target holds an assertion of its own: `roundtrip` and `relate` feed
 parsed values to the checks in `crates/edtf-core/src/properties.rs`, and
 `normalize` feeds prose to those in

@@ -977,7 +977,15 @@ fn alternatives_share_a_stated_year() {
         "June or July 1940 or August 1940",
         "[1940-06,1940-07,1940-08]",
     );
-    for input in ["June or July 1940 or August 1941", "June or 1940s"] {
+    // A bare year is a stated year like any other.
+    ok("june or 1940", "[1940-06,1940]");
+    ok("0957 or 12 january or 0957", "[0957,0957-01-12]");
+    for input in [
+        "June or July 1940 or August 1941",
+        "June or 1940s",
+        "1000 or 12 january or 0957",
+        "1000 or 12 january OR,0957",
+    ] {
         no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
     }
     ok("May or June", "[XXXX-05,XXXX-06]");
