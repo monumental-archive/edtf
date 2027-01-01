@@ -158,7 +158,26 @@ fn an_unspecified_digit_has_a_completion() {
     assert_read(&["1985-0X-31", "XXXX-02-29", "XXX4-02-29", "1985-04-3X"]);
     assert_read(&["1985-XX-31", "XX00-02-29", "1985-X2-2X"]);
     assert_refused(&["1985-02-3X", "X900-02-29", "XXX1-02-29", "1985-X4-31"]);
-    assert_refused(&["1985-2X", "-01XX", "195XS2", "1985-04-4X"]);
+    assert_refused(&["1985-2X", "-01XXS2", "195XS2", "1985-04-4X"]);
+}
+
+/// A negative year is the year component (4.4.1.2 a): any digit of it may be
+/// unspecified (4.6.3), and its level is that of its digits' shape.
+#[test]
+fn a_negative_year_has_unspecified_digits() {
+    for (texts, of) in [
+        (["-201X", "-01XX", "-01XX?", "-000X"], 1),
+        (["-1XXX", "-XXXX", "-1XX3", "-X985"], 2),
+        (["-01XX-12-25", "-198X-04", "-XXXX-21", "?-01XX"], 2),
+    ] {
+        for text in texts {
+            assert_eq!(level(text), Some(of), "{text:?}");
+        }
+    }
+    assert_refused(&["-0000", "-00X1-02-29", "--01XX", "-XXX", "X-198"]);
+    // No completion is -0000, so the last is -0001 (D2).
+    assert_read(&["-0001/-000X", "-000X/-0009", "-000X/0000", "-01XX/-0199"]);
+    assert_refused(&["0000/-000X", "-000X/-0010", "-0099/-01XX"]);
 }
 
 #[test]
@@ -195,9 +214,16 @@ fn a_time_of_day_has_its_ranges() {
     ]);
     assert_refused(&[
         "1985-04T23:20:30",
-        "-1985-04-12T23:20:30",
         "1985-02-30T23:20:30",
+        "-1985-02-29T23:20:30",
+        "-0000-04-12T23:20:30",
+        "-1985-04-XXT23:20:30",
+        "-01XX-04-12T23:20:30",
+        "-1985-04-12?T23:20:30",
     ]);
+    assert_eq!(level("1985-04-12T23:20:30"), Some(0));
+    assert_eq!(level("-1985-04-12T23:20:30"), Some(1));
+    assert_eq!(level("-1985-04-12T23:20:30Z"), Some(1));
     assert_read(&["1985-04-12T23:20:30+23:59", "1985-04-12T23:20:30-23:59"]);
     assert_read(&["1985-04-12T23:20:30+00", "1985-04-12T23:20:30+00:00"]);
     assert_read(&["1985-04-12T23:20:30-00:01", "1985-04-12T23:20:30-23"]);

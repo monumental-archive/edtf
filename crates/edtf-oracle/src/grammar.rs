@@ -253,25 +253,29 @@ static WITHIN_ITS_DIGITS: Condition = Condition {
     holds: calendar::has_its_significant_digits,
 };
 
-/// `[YYYY]` with `["X"]` for one digit or more (4.6.3), and no sign.
+/// `year(m)` with `["X"]` for one digit of `[YYYY]` or more: the character
+/// replaces any digit of a time scale component, and the sign is no digit.
 pub static MASKED_YEAR: Rule = Rule {
     name: "masked-year",
-    ground: Ground::Decision("D21"),
+    ground: Ground::Clause("4.6.3"),
     level: 2,
-    form: Form::Any(&[
-        Form::All(&[Form::Text("X"), DIGIT_OR_X, DIGIT_OR_X, DIGIT_OR_X]),
-        Form::All(&[Form::One(DIGITS), Form::Text("X"), DIGIT_OR_X, DIGIT_OR_X]),
-        Form::All(&[
-            Form::One(DIGITS),
-            Form::One(DIGITS),
-            Form::Text("X"),
-            DIGIT_OR_X,
-        ]),
-        Form::All(&[
-            Form::One(DIGITS),
-            Form::One(DIGITS),
-            Form::One(DIGITS),
-            Form::Text("X"),
+    form: Form::All(&[
+        MAYBE_MINUS,
+        Form::Any(&[
+            Form::All(&[Form::Text("X"), DIGIT_OR_X, DIGIT_OR_X, DIGIT_OR_X]),
+            Form::All(&[Form::One(DIGITS), Form::Text("X"), DIGIT_OR_X, DIGIT_OR_X]),
+            Form::All(&[
+                Form::One(DIGITS),
+                Form::One(DIGITS),
+                Form::Text("X"),
+                DIGIT_OR_X,
+            ]),
+            Form::All(&[
+                Form::One(DIGITS),
+                Form::One(DIGITS),
+                Form::One(DIGITS),
+                Form::Text("X"),
+            ]),
         ]),
     ]),
     conditions: &[],
@@ -494,7 +498,7 @@ pub static MONTH_UNSPECIFIED: Rule = Rule {
     conditions: &[],
 };
 
-/// `[YYY]["X"]`.
+/// `[YYY]["X"]`, with the sign of `year(m)` or none.
 pub static ONE_YEAR_DIGIT_UNSPECIFIED: Rule = Rule {
     name: "one-year-digit-unspecified",
     ground: Ground::Annex {
@@ -503,6 +507,7 @@ pub static ONE_YEAR_DIGIT_UNSPECIFIED: Rule = Rule {
     },
     level: 1,
     form: Form::All(&[
+        MAYBE_MINUS,
         Form::One(DIGITS),
         Form::One(DIGITS),
         Form::One(DIGITS),
@@ -511,7 +516,7 @@ pub static ONE_YEAR_DIGIT_UNSPECIFIED: Rule = Rule {
     conditions: &[],
 };
 
-/// `[YY]["XX"]`.
+/// `[YY]["XX"]`, with the sign of `year(m)` or none.
 pub static TWO_YEAR_DIGITS_UNSPECIFIED: Rule = Rule {
     name: "two-year-digits-unspecified",
     ground: Ground::Annex {
@@ -519,16 +524,22 @@ pub static TWO_YEAR_DIGITS_UNSPECIFIED: Rule = Rule {
         clause: "9.2.1.2 c 2",
     },
     level: 1,
-    form: Form::All(&[Form::One(DIGITS), Form::One(DIGITS), Form::Text("XX")]),
+    form: Form::All(&[
+        MAYBE_MINUS,
+        Form::One(DIGITS),
+        Form::One(DIGITS),
+        Form::Text("XX"),
+    ]),
     conditions: &[],
 };
 
-/// `[Y]["XXX"]` and `["XXXX"]` (9.2.1.2 c 3 and 4).
+/// `[Y]["XXX"]` and `["XXXX"]` (9.2.1.2 c 3 and 4), with the sign of
+/// `year(m)` or none.
 pub static MORE_YEAR_DIGITS_UNSPECIFIED: Rule = Rule {
     name: "more-year-digits-unspecified",
     ground: Ground::Decision("D5"),
     level: 2,
-    form: Form::All(&[DIGIT_OR_X, Form::Text("XXX")]),
+    form: Form::All(&[MAYBE_MINUS, DIGIT_OR_X, Form::Text("XXX")]),
     conditions: &[],
 };
 
@@ -581,7 +592,7 @@ pub static DIGIT_OF_MONTH_UNSPECIFIED: Rule = Rule {
     conditions: &[],
 };
 
-/// `[year]` with `["X"]` for a digit that has one written after it.
+/// `year(m)` with `["X"]` for a digit that has one written after it.
 pub static DIGIT_OF_YEAR_UNSPECIFIED: Rule = Rule {
     name: "digit-of-year-unspecified",
     ground: Ground::Annex {
@@ -589,10 +600,13 @@ pub static DIGIT_OF_YEAR_UNSPECIFIED: Rule = Rule {
         clause: "9.2.2",
     },
     level: 2,
-    form: Form::Any(&[
-        Form::All(&[Form::Text("X"), Form::One(DIGITS), DIGIT_OR_X, DIGIT_OR_X]),
-        Form::All(&[DIGIT_OR_X, Form::Text("X"), Form::One(DIGITS), DIGIT_OR_X]),
-        Form::All(&[DIGIT_OR_X, DIGIT_OR_X, Form::Text("X"), Form::One(DIGITS)]),
+    form: Form::All(&[
+        MAYBE_MINUS,
+        Form::Any(&[
+            Form::All(&[Form::Text("X"), Form::One(DIGITS), DIGIT_OR_X, DIGIT_OR_X]),
+            Form::All(&[DIGIT_OR_X, Form::Text("X"), Form::One(DIGITS), DIGIT_OR_X]),
+            Form::All(&[DIGIT_OR_X, DIGIT_OR_X, Form::Text("X"), Form::One(DIGITS)]),
+        ]),
     ]),
     conditions: &[],
 };
@@ -940,13 +954,14 @@ pub static DATE_AND_TIME_WITH_HOUR_SHIFT: Rule = Rule {
     conditions: &[],
 };
 
-/// `[dateI]`: complete, unqualified, with every digit written and no sign.
+/// `[dateI]`: the date of a date and time is complete, and A.4.3 lists it
+/// unqualified and with every digit written.
 pub static DATE_OF_TIME: Rule = Rule {
     name: "date-of-time",
-    ground: Ground::Decision("D31"),
+    ground: Ground::Clause("8601-1 5.4.1"),
     level: 0,
     form: Form::All(&[
-        Form::Rule(&YEAR),
+        YEAR_OF_DATE,
         Form::Text("-"),
         Form::Rule(&MONTH),
         Form::Text("-"),
