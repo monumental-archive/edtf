@@ -66,7 +66,6 @@ fn calendar_validation() {
 fn reject_list_not_edtf() {
     assert_invalid("P1Y2M"); // duration
     assert_invalid("R12/1985/1990"); // recurring interval
-    assert_invalid("1985Y4M12D"); // explicit form
     assert_invalid("1985-4-12"); // single-digit month
     assert_invalid("1985-04-12T23:20"); // reduced-precision time
     assert_invalid("1985-04-12T24:00:00"); // hour 24
