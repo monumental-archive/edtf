@@ -198,6 +198,29 @@ fn optioned() -> impl Strategy<Value = (Options, String)> {
     })
 }
 
+/// A language and two lists of dates in it, most of which state one of two
+/// years or none: stated years agree in some lists and disagree in others.
+fn lists() -> impl Strategy<Value = (Language, String, String)> {
+    (language(), YEARS, YEARS).prop_flat_map(|(language, one, other)| {
+        let lang: &'static Lang = lang_for(language);
+        let months = || select(lang.months.to_vec()).prop_map(|(month, _)| month);
+        let years = || prop_oneof![3 => Just(one), 1 => Just(other)];
+        let date = prop_oneof![
+            3 => months().prop_map(String::from),
+            3 => (1_u8..=31, months()).prop_map(|(day, month)| format!("{day} {month}")),
+            1 => (1_u8..=12).prop_map(|month| format!("XXXX-{month:02}")),
+            3 => years().prop_map(|year| format!("{year}")),
+            3 => (months(), years()).prop_map(|(month, year)| format!("{month} {year}")),
+            1 => atom_or_edtf(language),
+        ];
+        let list = || {
+            (vec(date.clone(), 1..=3), select(lang.or_words.to_vec()))
+                .prop_map(|(dates, word)| dates.join(&format!(" {word} ")))
+        };
+        (Just(language), list(), list())
+    })
+}
+
 /// A language and letters of its Roman numerals: a numeral, or any one to
 /// ten of the letters, each in either case and in Latin or a lookalike.
 fn roman_letters() -> impl Strategy<Value = (Language, String)> {
@@ -305,6 +328,13 @@ proptest! {
     fn roman_letters_are_a_century_exactly_when_a_numeral((lang, letters) in roman_letters()) {
         if let Some(observation) = observe_roman(&letters, lang) {
             check_roman(&observation);
+        }
+    }
+
+    #[test]
+    fn alternatives_share_a_stated_year((lang, left, right) in lists()) {
+        if let Some(observation) = observe_shared_year(&left, &right, lang) {
+            check_shared_year(&observation);
         }
     }
 }
