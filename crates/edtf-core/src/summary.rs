@@ -28,7 +28,7 @@ pub struct Summary {
     pub canonical: String,
     /// Minimum EDTF conformance level (0, 1 or 2).
     pub level: u8,
-    /// `"date" | "datetime" | "interval" | "set"`.
+    /// `"date" | "datetime" | "interval" | "set" | "range"`.
     pub kind: &'static str,
     /// `"year" | "month" | "season" | "day" | null` (dates/datetimes only).
     pub precision: Option<&'static str>,
@@ -53,6 +53,7 @@ impl Edtf {
             Self::DateTime(dt) => ("datetime", Some(precision_word(&dt.date()))),
             Self::Interval(_) => ("interval", None),
             Self::Set(_) => ("set", None),
+            Self::Range(_) => ("range", None),
         };
         let bounds = self.bounds();
         Summary {

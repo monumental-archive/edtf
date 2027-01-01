@@ -621,7 +621,7 @@ fn one_reading(input: &str, options: Options) -> Option<Edtf> {
 fn one_date(input: &str, options: Options) -> Option<Date> {
     match one_reading(input, options)? {
         Edtf::Date(date) => Some(date),
-        Edtf::DateTime(_) | Edtf::Interval(_) | Edtf::Set(_) => None,
+        Edtf::DateTime(_) | Edtf::Interval(_) | Edtf::Set(_) | Edtf::Range(_) => None,
     }
 }
 
@@ -678,6 +678,14 @@ fn elements(value: Edtf) -> Option<Vec<SetElement>> {
     match value {
         Edtf::Date(date) => Some(vec![SetElement::Date(date)]),
         Edtf::Set(set) if set.kind() == SetKind::OneMember => Some(set.elements().to_vec()),
+        Edtf::Range(range) => Some(
+            range
+                .items()
+                .iter()
+                .copied()
+                .map(SetElement::Range)
+                .collect(),
+        ),
         Edtf::Set(_) | Edtf::Interval(_) | Edtf::DateTime(_) => None,
     }
 }
@@ -2189,6 +2197,7 @@ mod planted {
             "early 19th century",
             "[1667..1668]",
             "{1667..1668}",
+            "1667..1668",
             // Each has no form under some phrase, and is refused there (N8).
             "June",
             "XXXX-06",
@@ -2201,6 +2210,8 @@ mod planted {
             "{1667,1668}",
             "[..1667]",
             "{..1667}",
+            "..1667",
+            "1667..1668,1670..1671",
             "1985-04-12T23:20:30",
         ] {
             assert_observed_and_composes(operand);

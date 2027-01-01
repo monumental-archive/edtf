@@ -6,7 +6,8 @@
 //! ISO 8601-2 grounds exactly three value-set constructions, and
 //! [`Edtf::values`] enumerates those and nothing else:
 //!
-//! - set range elements expand inclusively at their own precision (§6.3 c, §6.4
+//! - ranges expand inclusively at their own precision, standing alone or as set
+//!   elements (§6.3 c, §6.4
 //!   Example 1: `{1667,1668,1670..1672}` *is* `{1667,1668,1670,1671, 1672}`);
 //! - unspecified digits denote their valid completions (§9.2.2 Example 6:
 //!   `1560-X2` is "either February or December");
@@ -16,7 +17,7 @@
 //! Everything else is a singleton (a concrete date, datetime, season or
 //! `Y`-year yields itself, verbatim) or [`Unenumerable`]: intervals denote
 //! one continuous extent — Clause 10 has no enumeration language — and the
-//! `..`-prefixed/suffixed set elements of §6.3 a–b are "indication", never
+//! `..`-prefixed/suffixed items of §6.3 a–b are "indication", never
 //! "expansion" (§6.4 Example 2 pointedly leaves `1760-12..` unexpanded).
 //!
 //! Values are yielded lazily in written element order, ascending within
@@ -46,8 +47,8 @@ pub enum Unenumerable {
     /// Intervals denote a single continuous extent, not a collection of
     /// values (ISO 8601-2 Clause 10 defines no enumeration for them).
     Interval,
-    /// The set contains a `..date` or `date..` element, whose value set is
-    /// unbounded (§6.3 a–b give "indication", not "expansion").
+    /// The set, or the range that stands alone, contains a `..date` or
+    /// `date..` element, whose value set is unbounded (§6.3 a–b give "indication", not "expansion").
     UnboundedSetElement,
 }
 
@@ -66,7 +67,7 @@ impl Edtf {
     /// Enumerate the concrete calendar values this expression denotes, each
     /// at its own precision (decisions D24–D29 in docs/spec-notes.md).
     ///
-    /// The iterator is lazy — state is proportional to the number of set
+    /// The iterator is lazy — state is proportional to the number of
     /// elements, never to the number of values — so pathological
     /// cardinalities (`XXXX-XX-XX` denotes ~3.65 million days) stream
     /// in constant space. Errors are structural and complete at
@@ -101,7 +102,7 @@ impl Edtf {
     /// # Errors
     ///
     /// [`Unenumerable`] when the value denotes no finite collection: an
-    /// interval, or a set with an unbounded `..date`/`date..` element. Every
+    /// interval, or a set or a range with an unbounded `..date`/`date..` element. Every
     /// year sweep fits the numeric range this library computes with
     /// (decision D30).
     pub fn values(&self) -> Result<Values, Unenumerable> {
@@ -112,7 +113,12 @@ impl Edtf {
             Self::Set(s) => {
                 let queue: Result<VecDeque<_>, _> =
                     s.elements().iter().map(ElementValues::new).collect();
-                State::Set(queue?)
+                State::Elements(queue?)
+            }
+            Self::Range(r) => {
+                let queue: Result<VecDeque<_>, _> =
+                    r.items().iter().map(ElementValues::of_item).collect();
+                State::Elements(queue?)
             }
         };
         Ok(Values { state })
@@ -133,8 +139,8 @@ enum State {
     Singleton(Option<Edtf>),
     /// A single date with masked or ranged fields.
     Date(DateValues),
-    /// A set: the elements still to be drained, in written order.
-    Set(VecDeque<ElementValues>),
+    /// A set or a range: the elements still to be drained, in written order.
+    Elements(VecDeque<ElementValues>),
 }
 
 impl Iterator for Values {
@@ -144,7 +150,7 @@ impl Iterator for Values {
         match &mut self.state {
             State::Singleton(v) => v.take(),
             State::Date(walk) => walk.next().map(Edtf::Date),
-            State::Set(queue) => loop {
+            State::Elements(queue) => loop {
                 if let Some(date) = queue.front_mut()?.next() {
                     return Some(Edtf::Date(date));
                 }
@@ -154,7 +160,7 @@ impl Iterator for Values {
     }
 }
 
-/// How one set element enumerates.
+/// How one element of a set or a range enumerates.
 #[derive(Debug, Clone)]
 enum ElementValues {
     /// A date element, masked or concrete.

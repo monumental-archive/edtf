@@ -121,6 +121,8 @@ impl ValueError {
         "'..'-prefixed date is only allowed as interval start";
     /// ISO 8601-2 6.1: a set has members.
     pub(crate) const SET_EMPTY: &'static str = "set must contain at least one element";
+    /// ISO 8601-2 6.3: a range is one or more of its three forms.
+    pub(crate) const RANGE_EMPTY: &'static str = "range must contain at least one item";
     /// D27: a range endpoint is unmasked.
     pub(crate) const RANGE_MASKED: &'static str =
         "range endpoints cannot contain unspecified digits";
@@ -1046,7 +1048,7 @@ fn range_endpoint(d: &Date) -> Result<(), ValueError> {
 
 /// One item of range notation (ISO 8601-2 §6.3).
 ///
-/// It is an element of a [`Set`], or of a range that stands alone.
+/// It is an element of a [`Set`], or of a [`Range`] that stands alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_enums,
@@ -1118,6 +1120,38 @@ impl Set {
     }
 }
 
+/// A range that stands alone: range notation outside a set (ISO 8601-2
+/// §6.3, EDTF level 2).
+///
+/// Braces claim every member of a set (§6.1) and square brackets one (§6.2);
+/// a range claims neither. A plain date is no item of one: §6.3 d combines
+/// its three forms and nothing else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Range {
+    /// The items, in written order.
+    items: Vec<RangeItem>,
+}
+
+impl Range {
+    /// A range of `items`, in written order.
+    ///
+    /// # Errors
+    ///
+    /// [`ValueError`] when `items` is empty.
+    pub fn new(items: Vec<RangeItem>) -> Result<Self, ValueError> {
+        if items.is_empty() {
+            return Err(ValueError::new(ValueError::RANGE_EMPTY));
+        }
+        Ok(Self { items })
+    }
+
+    /// The items, in written order.
+    #[must_use = "this only lends the items, and has no other effect"]
+    pub fn items(&self) -> &[RangeItem] {
+        &self.items
+    }
+}
+
 /// Any EDTF expression.
 ///
 /// Under the `serde` feature it serialises as its canonical EDTF text and
@@ -1126,7 +1160,7 @@ impl Set {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_enums,
-    reason = "ISO 8601-2:2019 Annex A has four expressions: a date (A.4.2), a date and time (A.4.3), an interval (A.4.4) and a set (A.6.5)"
+    reason = "ISO 8601-2:2019 Annex A has five expressions: a date (A.4.2), a date and time (A.4.3), an interval (A.4.4), a set (A.6.5, 6.1 and 6.2) and a range (A.6.5, 6.3)"
 )]
 pub enum Edtf {
     /// A single date.
@@ -1137,6 +1171,8 @@ pub enum Edtf {
     Interval(Interval),
     /// A set of dates (level 2).
     Set(Set),
+    /// Range notation with no bracket around it (level 2).
+    Range(Range),
 }
 
 #[cfg(feature = "serde")]
@@ -1180,7 +1216,7 @@ impl Edtf {
             Self::Date(d) => date_level(d),
             Self::DateTime(_) => 0,
             Self::Interval(iv) => interval_level(iv),
-            Self::Set(_) => 2,
+            Self::Set(_) | Self::Range(_) => 2,
         }
     }
 
@@ -1197,6 +1233,7 @@ impl Edtf {
                 SetElement::Date(d) => f(d),
                 SetElement::Range(item) => item.open_date().is_some_and(&f),
             }),
+            Self::Range(r) => r.items.iter().any(|i| i.open_date().is_some_and(&f)),
         }
     }
 

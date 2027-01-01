@@ -304,10 +304,11 @@ fn info_covers_every_kind_and_bound_shape() {
         ("../1985", "earliest", "-infinity".into()),
         // Unknown end (empty endpoint): latest is null.
         ("1985/", "latest", Value::Null),
-        // Datetime and set kinds.
+        // Datetime, set and range kinds.
         ("1985-04-12T10:00:00Z", "kind", "datetime".into()),
         ("1985-04-12T10:00:00Z", "precision", "day".into()),
         ("[1985,1987]", "kind", "set".into()),
+        ("1985..1987", "kind", "range".into()),
         // Year, month and season precisions on plain dates.
         ("1985", "precision", "year".into()),
         ("1985-04", "precision", "month".into()),

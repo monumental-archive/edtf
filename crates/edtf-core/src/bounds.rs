@@ -257,6 +257,7 @@ impl Edtf {
             Self::DateTime(dt) => date_bounds(&dt.date()),
             Self::Interval(iv) => interval_bounds(iv),
             Self::Set(s) => set_bounds(s),
+            Self::Range(r) => widest(r.items().iter().map(item_sides)),
         }
     }
 }

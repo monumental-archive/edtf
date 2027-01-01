@@ -141,7 +141,7 @@ pub struct ValueObservation {
     /// Its bounds as displayed, when both are days.
     pub bound_texts: Option<(String, String)>,
     /// What the structure says `values()` answers (D24-D25): an interval,
-    /// or a set holding an unbounded element, is unenumerable.
+    /// or a set or a range holding an unbounded element, is unenumerable.
     pub expected_unenumerable: Option<Unenumerable>,
     /// What `values()` answered, up to the observation's cap.
     pub values: Result<Vec<EnumeratedObservation>, Unenumerable>,
@@ -179,6 +179,14 @@ pub fn observe_value(value: &Edtf, cap: usize) -> ValueObservation {
             set.elements()
                 .iter()
                 .any(|e| matches!(e, SetElement::Range(item) if is_open(item)))
+                .then_some(Unenumerable::UnboundedSetElement),
+        ),
+        Edtf::Range(range) => (
+            (false, false),
+            range
+                .items()
+                .iter()
+                .any(is_open)
                 .then_some(Unenumerable::UnboundedSetElement),
         ),
         Edtf::Date(_) | Edtf::DateTime(_) => ((false, false), None),
@@ -807,7 +815,7 @@ pub fn observe_order(start: Date, end: Date) -> OrderObservation {
     let (from, to) = (Edtf::Date(start), Edtf::Date(end));
     let interval = match Edtf::parse(&format!("{from}/{to}")) {
         Ok(value @ Edtf::Interval(_)) => Some(value.bounds()),
-        Ok(Edtf::Date(_) | Edtf::DateTime(_) | Edtf::Set(_)) | Err(_) => None,
+        Ok(Edtf::Date(_) | Edtf::DateTime(_) | Edtf::Set(_) | Edtf::Range(_)) | Err(_) => None,
     };
     OrderObservation {
         start: from.to_string(),
@@ -887,7 +895,7 @@ mod planted {
     fn date(text: &str) -> Date {
         match parsed(text) {
             Edtf::Date(d) => Some(d),
-            Edtf::DateTime(_) | Edtf::Interval(_) | Edtf::Set(_) => None,
+            Edtf::DateTime(_) | Edtf::Interval(_) | Edtf::Set(_) | Edtf::Range(_) => None,
         }
         .expect("the fixture is a date")
     }

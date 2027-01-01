@@ -14,8 +14,8 @@
 use alloc::vec::Vec;
 
 use crate::types::{
-    Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, ParseError, Qualifier, RangeItem,
-    RangeSpan, Set, SetElement, SetKind, Time, TimeShift, ValueError, Year, YearKind,
+    Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, ParseError, Qualifier, Range,
+    RangeItem, RangeSpan, Set, SetElement, SetKind, Time, TimeShift, ValueError, Year, YearKind,
 };
 
 /// Parse a whole EDTF expression, or report where it stopped being one.
@@ -36,6 +36,8 @@ pub(crate) fn parse(input: &str) -> Result<Edtf, ParseError> {
         parse_interval(input, start, end)
     } else if let Some((date, time)) = input.split_once('T') {
         parse_datetime(input, date, time)
+    } else if input.contains("..") {
+        parse_range(input)
     } else {
         parse_date_at(input, 0).map(Edtf::Date)
     }
@@ -540,6 +542,18 @@ fn parse_set(s: &str) -> Result<Edtf, ParseError> {
     Set::new(kind, elements)
         .map(Edtf::Set)
         .map_err(|e| at(e, 1))
+}
+
+/// Parse range notation with no bracket around it. Every item is one of the
+/// three forms of ISO 8601-2 §6.3, so a plain date among them is refused.
+fn parse_range(s: &str) -> Result<Edtf, ParseError> {
+    let items = parse_list(s, s, |whole, element| {
+        parse_range_item(whole, element)?.ok_or_else(|| {
+            let message = "a date in a range needs a '..' before or after it";
+            err(offset_in(whole, element), message)
+        })
+    })?;
+    Range::new(items).map(Edtf::Range).map_err(|e| at(e, 0))
 }
 
 /// Parse each part of `list`, a comma-separated slice of `whole`, as one

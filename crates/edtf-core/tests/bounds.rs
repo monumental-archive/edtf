@@ -146,6 +146,15 @@ fn interval_and_set_bounds() {
     assert_bounds("[..1984]", "-infinity", "1984-12-31");
     assert_bounds("[1984..]", "1984-01-01", "infinity");
     assert_bounds("{1667,1668,1670..1672}", "1667-01-01", "1672-12-31");
+    assert_bounds("..1984", "-infinity", "1984-12-31");
+    assert_bounds("1984..", "1984-01-01", "infinity");
+    assert_bounds("1670..1673", "1670-01-01", "1673-12-31");
+    assert_bounds("1680..1690,1670..1673", "1670-01-01", "1690-12-31");
+    assert_bounds(
+        "..1983-12-31,1984-10-10..1984-11-01,1984-11-05..",
+        "-infinity",
+        "infinity",
+    );
     assert_bounds("{1961-12,1960}", "1960-01-01", "1961-12-31"); // order-independent
 }
 

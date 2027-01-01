@@ -259,6 +259,14 @@ fn intervals_are_not_enumerable() {
     }
 }
 
+/// A range that stands alone expands as it does in a set: each `a..b` in
+/// written order, ascending (D29).
+#[test]
+fn a_bare_range_expands_in_written_order() {
+    assert_values("1670..1673", &["1670", "1671", "1672", "1673"]);
+    assert_values("1680..1681,1670..1671", &["1680", "1681", "1670", "1671"]);
+}
+
 #[test]
 fn unbounded_set_elements_are_not_enumerable() {
     // D25: §6.3 a–b are "indication", never "expansion".
@@ -267,6 +275,9 @@ fn unbounded_set_elements_are_not_enumerable() {
         "[1760-12..]",
         "{1667,1668,1984-11-05..}",
         "{..1983-12-31,1984-10-10..1984-11-01,1984-11-05..}",
+        "..1984",
+        "1984..",
+        "1670..1673,1984..",
     ] {
         assert_eq!(
             unenumerable(input),

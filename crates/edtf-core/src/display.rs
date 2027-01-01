@@ -12,7 +12,7 @@
 use core::fmt::{self, Display, Formatter, Write as _};
 
 use crate::types::{
-    Date, DateTime, Edtf, Interval, IntervalEndpoint, Qualifier, RangeItem, Set, SetElement,
+    Date, DateTime, Edtf, Interval, IntervalEndpoint, Qualifier, Range, RangeItem, Set, SetElement,
     SetKind, Time, Year, YearKind,
 };
 
@@ -23,6 +23,7 @@ impl Display for Edtf {
             Self::DateTime(dt) => dt.fmt(f),
             Self::Interval(iv) => iv.fmt(f),
             Self::Set(s) => s.fmt(f),
+            Self::Range(r) => r.fmt(f),
         }
     }
 }
@@ -158,6 +159,12 @@ impl Display for Set {
         f.write_char(open)?;
         write_list(f, self.elements())?;
         f.write_char(close)
+    }
+}
+
+impl Display for Range {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        write_list(f, self.items())
     }
 }
 

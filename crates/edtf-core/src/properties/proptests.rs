@@ -38,7 +38,8 @@ use super::{
 };
 use crate::{
     Bound, BoundDate, Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Qualifier,
-    RangeItem, RangeSpan, Set, SetElement, SetKind, Time, TimeShift, ValueError, Year, YearKind,
+    Range, RangeItem, RangeSpan, Set, SetElement, SetKind, Time, TimeShift, ValueError, Year,
+    YearKind,
 };
 
 // ------------------------------------------------------------ calendar
@@ -414,12 +415,19 @@ fn set() -> impl Strategy<Value = Built<Set>> {
     })
 }
 
+/// A range of one to four items, standing alone.
+fn range() -> impl Strategy<Value = Built<Range>> {
+    collection::vec(range_item(), 1..=4)
+        .prop_map(|items| Range::new(items.into_iter().collect::<Built<_>>()?))
+}
+
 fn edtf() -> impl Strategy<Value = Built<Edtf>> {
     prop_oneof![
         5 => date().prop_map(|built| built.map(Edtf::Date)),
         1 => datetime().prop_map(|built| built.map(Edtf::DateTime)),
         2 => interval().prop_map(|built| built.map(Edtf::Interval)),
         2 => set().prop_map(|built| built.map(Edtf::Set)),
+        1 => range().prop_map(|built| built.map(Edtf::Range)),
     ]
 }
 
@@ -566,6 +574,7 @@ fn mutated_valid_input() -> impl Strategy<Value = String> {
         "1985-04-12T23:20:30+04:30",
         "..2004-06-01/2004-06-20..",
         "{..1983-12-31,1984-10-10..1984-11-01,1984-11-05..}",
+        "..1983-12-31,1984-10-10..1984-11-01,1984-11-05..",
         "[1667,1760-12]",
         "1985-04-12~/",
         "2001-24",
@@ -850,17 +859,25 @@ fn build_values(
     }
 
     let span = d2.zip(d3).and_then(|(a, b)| RangeSpan::new(a, b).ok());
-    let candidates = [
-        d0.map(SetElement::Date),
-        d1.map(RangeItem::OnOrBefore).map(SetElement::Range),
-        d2.map(RangeItem::OnOrAfter).map(SetElement::Range),
-        span.map(RangeItem::Between).map(SetElement::Range),
-    ];
-    let elements: Vec<SetElement> = candidates
+    let [keep_date, keep_items @ ..] = members;
+    let items: Vec<RangeItem> = [
+        d1.map(RangeItem::OnOrBefore),
+        d2.map(RangeItem::OnOrAfter),
+        span.map(RangeItem::Between),
+    ]
+    .into_iter()
+    .zip(keep_items)
+    .filter_map(|(item, keep)| item.filter(|_| keep))
+    .collect();
+    let elements: Vec<SetElement> = d0
+        .filter(|_| keep_date)
+        .map(SetElement::Date)
         .into_iter()
-        .zip(members)
-        .filter_map(|(e, keep)| e.filter(|_| keep))
+        .chain(items.iter().copied().map(SetElement::Range))
         .collect();
+    if let Ok(range) = Range::new(items) {
+        out.push(Edtf::Range(range));
+    }
     if let Ok(set) = Set::new(set_kind(all), elements) {
         out.push(Edtf::Set(set));
     }

@@ -402,6 +402,31 @@ fn or_alternatives() {
     ambiguous("from 1914 to 1918 or 1920", &["1914/1918", "1920"]);
 }
 
+/// A range that stands alone is read where a set is, by the same rows
+/// (N8, N14, N18).
+#[test]
+fn a_bare_range_is_read_wherever_a_set_is() {
+    for text in ["..1984", "1984..", "1670..1673", "..1850,1863..1864"] {
+        ok(text, text, 2);
+    }
+    // One `a..b` is a span, read by its start or its end.
+    ok("before 1670..1673", "[..1669]", 2);
+    ok("after 1670..1673", "[1674..]", 2);
+    ok("no later than 1670..1673", "[..1673]", 2);
+    ok("until 1670..1673", "../1673", 1);
+    // An open side or a second item leaves no operand.
+    for operand in ["..1850", "1850..", "1670..1673,1680..1681"] {
+        refused(&format!("before {operand}"), NoMatchReason::OutOfGrammar);
+    }
+    // An alternative's items join the one-of set in place.
+    ok("1863 or ..1850", "[1863,..1850]", 2);
+    ok("1670..1673,1680.. or 1863", "[1670..1673,1680..,1863]", 2);
+    ok("1670..1673 or 1670..1673", "[1670..1673]", 2);
+    // It is never a range's end, and takes no qualifier from outside.
+    refused("from 1600 to 1670..1673", NoMatchReason::OutOfGrammar);
+    refused("circa 1670..1673", NoMatchReason::OutOfGrammar);
+}
+
 #[test]
 fn unknown_is_no_match() {
     // N12: the form decides what "unknown" means.
