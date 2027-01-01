@@ -167,10 +167,10 @@ fn ranges() {
     ok("between 1914 and 1918", "1914/1918", 0);
     ok("1851-52", "1851/1852", 0);
     ok("1852 - 1860", "1852/1860", 0);
-    ok("1860s-1870s", "186X/187X", 2);
+    ok("1860s-1870s", "186X/187X", 1);
     ok("1856-ca. 1865", "1856/1865~", 1);
-    ok("1857-mid 1860s", "1857/186X", 2); // modifier dropped, recorded (N1)
-    ok("17-19th centuries", "16XX/18XX", 2);
+    ok("1857-mid 1860s", "1857/186X", 1); // modifier dropped, recorded (N1)
+    ok("17-19th centuries", "16XX/18XX", 1);
     // There is no century 0: a bare left ordinal is refused, not
     // computed with (found by the normalize fuzz target).
     no_match("0-19th centuries");
@@ -207,7 +207,7 @@ fn before_after_take_iso_forms() {
     // A masked or span operand gives its earliest or latest unit.
     ok("before the 1980s", "[..1979]", 2);
     ok("no later than the 1980s", "[..1989]", 2);
-    ok("until the 1980s", "../198X", 2);
+    ok("until the 1980s", "../198X", 1);
     ok("after about the 1920s", "[1930~..]", 2);
     ok("before 19th century", "[..1799]", 2);
     ok("before early 19th century", "[..1799]", 2);

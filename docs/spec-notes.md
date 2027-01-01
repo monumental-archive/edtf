@@ -163,6 +163,10 @@ Endpoint dates may carry L1 whole-date qualification: `1984?/2004%`,
 open/unknown:
 `../1985-04-12?`, `1985-04-12~/` (A.5.6 Examples 8–9, 10.5).
 
+Endpoint dates may carry the L1 unspecified-digit shapes of §3.5 too, since
+10.3.2 names 4.6 beside 4.5: `2004-06-XX/2004-07-03`, `201X/2020`, `/20XX`
+(D16).
+
 ## 4. Level 2 (A.6)
 
 ### 4.1 Exponential year (A.6.2, 4.7.3)
@@ -280,8 +284,9 @@ day.
 components;
    never in time-of-day components at any level — 9.3 is explicit-form-only and
    not in Annex A).
-8. Interval endpoints: L0 plain dates; L1 + qualified dates, `..`, empty; L2 +
-   partially qualified/unspecified dates, `..`-bounded endpoints (10.6).
+8. Interval endpoints: L0 plain dates; L1 + qualified dates, dates with an L1
+   `X` shape, `..`, empty; L2 + partially qualified dates, `X` anywhere,
+   `..`-bounded endpoints (10.6).
 9. `Y`-prefix only with |year| > 9999 (D1); no month/day after it.
 10. Sets non-empty, comma-separated, no spaces, `..` per 6.3; braces balanced.
 11. Reject whitespace anywhere in any expression.
@@ -291,10 +296,12 @@ components;
 
 - L0: plain date / date-time / plain-date interval.
 - L1: `Y`-year, negative year, season 21–24, trailing qualifier, restricted `X`
-  shapes, `..`/empty interval ends, whole-endpoint interval qualification.
+  shapes, `..`/empty interval ends, whole-endpoint interval qualification,
+  restricted `X` shapes in an interval endpoint.
 - L2: exponential year, `S` significant digits, codes 25–41, sets, group or
   individual qualifiers, `X` anywhere, partially qualified/`..`-bounded interval
   endpoints.
+- An interval is at the highest level among its parts, and nothing more (D16).
 
 ## 9. Decisions (RESOLVED — all implemented and tested as stated below)
 
@@ -363,9 +370,17 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   corpus. Rejected: ±14:00 as the real-world range (which offsets are in use
   is a fact about today's time zones); no bound, as in the explicit form's
   `Z28H` (7.4 Example 3), which the profile does not use (A.3).
-- **D16 — unspecified digits inside interval endpoints are Level 2:** §10.4
-  is listed in neither A.5 nor A.6; LoC EDTF places interval-with-unspecified
-  at L2, so `2004-06-XX/2004-07-03` classifies as L2.
+- **D16 — unspecified digits inside interval endpoints are Level 2:**
+  withdrawn (#628). It saw that 10.4 is listed in neither A.5 nor A.6 and took
+  the level from LoC EDTF. But A.5.6 lists 10.3.2 at L1, and 10.3.2 reads "The
+  start and end dates can be used in conjunction with usage specified in 4.5
+  and 4.6", where 4.6 is unspecified digits. So an interval is at the highest
+  level among its parts: each end's own level as a date, L1 for an open or
+  unknown end (10.2), L2 for a `..`-bounded end (10.6).
+  `2004-06-XX/2004-07-03`, `201X/2020`, `1985-XX-XX/..` and `/20XX` are L1,
+  their masks being shapes of A.5.5; `1XX3/2020`, `156X-12-25/1570`,
+  `XXXX/1990` and `../198X-01-02~` are L2, because a 9.2.2 shape is L2
+  wherever it stands (A.6.7).
 - **D17 — negative years may carry month/day:** `-1985-04-12` is accepted
   (4.4.1.2 extends the year component generally), classified L1. LoC examples
   show year-only negatives. Interop evidence (2026-07-26): python-edtf

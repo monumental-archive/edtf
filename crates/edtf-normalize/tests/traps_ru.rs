@@ -130,7 +130,7 @@ fn roman_centuries() {
     ok("IV век", "03XX", 1);
     ok("IX век", "08XX", 1);
     ok("XL век", "39XX", 1);
-    ok("IX-X вв.", "08XX/09XX", 2);
+    ok("IX-X вв.", "08XX/09XX", 1);
     // Roman provenance is citable (N15).
     let outcome = normalize_with("XIX век", ru());
     assert!(
@@ -143,11 +143,11 @@ fn roman_centuries() {
 #[test]
 fn century_word_forms() {
     // Genitive plural, prepositional, and the "ст." abbreviation.
-    ok("XIX-XX веков", "18XX/19XX", 2);
-    ok("конец XIX - начало XX веков", "18XX/19XX", 2);
+    ok("XIX-XX веков", "18XX/19XX", 1);
+    ok("конец XIX - начало XX веков", "18XX/19XX", 1);
     ok("в XIX столетии", "18XX", 1);
     ok("XIX ст.", "18XX", 1);
-    ok("в XIX-XX веках", "18XX/19XX", 2);
+    ok("в XIX-XX веках", "18XX/19XX", 1);
 }
 
 #[test]
@@ -246,12 +246,12 @@ fn ranges() {
     ok("1914\u{2013}1918 гг.", "1914/1918", 0);
     ok("с 1914 по 1918", "1914/1918", 0);
     ok("с 1914 по 1918 год", "1914/1918", 0);
-    ok("XVII-XIX вв.", "16XX/18XX", 2);
+    ok("XVII-XIX вв.", "16XX/18XX", 1);
     // There is no century 0 (found by the normalize fuzz target).
     no_match("0-1в");
     no_match("0-XIX вв.");
     // Modifiers on range endpoints collapse to the whole century (N1 scope).
-    ok("конец XIX - начало XX века", "18XX/19XX", 2);
+    ok("конец XIX - начало XX века", "18XX/19XX", 1);
 }
 
 #[test]
@@ -366,10 +366,10 @@ fn no_substring_extraction() {
 #[test]
 fn a_hyphen_number_suffix_is_not_the_end_of_a_date_unit() {
     // "-й" binds 11 as an ordinal, so "1000-11" is not a month here (N4).
-    ok("1000-11-й век", "1000/10XX", 2);
+    ok("1000-11-й век", "1000/10XX", 1);
     assert_eq!(
         normalize_with("январь 1000-11-й век", ru()),
         normalize_with("январь 1000 - 11-й век", ru())
     );
-    ok("1000-1980-е", "1000/198X", 2);
+    ok("1000-1980-е", "1000/198X", 1);
 }

@@ -19,8 +19,6 @@ use edtf_oracle::{Accepted, Observation, Reading, Rule, grammar, read};
 pub enum Instead {
     /// The parser refuses the text.
     Refused,
-    /// The parser's level of the text, and of its value.
-    Level(u8),
     /// The parser's level of the text is the level of its value.
     LevelOfTheValue,
 }
@@ -40,7 +38,7 @@ pub struct Departure {
 }
 
 /// Every known departure.
-pub const DEPARTURES: [Departure; 4] = [
+pub const DEPARTURES: [Departure; 3] = [
     // A.6.5 with 6.3: a range that stands alone.
     Departure {
         rules: &[&grammar::RANGES],
@@ -54,13 +52,6 @@ pub const DEPARTURES: [Departure; 4] = [
         instead: Instead::Refused,
         issue: "monumental-archive/edtf#626",
         witness: "{1985/1990,2000}",
-    },
-    // A.5.6 with 10.3.2: unspecified digits in an interval's end.
-    Departure {
-        rules: &[&grammar::UNSPECIFIED_ENDPOINT],
-        instead: Instead::Level(2),
-        issue: "monumental-archive/edtf#628",
-        witness: "2004-06-XX/2004-07-03",
     },
     // A.6.6 with 8.4.4 and 8.4.5: a text qualified in parts whose value is
     // qualified as a whole.
@@ -94,7 +85,6 @@ fn expected(text: &str, departures: &[Departure], value_level: Option<u8>) -> Op
         .try_fold(reading.level(), |level, departure| {
             match departure.instead {
                 Instead::Refused => None,
-                Instead::Level(instead) => Some(instead),
                 Instead::LevelOfTheValue => Some(value_level.unwrap_or(level)),
             }
         })
