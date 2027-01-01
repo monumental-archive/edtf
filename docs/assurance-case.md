@@ -94,7 +94,8 @@ browser hosting the code.
   on each release commit before it merges; Renovate proposes updates
   continuously with a seven-day cooling-off. The one accepted advisory
   (RUSTSEC-2021-0127, an unmaintained-crate notice for `serde_cbor`,
-  reached only via pgrx) is stated in `.vex/edtf.openvex.json`. The
+  reached only via pgrx) is stated in the OpenVEX document each release
+  carries, which is derived from the organisation's decision. The
   decision the audit reads is the organisation's, in `security/vex/` of
   `monumental-archive/.github`, and covers `serde_cbor` 0.11.2 alone: at
   any other version the advisory is red again until it is decided.
