@@ -189,7 +189,8 @@ fn decade_date(hundreds: u8, tens: u8) -> Expr {
     ]))
 }
 
-/// `18XX` from the two leading digits. A BC century has no mask (D21).
+/// `18XX` from the two leading digits. A BC century is written without a
+/// mask (N2).
 fn century_date(hundreds: u8) -> Option<Date> {
     masked_date([Some(hundreds / 10), Some(hundreds % 10), None, None]).ok()
 }
@@ -609,10 +610,9 @@ fn century_expr(hundreds: u8, bc: bool) -> Option<(Expr, Vec<Note>)> {
     if !bc {
         return Some((Expr::Date(century_date(hundreds)?), vec![Note::CenturyMask]));
     }
-    // edtf-core rejects unspecified digits in negative years (D21), and
-    // the 1st century BC would need year -0000 anyway — a BC century is
-    // a one-of range of its years, and the CenturyMask note would be a
-    // lie for it (N2).
+    // The 1st century BC has no mask: it holds the year 0000, which -00XX
+    // does not (D2, D21). Every BC century is a one-of range of its years,
+    // and the CenturyMask note would be a lie for it (N2).
     Some((
         Expr::Part {
             lo: century_year(hundreds, true, 0)?,
@@ -633,7 +633,8 @@ fn century_part_expr(span: Span, hundreds: u8, bc: bool) -> Option<(Expr, Vec<No
         Span::SecondHalf => (50, 99),
     };
     let mut notes = vec![Note::CenturyPart];
-    // A BC century has no mask (D21), so a qualified BC part is refused.
+    // A BC century is written without a mask (N2), so a qualified BC part
+    // is refused.
     let mask = if bc {
         notes.push(Note::AstronomicalYear);
         None
@@ -1113,16 +1114,7 @@ fn open_expr(open: Open, operand: &Expr, q: Qualifier) -> Option<Expr> {
     // one read off core's 0000–9999 bounds would state a year the prose
     // never gave. Each set row reads one end and refuses only when that
     // end is year-less; "until" and "since" take it as written.
-    let known = |d: Date| {
-        let year_less = matches!(
-            d.year().kind(),
-            YearKind::Standard {
-                negative: _,
-                digits: [None, None, None, None],
-            }
-        );
-        (!year_less).then_some(d)
-    };
+    let known = |d: Date| (!year_unstated(d.year())).then_some(d);
     let set = |item| Some(Expr::OneOf(vec![SetElement::Range(item)]));
     let period = |from, to| Interval::new(from, to).ok().map(Expr::Interval);
     match open {
@@ -1542,22 +1534,27 @@ fn endpoint_pair(
     .transpose()
 }
 
+/// Whether nothing of a year is stated: `XXXX`, with no sign and no specified
+/// digit. `-XXXX` states that the year is before year zero (N9).
+const fn year_unstated(year: Year) -> bool {
+    matches!(
+        year.kind(),
+        YearKind::Standard {
+            negative: false,
+            digits: [None, None, None, None],
+        }
+    )
+}
+
 /// A month or day whose year is not given: a fully masked `XXXX` year with
 /// a month (N9).
 ///
 /// It holds whether a prose month masked the year or the input typed it as
 /// EDTF. A bare `XXXX` is a year that is unknown, not a year-less date: it
 /// has nothing for a stated year to scope. A partly masked year (`XX85`)
-/// states a year that is not fully specified.
+/// and a signed one (`-XXXX`) state a year that is not fully specified.
 const fn year_less(d: &Date) -> bool {
-    d.month().is_some()
-        && matches!(
-            d.year().kind(),
-            YearKind::Standard {
-                negative: _,
-                digits: [None, None, None, None],
-            }
-        )
+    d.month().is_some() && year_unstated(d.year())
 }
 
 /// N16: a stated year scopes every year-less date beside it — both range

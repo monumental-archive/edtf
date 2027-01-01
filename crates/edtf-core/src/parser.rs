@@ -379,27 +379,38 @@ fn parse_datetime(s: &str, date_part: &str, time_part: &str) -> Result<Edtf, Par
         .map_err(|e| at(e, 0))
 }
 
-/// Date-times exist only at level 0: a plain, complete, unqualified
-/// YYYY-MM-DD (Annex A.4.3).
+/// A date-time's date: a plain, complete, unqualified YYYY-MM-DD (Annex
+/// A.4.3), whose year may be negative as any four-digit year may (D17).
 fn parse_plain_complete_date(s: &str) -> Result<Date, ParseError> {
-    let [y1, y2, y3, y4, b'-', m1, m2, b'-', d1, d2] = *s.as_bytes() else {
+    let (negative, unsigned) = s
+        .strip_prefix('-')
+        .map_or((false, s), |unsigned| (true, unsigned));
+    let [y1, y2, y3, y4, b'-', m1, m2, b'-', d1, d2] = *unsigned.as_bytes() else {
         return Err(err(0, "date-times require a complete YYYY-MM-DD date"));
     };
+    let year_off = offset_in(s, unsigned);
+    let month_off = year_off.saturating_add(5);
+    let day_off = year_off.saturating_add(8);
     // `None` would be an unspecified digit, so no other byte may pass as one.
-    let digit = |offset: usize, byte: u8| {
-        digit_value(byte)
-            .map(Some)
-            .ok_or_else(|| err(offset, "date-times require a plain all-digit date"))
+    let digit = |place: usize, byte: u8| {
+        digit_value(byte).map(Some).ok_or_else(|| {
+            let offset = year_off.saturating_add(place);
+            err(offset, "date-times require a plain all-digit date")
+        })
     };
     let digits = [digit(0, y1)?, digit(1, y2)?, digit(2, y3)?, digit(3, y4)?];
-    let year = Year::new(YearKind::Standard {
-        negative: false,
-        digits,
-    })
-    .map_err(|e| at(e, 0))?;
-    let month = field([digit(5, m1)?, digit(6, m2)?], Qualifier::default(), 5)?;
-    let day = field([digit(8, d1)?, digit(9, d2)?], Qualifier::default(), 8)?;
-    finish_date(year, Some(month), Some(day), 5, 8)
+    let year = Year::new(YearKind::Standard { negative, digits }).map_err(|e| at(e, 0))?;
+    let month = field(
+        [digit(5, m1)?, digit(6, m2)?],
+        Qualifier::default(),
+        month_off,
+    )?;
+    let day = field(
+        [digit(8, d1)?, digit(9, d2)?],
+        Qualifier::default(),
+        day_off,
+    )?;
+    finish_date(year, Some(month), Some(day), month_off, day_off)
 }
 
 /// Parse the time half of a date-time.
@@ -660,6 +671,18 @@ mod tests {
             8,
         );
         assert_err("2019-02-29T00:00:00", ValueError::DAY_RANGE, 8);
+    }
+
+    /// A date-time's year may be negative: each error of its date sits one
+    /// byte further on for the sign, and `-0000` is refused at the sign.
+    #[test]
+    fn a_negative_datetime_is_positioned_past_its_sign() {
+        let plain = "date-times require a plain all-digit date";
+        assert_err("-0000-01-01T00:00:00", ValueError::NEGATIVE_ZERO, 0);
+        assert_err("-01XX-01-01T00:00:00", plain, 3);
+        assert_err("-1985-13-01T00:00:00", ValueError::MONTH_RANGE, 6);
+        assert_err("-1985-04-XXT00:00:00", plain, 9);
+        assert_err("-0003-02-29T00:00:00", ValueError::DAY_RANGE, 9);
     }
 
     /// Assert `input` fails with exactly this message at exactly this offset.

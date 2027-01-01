@@ -5,7 +5,7 @@
 //! implementations the ecosystem runs: edtf.js (`LoC`'s de facto reference)
 //! and python-edtf. Rules, same as the `LoC` corpus: ISO 8601-2:2019 Annex A
 //! wins on any disagreement; every divergence is a D-decision in
-//! docs/spec-notes.md (D3, D5, D6, D17, D21, D22) or cites the clause that
+//! docs/spec-notes.md (D3, D5, D6, D17, D22) or cites the clause that
 //! decides it (ISO 8601-1 4.3.13, a time shift); implementation extensions
 //! are recorded as must-rejects, not adopted.
 
