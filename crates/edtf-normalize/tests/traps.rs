@@ -420,6 +420,8 @@ fn a_bare_range_is_read_wherever_a_set_is() {
     }
     // An alternative's items join the one-of set in place.
     ok("1863 or ..1850", "[1863,..1850]", 2);
+    // A mark it ends with is its own (N10).
+    ok("1914 or ..1985~", "[1914,..1985~]", 2);
     ok("1670..1673,1680.. or 1863", "[1670..1673,1680..,1863]", 2);
     ok("1670..1673 or 1670..1673", "[1670..1673]", 2);
     // It is never a range's end, and takes no qualifier from outside.

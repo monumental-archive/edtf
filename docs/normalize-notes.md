@@ -359,10 +359,11 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   `[1914~,1985~]`). Text that is valid EDTF as it stands carries its
   own qualifiers and passes through untouched ("1984?/2004~"), except
   N13's code. Inside a phrase EDTF is tried first, then prose: where an
-  expression ends with an EDTF interval or set, mark included, it is read
-  with the mark that value's own, and only where that gives no reading is
-  the mark the expression's. So "no earlier than 1914/1918~" is `[1914..]`,
-  "1863 or 1914/1918~" is `1863` or `1914/1918~`, and "the 1985-04/1990~" is
+  expression ends with an EDTF interval, a set or a range that stands alone,
+  mark included, it is read with the mark that value's own, and only where
+  that gives no reading is the mark the expression's. So "no earlier than
+  1914/1918~" is `[1914..]`, "1863 or 1914/1918~" is `1863` or `1914/1918~`,
+  "1914 or ..1985~" is `[1914,..1985~]`, and "the 1985-04/1990~" is
   `1985-04/1990~`, while in "June 1985-04/1990~" the same word is the end of
   a prose range, `1985-06~/1990-04~`. EDTF follows ISO's rule, where a mark
   in an interval belongs to the endpoint it follows (ISO 8601-2 Annex A),

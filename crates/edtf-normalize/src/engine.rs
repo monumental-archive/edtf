@@ -58,8 +58,9 @@ enum Expr {
     /// A one-of set the grammar built (6.2): before/after (N8) or "or"
     /// alternatives (N14).
     OneOf(Vec<SetElement>),
-    /// Any other EDTF value an EDTF token holds: a set, a range or a datetime. It
-    /// reads as a whole input and as an "or" alternative only (N18).
+    /// Any other EDTF value an EDTF token holds: a set, a range or a datetime.
+    /// It reads as a whole input, as an "or" alternative, and, where it is one
+    /// date or one span, as a before/after operand (N8, N18).
     Value(Edtf),
     /// A reading the calendar refuses: core's constructors would not build
     /// it (February 30, a reversed span). It is a reading all the same, so
@@ -1663,10 +1664,10 @@ const fn qualify_date(d: &mut Date, q: Qualifier) {
 /// Distribute a whole-expression qualifier over every date a reading
 /// covers (N10).
 ///
-/// A range inside a set cannot carry one (D27): a century
-/// part falls back to its century's mask, recording the dropped modifier
-/// (N1), and a span with no mask fails. So does a set, a range or a datetime an
-/// EDTF token holds, which has no place for one.
+/// A range inside a set cannot carry one (D27): a century part falls back to
+/// its century's mask, recording the dropped modifier (N1), and a span with no
+/// mask fails. So does a set, a range or a datetime an EDTF token holds, which
+/// has no place for one.
 fn qualify_candidate(c: &mut Candidate, q: Qualifier) -> Option<()> {
     if !q.is_qualified() {
         return Some(());

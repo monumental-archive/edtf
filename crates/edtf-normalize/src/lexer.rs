@@ -535,8 +535,8 @@ impl<'text> Lexer<'text, '_> {
 
     /// Read the text between two spaces or typographic dashes.
     ///
-    /// A set, a range or a datetime is one token, its commas and hyphens its own
-    /// (N18); any other comma separates words.
+    /// A set, a range or a datetime is one token, its commas and hyphens its
+    /// own (N18); any other comma separates words.
     fn run(&mut self, run: &'text str) {
         if matches!(
             read_edtf(run, self.lang),

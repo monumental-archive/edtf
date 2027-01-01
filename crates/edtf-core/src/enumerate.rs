@@ -7,8 +7,8 @@
 //! [`Edtf::values`] enumerates those and nothing else:
 //!
 //! - ranges expand inclusively at their own precision, standing alone or as set
-//!   elements (§6.3 c, §6.4
-//!   Example 1: `{1667,1668,1670..1672}` *is* `{1667,1668,1670,1671, 1672}`);
+//!   elements (§6.3 c, §6.4 Example 1: `{1667,1668,1670..1672}` *is*
+//!   `{1667,1668,1670,1671, 1672}`);
 //! - unspecified digits denote their valid completions (§9.2.2 Example 6:
 //!   `1560-X2` is "either February or December");
 //! - significant-digit years denote a swept year range (§4.4.3: `1950S2` is
@@ -48,7 +48,8 @@ pub enum Unenumerable {
     /// values (ISO 8601-2 Clause 10 defines no enumeration for them).
     Interval,
     /// The set, or the range that stands alone, contains a `..date` or
-    /// `date..` element, whose value set is unbounded (§6.3 a–b give "indication", not "expansion").
+    /// `date..` element, whose value set is unbounded (§6.3 a–b give
+    /// "indication", not "expansion").
     UnboundedSetElement,
 }
 
@@ -102,9 +103,9 @@ impl Edtf {
     /// # Errors
     ///
     /// [`Unenumerable`] when the value denotes no finite collection: an
-    /// interval, or a set or a range with an unbounded `..date`/`date..` element. Every
-    /// year sweep fits the numeric range this library computes with
-    /// (decision D30).
+    /// interval, or a set or a range with an unbounded `..date`/`date..`
+    /// element. Every year sweep fits the numeric range this library computes
+    /// with (decision D30).
     pub fn values(&self) -> Result<Values, Unenumerable> {
         let state = match self {
             Self::Interval(_) => return Err(Unenumerable::Interval),
@@ -369,10 +370,10 @@ fn slot_values(
     values.into_iter()
 }
 
-/// Inclusive expansion of `a..b` (§6.3 c, §6.4) by
-/// calendar successor at the endpoints' shared precision. A [`RangeSpan`]
-/// holds concrete, unqualified, non-season, same-precision dates in order
-/// (D27, D18), so the walk terminates by reaching `b` exactly.
+/// Inclusive expansion of `a..b` (§6.3 c, §6.4) by calendar successor at the
+/// endpoints' shared precision. A [`RangeSpan`] holds concrete, unqualified,
+/// non-season, same-precision dates in order (D27, D18), so the walk
+/// terminates by reaching `b` exactly.
 #[derive(Debug, Clone)]
 struct RangeWalk {
     /// The endpoint `a`, whose precision every value shares.
