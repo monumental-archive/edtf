@@ -45,8 +45,7 @@ fn roman(n: u32) -> String {
 }
 
 /// The options a caller can give: any language, no numeric order or either
-/// one, and no default century or any of the hundred. Every field is named, so
-/// an option added to [`Options`] does not compile until it is drawn here.
+/// one, and no default century or any of the hundred.
 ///
 /// The first and the last century are drawn more often than another: a date
 /// stepped out of one of them leaves the years 0 to 9999.
@@ -66,10 +65,8 @@ fn any_options() -> impl Strategy<Value = Options> {
         ])),
         option::of(prop_oneof![1 => select(ends), 2 => select(centuries)]),
     )
-        .prop_map(|(language, numeric_order, default_century)| Options {
-            language,
-            numeric_order,
-            default_century,
+        .prop_map(|(language, numeric_order, default_century)| {
+            caller_options(language, numeric_order, default_century)
         })
 }
 
