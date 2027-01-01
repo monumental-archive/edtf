@@ -24,10 +24,11 @@
 //! 2. "Or" composes where every alternative states its year, or is refused
 //!    exactly when the alternatives' readings combine in more ways than can
 //!    be listed ([`check_or_composes`], N14, N19).
-//! 3. Before and after compose: a form gives exactly the answers its row's
-//!    meaning gives over the operand's readings. Over an operand with a
-//!    qualifier at its edge it gives those of the operand without it, each
-//!    carrying the qualifier ([`check_open_composes`], N8).
+//! 3. Before and after compose: a form gives exactly what its row's meaning
+//!    gives over the operand's readings, and is refused where that has no
+//!    form over any of them. Over an operand with a qualifier at its edge it
+//!    gives what the operand without it does, each reading carrying the
+//!    qualifier ([`check_open_composes`], N8, N14).
 //! 4. Letter case never changes an answer ([`check_case`], N18).
 //! 5. Every emitted string re-reads as itself ([`check_idempotent`], N13).
 //! 6. Whitespace never changes an answer ([`check_whitespace`]).
@@ -50,7 +51,7 @@ use alloc::{
 };
 
 use edtf_core::{
-    Date, DateField, Edtf, IntervalEndpoint, Qualifier, Set, SetElement, SetKind, Year, YearKind,
+    Date, Edtf, IntervalEndpoint, Qualifier, Set, SetElement, SetKind, Year, YearKind,
 };
 
 use crate::{
@@ -198,13 +199,6 @@ const fn year_less(date: &Date) -> bool {
 /// Whether a date is N9's year-less date: a month under an `XXXX` year.
 const fn month_without_year(date: &Date) -> bool {
     year_less(date) && date.month().is_some()
-}
-
-/// Whether a date names a season (ISO 8601-2 4.8.1: codes 21-24 and up).
-fn is_season(date: &Date) -> bool {
-    date.month()
-        .and_then(DateField::value)
-        .is_some_and(|month| month > 12)
 }
 
 /// The date an interval endpoint carries, if any.
@@ -836,35 +830,6 @@ pub struct OpenObservation {
     pub forms: Vec<OpenForm>,
 }
 
-/// Whether a date can be a before/after operand's edge: it states a year
-/// and is not a season, which has no predecessor (N8, N9).
-fn dated_edge(date: &Date) -> bool {
-    !year_less(date) && !is_season(date)
-}
-
-/// Whether a reading is a before/after operand: a dated date that is not a
-/// season, a span (an interval with two dated ends), or a one-element set of
-/// either kind that holds such a date or a range.
-fn is_operand(value: &Edtf) -> bool {
-    match value.clone() {
-        Edtf::Date(date) => dated_edge(&date),
-        Edtf::Interval(interval) => match (interval.start(), interval.end()) {
-            (IntervalEndpoint::Date(start), IntervalEndpoint::Date(end)) => {
-                dated_edge(&start) && dated_edge(&end)
-            }
-            _ => false,
-        },
-        Edtf::Set(set) => match *set.elements() {
-            [SetElement::Date(date)] => dated_edge(&date),
-            // A set range runs between two concrete dates, neither a
-            // season (D27), so both its ends are dated.
-            [SetElement::Range(_)] => true,
-            _ => false,
-        },
-        Edtf::DateTime(_) => false,
-    }
-}
-
 /// `tokens` without the qualifier or noise word at one of their edges, and
 /// what it says; `None` where there is none.
 fn without_edge<'list, 'text>(
@@ -944,30 +909,33 @@ fn carries(edtf: &str, qualifier: Qualifier) -> bool {
         && (!qualifier.uncertain || edtf.contains(['?', '%']))
 }
 
+/// Whether `edtf`, given back as text under `options`, reads as itself alone.
+fn reads_as_itself(edtf: &str, options: Options) -> bool {
+    Answer::of(&normalize_with(edtf, options)) == Answer::Read(vec![String::from(edtf)])
+}
+
 /// Every before/after form of `operand`, read.
 ///
 /// Each form that keeps its parts' tokens ([`keeps_tokens`]) carries the
 /// answers its meaning gives over the operand's readings. `None` when the
-/// operand holds a before/after phrase or a looser word, or unless every
-/// reading of the operand alone is a date that is not a season, or a span.
+/// operand holds a before/after phrase or a looser word, when it has no
+/// reading, or when a reading of it without the qualifiers at its edges does
+/// not read back as itself alone. The rule gives those readings to a phrase
+/// as text, and the phrase would read such a text two ways: `1914-21` is a
+/// season and a shortened range both (N13), which rule 5 holds.
 #[must_use = "an observation asserts nothing until `check_open_composes` is given it"]
 pub fn observe_open(operand: &str, options: Options) -> Option<OpenObservation> {
     let lang = lang_for(options.language);
-    if !binds_within(operand, Level::Open, lang) {
-        return None;
-    }
-    let outcome = normalize_with(operand, options);
-    if !readings(&outcome)
-        .into_iter()
-        .all(|(value, _)| is_operand(&value))
+    if !binds_within(operand, Level::Open, lang)
+        || readings(&normalize_with(operand, options)).is_empty()
     {
-        return None;
-    }
-    if readings(&outcome).is_empty() {
         return None;
     }
     let (bare, qualifier) = unmarked(operand, lang);
     let alone = Answer::of(&normalize_with(&bare, options)).strings();
+    if !alone.iter().all(|edtf| reads_as_itself(edtf, options)) {
+        return None;
+    }
     let forms = open_templates(lang.open_phrases, lang.open_postfixes)
         .into_iter()
         .filter(|template| keeps_tokens(&template.parts(operand), lang))
@@ -992,10 +960,24 @@ pub fn observe_open(operand: &str, options: Options) -> Option<OpenObservation> 
     Some(OpenObservation { qualifier, forms })
 }
 
-/// Rule 3: each before/after meaning reads, and its readings are exactly
-/// the answers its meaning gives over the operand's readings, in order.
+/// The one answer that `answers`, one for each reading of an operand, make:
+/// the first refusal among them, since a reading with no form refuses the
+/// input (N14), or else every string they read, in order.
+fn together(answers: &[Answer]) -> Answer {
+    answers
+        .iter()
+        .find(|answer| matches!(answer, Answer::Refused(_)))
+        .cloned()
+        .unwrap_or_else(|| {
+            Answer::Read(answers.iter().cloned().flat_map(Answer::strings).collect())
+        })
+}
+
+/// Rule 3: each before/after form gives exactly what its meaning gives over
+/// the operand's readings, in order, and is refused where that has no form
+/// over any of them.
 ///
-/// Where the operand has qualifiers at its edges, those are the answers over
+/// Where the operand has qualifiers at its edges, that is what it gives over
 /// the operand without them, qualification aside, and each reading carries
 /// what they say. Its own reading can be looser than its text: "early 19th
 /// century~" is `18XX~` (N1), while "no later than early 19th century~" is
@@ -1003,8 +985,7 @@ pub fn observe_open(operand: &str, options: Options) -> Option<OpenObservation> 
 ///
 /// # Panics
 ///
-/// When a form is refused, gives any other readings, or drops the
-/// operand's qualifier.
+/// When a form gives anything else, or drops the operand's qualifier.
 pub fn check_open_composes(observation: &OpenObservation) {
     let marked = observation.qualifier != Qualifier::default();
     let compared = |answer: &Answer| match answer {
@@ -1014,21 +995,17 @@ pub fn check_open_composes(observation: &OpenObservation) {
         Answer::Read(_) | Answer::Refused(_) => answer.clone(),
     };
     for form in &observation.forms {
-        let strings = form.answer.clone().strings();
-        let read: Vec<Answer> = strings
-            .iter()
-            .map(|edtf| compared(&Answer::Read(vec![edtf.clone()])))
-            .collect();
-        let expected: Vec<Answer> = form.over_readings.iter().map(compared).collect();
         assert!(
-            read == expected,
+            compared(&form.answer) == compared(&together(&form.over_readings)),
             "before/after does not compose: {:?} gives {:?}, not {:?}",
             form.input,
             form.answer,
             form.over_readings
         );
         assert!(
-            strings
+            form.answer
+                .clone()
+                .strings()
                 .iter()
                 .all(|edtf| carries(edtf, observation.qualifier)),
             "before/after drops the qualifier: {:?} gives {:?}",
@@ -2172,6 +2149,14 @@ mod planted {
         }
     }
 
+    /// `operand` is observed, and every before/after form of it composes.
+    #[track_caller]
+    fn assert_observed_and_composes(operand: &str) {
+        let observed = observe_open(operand, en());
+        assert!(observed.is_some(), "{operand:?} is observed");
+        observed.iter().for_each(check_open_composes);
+    }
+
     #[test]
     fn before_and_after_are_observed_for_operands_only() {
         let observation = observe_open("12/04/1985", en()).expect("two dates are two operands");
@@ -2205,10 +2190,7 @@ mod planted {
             "early 19th century",
             "[1667..1668]",
             "{1667..1668}",
-        ] {
-            assert!(observe_open(operand, en()).is_some(), "{operand:?}");
-        }
-        for operand in [
+            // Each has no form under some phrase, and is refused there (N8).
             "June",
             "XXXX-06",
             "spring 1985",
@@ -2221,9 +2203,37 @@ mod planted {
             "[..1667]",
             "{..1667}",
             "1985-04-12T23:20:30",
+        ] {
+            assert_observed_and_composes(operand);
+        }
+        for operand in [
+            // The season's code is a shortened range too (N13), so the
+            // reading given back as text is two.
+            "spring 1914",
+            "1914-21",
+            "circa spring 1100",
             "nonsense",
+            // A before/after phrase binds no more tightly than another.
+            "before 1914",
         ] {
             assert_eq!(observe_open(operand, en()), None, "{operand:?}");
+        }
+    }
+
+    #[test]
+    fn an_operand_with_no_successor_form_composes() {
+        // No month or day has a form in a year beyond four digits (N8).
+        for operand in [
+            "9999-12",
+            "9999-12-31",
+            "9999-xx",
+            "December 9999",
+            "1900 to 9999-12",
+            "-9999-01",
+            "-9999-01-01",
+            "circa 9999-12",
+        ] {
+            assert_observed_and_composes(operand);
         }
     }
 
@@ -2719,6 +2729,59 @@ mod planted {
                 over_readings: vec![read(&["[..1913]"])],
             }],
         });
+    }
+
+    /// A form of an operand with two readings, the second with no form.
+    fn half_refused(answer: Answer) -> OpenObservation {
+        OpenObservation {
+            qualifier: Qualifier::default(),
+            forms: vec![OpenForm {
+                input: String::from("before x"),
+                answer,
+                over_readings: vec![
+                    read(&["[..1913]"]),
+                    Answer::Refused(NoMatchReason::OutOfGrammar),
+                ],
+            }],
+        }
+    }
+
+    #[test]
+    fn a_form_refused_where_one_reading_has_no_form_passes() {
+        check_open_composes(&half_refused(Answer::Refused(NoMatchReason::OutOfGrammar)));
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "before/after does not compose: \"before x\" gives Read([\"[..1913]\"])"
+    )]
+    fn a_form_read_where_one_reading_has_no_form_fails() {
+        check_open_composes(&half_refused(read(&["[..1913]"])));
+    }
+
+    /// A form of an operand with one reading, which has no form.
+    fn refused_open(answer: Answer) -> OpenObservation {
+        OpenObservation {
+            qualifier: Qualifier::default(),
+            forms: vec![OpenForm {
+                input: String::from("after x"),
+                answer,
+                over_readings: vec![Answer::Refused(NoMatchReason::OutOfGrammar)],
+            }],
+        }
+    }
+
+    #[test]
+    fn a_form_refused_where_the_reading_has_no_form_passes() {
+        check_open_composes(&refused_open(Answer::Refused(NoMatchReason::OutOfGrammar)));
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "before/after does not compose: \"after x\" gives Read([\"[Y10000..]\"])"
+    )]
+    fn a_form_read_where_the_reading_has_no_form_fails() {
+        check_open_composes(&refused_open(read(&["[Y10000..]"])));
     }
 
     #[test]

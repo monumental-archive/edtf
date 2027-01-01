@@ -255,6 +255,30 @@ fn before_after_take_iso_forms() {
 }
 
 #[test]
+fn strictly_past_the_four_digit_years_has_no_form() {
+    // N8: the unit past the edge is a month or a day in a year that only the
+    // `Y` form writes, and that form carries neither (ISO 8601-2 4.7.2).
+    for input in [
+        "after 9999-12",
+        "after 9999-12-31",
+        "after December 9999",
+        "later than 9999-xx",
+        "after 1900 to 9999-12",
+        "before -9999-01",
+        "before -9999-01-01",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+    // One unit short of the edge, a year alone, and the rows that step no
+    // unit each have a form.
+    ok("after 9999-11", "[9999-12..]", 2);
+    ok("after 9999", "[Y10000..]", 2);
+    ok("no later than 9999-12", "[..9999-12]", 2);
+    ok("no earlier than 9999-12", "[9999-12..]", 2);
+    ok("since 9999-12", "9999-12/..", 1);
+}
+
+#[test]
 fn month_and_day_forms() {
     ok("June 1940", "1940-06", 0);
     ok("Jun 1940", "1940-06", 0);
