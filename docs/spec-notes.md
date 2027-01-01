@@ -533,15 +533,23 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   - a set: at least one element; a set range: both ends obey D27, share
     precision, and are in order (D18);
   - a bound day (`BoundDate`): a real proleptic-Gregorian day, so its
-    field order and its Julian Day Number order agree.
+    field order and its Julian Day Number order agree;
+  - a Julian day (`JulianDate`, in `edtf-calendars`): a real
+    proleptic-Julian day, since a calendar date is first a particular
+    calendar day (ISO 8601-1 3.1.2.7). Its constructor returns that
+    crate's `CalendarError::InvalidDate`, and its conversions check
+    nothing again.
   Under the optional `serde` feature an `Edtf` serialises as its canonical
   text and deserialises by parsing it — the string is the standard's own
-  interchange form, so stored data survives any refactor of the model —
-  and no other model type deserialises. `Bound::Unknown` means an unknown
-  interval end and nothing else. Rejected: validating on deserialise only
-  (leaves the Rust path as programmer error); total methods with a
-  fallback for each impossible case (an invalid value would answer
-  plausibly and wrongly, and every future method would have to remember);
+  interchange form, so stored data survives any refactor of the model.
+  A `JulianDate` likewise serialises as the text it prints (`1700-02-29`)
+  and deserialises by reading that text, all three parts, through its
+  constructor. No other model type deserialises, and no error type has
+  `serde` at all. `Bound::Unknown` means an unknown interval end and
+  nothing else. Rejected: validating on deserialise only (leaves the
+  Rust path as programmer error); total methods with a fallback for each
+  impossible case (an invalid value would answer plausibly and wrongly,
+  and every future method would have to remember);
   field-by-field serde behind `try_from` mirror types (publishes the
   internal structure as a wire format); a `deserialize` fuzz target (with
   serde as the string it is what `roundtrip` already searches — the

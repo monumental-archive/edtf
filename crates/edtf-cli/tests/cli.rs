@@ -511,6 +511,23 @@ fn normalize_takes_its_options() {
     assert_eq!(normalized(&all).expect("one reading"), "188X");
 }
 
+/// One to four digits name a century, leading zeros among them.
+#[test]
+fn normalize_reads_a_century_of_one_to_four_digits() {
+    for (option, expected) in [
+        ("--century=0900", "098X"),
+        ("--century=900", "098X"),
+        ("--century=0", "008X"),
+        ("--century=0000", "008X"),
+    ] {
+        assert_eq!(
+            normalized(&["normalize", option, "the 80s"]).expect("one reading"),
+            expected,
+            "{option}"
+        );
+    }
+}
+
 /// Before the first input, `--` and `-0500` both end the options; after it
 /// nothing is an option.
 #[test]
@@ -567,7 +584,8 @@ fn normalize_reads_stdin_after_its_options() {
 fn normalize_refuses_a_bad_option() {
     let lang = "expected --lang=en|ru";
     let order = "expected --order=day-first|month-first";
-    let century = "expected --century=<FIRST YEAR>, a multiple of 100 from 0 to 9900";
+    let century =
+        "expected --century=<FIRST YEAR>, one to four digits, a multiple of 100 from 0 to 9900";
     let twice = "the option is given twice";
     for (options, refused, why) in [
         // A value the option does not take.
@@ -577,6 +595,12 @@ fn normalize_refuses_a_bad_option() {
         (&["--century=1950"], "--century=1950", century),
         (&["--century=10000"], "--century=10000", century),
         (&["--century=19th"], "--century=19th", century),
+        (&["--century="], "--century=", century),
+        // Numbers, but not one to four digits (#559).
+        (&["--century=+1900"], "--century=+1900", century),
+        (&["--century=01900"], "--century=01900", century),
+        (&["--century=+0"], "--century=+0", century),
+        (&["--century=-0"], "--century=-0", century),
         // No `=`: the next argument is not its value.
         (&["--lang", "ru"], "--lang", lang),
         (&["--order", "day-first"], "--order", order),

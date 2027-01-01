@@ -93,8 +93,8 @@ OPTIONS:
 NORMALIZE OPTIONS:
     --lang=en|ru                    language of the prose (default en)
     --order=day-first|month-first   how to read 12/04/1985
-    --century=<FIRST YEAR>          century of 'the 80s': a multiple of
-        100 from 0 to 9900, e.g. 1900
+    --century=<FIRST YEAR>          century of 'the 80s': one to four
+        digits, a multiple of 100 from 0 to 9900, e.g. 1900
 ";
 
 fn main() -> ExitCode {
@@ -246,7 +246,7 @@ fn leading_options(mut args: &[OsString]) -> Result<(Options, &[OsString]), Stri
                 &mut century,
                 value.and_then(read_century),
                 &argument,
-                "--century=<FIRST YEAR>, a multiple of 100 from 0 to 9900",
+                "--century=<FIRST YEAR>, one to four digits, a multiple of 100 from 0 to 9900",
             )?,
             _ => break,
         }
@@ -296,8 +296,12 @@ fn read_numeric_order(value: &str) -> Option<NumericOrder> {
     }
 }
 
-/// The value of `--century`.
+/// The value of `--century`: one to four ASCII digits. The integer parser
+/// alone would also take a sign, and any number of leading zeros.
 fn read_century(value: &str) -> Option<Century> {
+    if value.len() > 4 || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
     Century::new(value.parse().ok()?)
 }
 
@@ -628,32 +632,76 @@ mod tests {
             })
     }
 
-    /// Each option of `normalize` or its absence, as the arguments that
-    /// spell them and as the wasm binding's options.
-    fn normalize_options() -> impl Strategy<Value = (Vec<String>, String)> {
-        let lang = prop::option::of(prop::sample::select(&["en", "ru"][..]));
-        let order = prop::option::of(prop::sample::select(
-            &[("day-first", "dayFirst"), ("month-first", "monthFirst")][..],
-        ));
-        let century = prop::option::of(prop::sample::select(
-            (0_u16..=9900).step_by(100).collect::<Vec<_>>(),
-        ));
-        (lang, order, century).prop_map(|(language, numeric_order, first_year)| {
-            let mut args = Vec::new();
-            let mut json = serde_json::Map::new();
-            if let Some(tag) = language {
-                args.push(format!("--lang={tag}"));
-                json.insert("language".into(), tag.into());
-            }
-            if let Some((word, name)) = numeric_order {
-                args.push(format!("--order={word}"));
-                json.insert("numericOrder".into(), name.into());
-            }
-            if let Some(year) = first_year {
-                args.push(format!("--century={year}"));
-                json.insert("defaultCentury".into(), year.into());
-            }
-            (args, Value::Object(json).to_string())
+    /// What one option of `normalize` is given as, if at all: its argument,
+    /// and the member of the wasm binding's options that says the same, or
+    /// `None` where the argument is refused.
+    type Given = Option<(OsString, Option<(String, Value)>)>;
+
+    /// The option `name`: absent, a name with no `=`, or a name and a value.
+    /// The value is a `documented` spelling, one with a character too many,
+    /// or anything an argument can hold. It is taken if and only if it is
+    /// documented, and is then the member `key` of the wasm binding's
+    /// options, with the value beside the spelling.
+    fn normalize_option(
+        name: &'static str,
+        key: &'static str,
+        documented: Vec<(String, Value)>,
+    ) -> impl Strategy<Value = Given> {
+        let spellings: Vec<String> = documented
+            .iter()
+            .map(|(spelling, _)| spelling.clone())
+            .collect();
+        let spelling = prop::sample::select(spellings);
+        let value = prop_oneof![
+            6 => spelling.clone().prop_map(OsString::from),
+            1 => ("[-+0 ]?", spelling, "[0 ]?")
+                .prop_map(|(before, middle, after)| format!("{before}{middle}{after}").into()),
+            1 => any::<String>().prop_map(OsString::from),
+            1 => any_arg(),
+        ];
+        prop_oneof![
+            4 => Just(None),
+            1 => Just(Some((name.into(), None))),
+            9 => value.prop_map(move |given| {
+                let meaning = documented
+                    .iter()
+                    .find(|(word, _)| given == word.as_str())
+                    .map(|(_, meaning)| (key.to_owned(), meaning.clone()));
+                let mut argument = OsString::from(format!("{name}="));
+                argument.push(given);
+                Some((argument, meaning))
+            }),
+        ]
+    }
+
+    /// The options of `normalize` in any order, each at most once: their
+    /// arguments, and the wasm binding's options that say the same, or
+    /// `None` where one of them is refused.
+    fn normalize_options() -> impl Strategy<Value = (Vec<OsString>, Option<String>)> {
+        let words = |pairs: [(&str, &str); 2]| {
+            pairs
+                .map(|(spelling, meaning)| (spelling.to_owned(), meaning.into()))
+                .to_vec()
+        };
+        let centuries = (0_u16..=9900)
+            .step_by(100)
+            .flat_map(|year| (1..=4).map(move |width| (format!("{year:0width$}"), year.into())))
+            .collect();
+        [
+            normalize_option("--lang", "language", words([("en", "en"), ("ru", "ru")])),
+            normalize_option(
+                "--order",
+                "numericOrder",
+                words([("day-first", "dayFirst"), ("month-first", "monthFirst")]),
+            ),
+            normalize_option("--century", "defaultCentury", centuries),
+        ]
+        .prop_map(|options| options.into_iter().flatten().collect::<Vec<_>>())
+        .prop_shuffle()
+        .prop_map(|given| {
+            let (args, members): (Vec<_>, Vec<_>) = given.into_iter().unzip();
+            let options: Option<serde_json::Map<_, _>> = members.into_iter().collect();
+            (args, options.map(|json| Value::Object(json).to_string()))
         })
     }
 
@@ -690,8 +738,8 @@ mod tests {
         any::<String>().prop_map(OsString::from)
     }
 
-    /// An argument list of any shape: command words, markers, inputs and
-    /// anything else an argument can hold.
+    /// An argument list of any shape: command words, markers, the options
+    /// of `normalize`, inputs and anything else an argument can hold.
     fn any_args() -> impl Strategy<Value = Vec<OsString>> {
         let word = prop_oneof![
             prop::sample::select(
@@ -702,11 +750,6 @@ mod tests {
                     "info",
                     "from-julian",
                     "normalize",
-                    "--lang=ru",
-                    "--lang",
-                    "--order=day-first",
-                    "--century=1900",
-                    "--century=1950",
                     "relation",
                     "help",
                     "-h",
@@ -721,7 +764,11 @@ mod tests {
             input().prop_map(OsString::from),
             any_arg(),
         ];
-        prop::collection::vec(word, 0..6)
+        let words = prop_oneof![
+            4 => word.prop_map(|arg| vec![arg]),
+            1 => normalize_options().prop_map(|(args, _)| args),
+        ];
+        prop::collection::vec(words, 0..6).prop_map(|args| args.concat())
     }
 
     /// What `edtf-calendars` returns for one Julian date's text.
@@ -847,17 +894,26 @@ mod tests {
             prop_assert_eq!(printed, expected);
         }
 
-        /// `normalize` prints one JSON object per input, equal to the wasm
-        /// binding's under the same options with the input added, and exits
-        /// success exactly when none is a `noMatch`.
+        /// An option's value is taken if and only if it is a documented
+        /// spelling. Then `normalize` prints one JSON object per input,
+        /// equal to the wasm binding's under the same options with the
+        /// input added, and exits success exactly when none is a `noMatch`.
+        /// Otherwise it fails, and prints the usage on stderr alone.
         #[test]
         fn normalize_prints_what_the_wasm_binding_returns(
-            (options, json) in normalize_options(),
+            (options, meaning) in normalize_options(),
             inputs in marked_inputs(),
         ) {
-            let mut before: Vec<&str> = options.iter().map(String::as_str).collect();
-            before.push("--");
-            let run = edtf(&argv("normalize", &before, &inputs), b"");
+            let mut args = options;
+            args.push("--".into());
+            args.extend(inputs.iter().map(OsString::from));
+            let run = edtf(&argv("normalize", &[], &args), b"");
+            let Some(json) = meaning else {
+                prop_assert!(!run.success);
+                prop_assert_eq!(run.out, "");
+                prop_assert!(run.err.ends_with(&format!("\n\n{USAGE}\n")), "{}", run.err);
+                return Ok(());
+            };
             let expected: Vec<Value> = inputs
                 .iter()
                 .map(|input| {

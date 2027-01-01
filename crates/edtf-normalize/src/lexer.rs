@@ -456,10 +456,8 @@ fn collides(text: &str) -> bool {
         return false;
     };
     start.width == 4
-        && end.width == 2
-        && u8::try_from(end.value).is_ok_and(|code| {
-            (21..=41).contains(&code) && elided_end(i64::from(start.value), code).is_some()
-        })
+        && (21..=41).contains(&end.value)
+        && elided_end(i64::from(start.value), end).is_some()
 }
 
 /// The most hyphens in one date: its sign, and one on each side of its

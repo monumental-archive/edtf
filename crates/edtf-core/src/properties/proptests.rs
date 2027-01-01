@@ -868,8 +868,8 @@ proptest! {
     ///
     /// Every constructor is called on arbitrary arguments (any `i64`, any
     /// `u8`, any digit mask) and returns; every value it builds keeps the
-    /// value rule and relates soundly to a fixed one. A bound day the
-    /// constructor accepts is a real day.
+    /// value rule, and relates soundly to each value built beside it and
+    /// to itself. A bound day the constructor accepts is a real day.
     #[test]
     fn constructors_build_only_valid_values(
         dates in [date_args(), date_args(), date_args(), date_args()],
@@ -878,10 +878,12 @@ proptest! {
         shape in (0_u8..=4, 0_u8..=4, any::<bool>(), any::<[bool; 4]>()),
         day in (prop_oneof![any::<i64>(), -10_000_i64..=10_000], any::<u8>(), any::<u8>()),
     ) {
-        let fixed = Edtf::parse("1985-04").expect("a fixture");
-        for value in build_values(&dates, plain, time, shape) {
-            check_value(&observe_value(&value, 3));
-            check_pair(&observe_pair(&value, &fixed));
+        let values = build_values(&dates, plain, time, shape);
+        for left in &values {
+            check_value(&observe_value(left, 3));
+            for right in &values {
+                check_pair(&observe_pair(left, right));
+            }
         }
         let (year, month, day_of_month) = day;
         if let Ok(bd) = BoundDate::new(year, month, day_of_month) {

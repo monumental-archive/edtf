@@ -1804,6 +1804,24 @@ mod planted {
         }
     }
 
+    /// Digits too many for a day are a year after a month in every form of
+    /// the range, the unspaced hyphen's included (N4, N5).
+    #[test]
+    fn a_year_after_a_month_is_compared_in_every_form() {
+        for language in LANGUAGES {
+            for (left, right) in [("1000-01", "0001"), ("1985-04", "0012")] {
+                let forms =
+                    observe_range_forms(left, right, language).expect("the sides are dates");
+                assert_eq!(
+                    forms.len(),
+                    range_forms(left, right, language).len(),
+                    "{left:?} {right:?}"
+                );
+                check_range_forms_agree(&forms);
+            }
+        }
+    }
+
     // #423, the crash inputs: each join by a hyphen writes a date, or part of
     // one, that neither side holds.
 
