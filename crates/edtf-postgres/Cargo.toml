@@ -32,14 +32,14 @@ edtf-core.workspace = true
 pgrx = "0.20.0"
 # The tests' crates, for the build `cargo pgrx test` installs into the
 # server: it has the `pg_test` feature and no development dependency.
-pgrx-tests = { version = "=0.20.1", features = ["proptest"], optional = true }
+pgrx-tests = { workspace = true, optional = true }
 proptest = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The same three, for the test target, which is built with `pg_test` or
 # without.
-pgrx-tests = { version = "=0.20.1", features = ["proptest"] }
+pgrx-tests = { workspace = true }
 proptest = { workspace = true }
 serde_json = { workspace = true }
 
