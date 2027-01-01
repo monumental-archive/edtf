@@ -1153,7 +1153,7 @@ impl Edtf {
     #[must_use = "this only works out the level, and has no other effect"]
     pub fn level(&self) -> u8 {
         match self {
-            Self::Date(d) => date_level(d, false),
+            Self::Date(d) => date_level(d),
             Self::DateTime(_) => 0,
             Self::Interval(iv) => interval_level(iv),
             Self::Set(_) => 2,
@@ -1205,56 +1205,53 @@ impl FromStr for Edtf {
     }
 }
 
-/// The conformance level an interval requires.
+/// The conformance level an interval requires: the higher of its two ends'.
 fn interval_level(iv: &Interval) -> u8 {
-    let mut level = 0;
-    for endpoint in [&iv.start, &iv.end] {
-        level = level.max(match endpoint {
-            IntervalEndpoint::Open | IntervalEndpoint::Unknown => 1,
-            IntervalEndpoint::OnOrBefore(d) | IntervalEndpoint::OnOrAfter(d) => {
-                2_u8.max(date_level(d, true))
-            }
-            IntervalEndpoint::Date(d) => date_level(d, true),
-        });
-    }
-    level
+    endpoint_level(&iv.start).max(endpoint_level(&iv.end))
 }
 
-/// The conformance level a date requires.
-fn date_level(d: &Date, in_interval: bool) -> u8 {
-    let mut level = 0_u8;
-    match d.year.kind {
+/// The conformance level one end of an interval requires.
+///
+/// A date is at its own level in an interval as it is alone: clause 10.3.2,
+/// which Annex A.5.6 lists at level 1, lets an end use what clauses 4.5
+/// (qualification) and 4.6 (unspecified digits) specify.
+fn endpoint_level(endpoint: &IntervalEndpoint) -> u8 {
+    match endpoint {
+        IntervalEndpoint::Date(d) => date_level(d),
+        // Clause 10.2, listed in Annex A.5.6.
+        IntervalEndpoint::Open | IntervalEndpoint::Unknown => 1,
+        // Clause 10.6, listed in Annex A.6.6.
+        IntervalEndpoint::OnOrBefore(_) | IntervalEndpoint::OnOrAfter(_) => 2,
+    }
+}
+
+/// The conformance level a date requires: the highest among its features'.
+fn date_level(d: &Date) -> u8 {
+    let year = match d.year.kind {
         YearKind::Standard {
             negative,
             digits: _,
-        } => {
-            if negative {
-                level = level.max(1);
-            }
-        }
-        YearKind::Big { value: _ } => level = level.max(1),
+        } => u8::from(negative),
+        YearKind::Big { value: _ } => 1,
         YearKind::Exponential {
             significand: _,
             exponent: _,
-        } => level = level.max(2),
-    }
-    if d.year.significant_digits.is_some() {
-        level = level.max(2);
-    }
-    if let Some(v) = d.month.and_then(DateField::value) {
-        if (21..=24).contains(&v) {
-            level = level.max(1);
-        } else if (25..=41).contains(&v) {
-            level = level.max(2);
-        }
-    }
-    let masks = mask_level(d);
-    if masks > 0 {
-        // Unspecified digits inside interval endpoints are a level 2 feature
-        // (ISO 8601-2 §10.4 is absent from the level 1 half of Annex A).
-        level = level.max(if in_interval { 2 } else { masks });
-    }
-    level.max(qualification_level(d))
+        } => 2,
+    };
+    let significant_digits = if d.year.significant_digits.is_some() {
+        2
+    } else {
+        0
+    };
+    let season = match d.month.and_then(DateField::value) {
+        Some(21..=24) => 1,
+        Some(25..=41) => 2,
+        _ => 0,
+    };
+    year.max(significant_digits)
+        .max(season)
+        .max(mask_level(d))
+        .max(qualification_level(d))
 }
 
 /// 0 = unqualified; 1 = uniform ("complete") qualification; 2 = mixed.

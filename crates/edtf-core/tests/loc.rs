@@ -4,8 +4,8 @@
 //! Interop cross-check against every example on the Library of Congress
 //! EDTF specification page (loc.gov/standards/datetime) — the original that
 //! the ISO 8601-2:2019 profile codifies. Where `LoC` and ISO disagree, ISO
-//! Annex A wins; divergences are recorded in docs/spec-notes.md (D19, D20)
-//! and as `our_level` overrides in the fixture.
+//! Annex A wins; divergences are recorded in docs/spec-notes.md (D16, D19,
+//! D20) and as `our_level` overrides in the fixture.
 
 #[path = "support/corpus.rs"]
 pub mod corpus;

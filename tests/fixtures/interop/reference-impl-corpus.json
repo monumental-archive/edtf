@@ -331,7 +331,7 @@
     {
       "edtf": "2004-06-XX/2004-07-03",
       "sources": ["edtf.js", "python-edtf"],
-      "our_level": 2
+      "our_level": 1
     },
     { "edtf": "1800/1X01", "sources": ["edtf.js"], "our_level": 2 },
 
