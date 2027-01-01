@@ -6,59 +6,28 @@
 //!
 //! Its bytes are the form of a file of `fuzz/corpus/normalize/`: one byte for
 //! the language, one for the numeric order and one for the default century,
-//! each the place of the value in the list of what the option takes, then the
+//! each the place of the value in its list in `normalize_options`, then the
 //! text in UTF-8. The fuzz target reads that form and the corpus writer
 //! (`tests/fuzz_corpus.rs`) writes it, both from this module. The including
-//! crate has `arbitrary` in scope at its root: the target takes it from
-//! `libfuzzer_sys`.
+//! module declares `normalize_options` beside this one and has `arbitrary` in
+//! scope: the target takes it from `libfuzzer_sys`.
 
 use core::str::from_utf8;
 
-use super::arbitrary::{Arbitrary, Error, Result, Unstructured};
+use super::{
+    arbitrary::{Arbitrary, Error, Result, Unstructured},
+    normalize_options::{LANGUAGES, NUMERIC_ORDERS, centuries},
+};
 
-/// The language a text is read in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Language {
-    /// English.
-    English,
-    /// Russian.
-    Russian,
-}
-
-/// The order of an all-numeric date.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum NumericOrder {
-    /// The day, then the month.
-    DayFirst,
-    /// The month, then the day.
-    MonthFirst,
-}
-
-/// Every language.
-pub const LANGUAGES: [Language; 2] = [Language::English, Language::Russian];
-
-/// No numeric order, and each one.
-pub const NUMERIC_ORDERS: [Option<NumericOrder>; 3] = [
-    None,
-    Some(NumericOrder::DayFirst),
-    Some(NumericOrder::MonthFirst),
-];
-
-/// No default century, and each one by its first year, 0 to 9900.
-pub fn centuries() -> impl ExactSizeIterator<Item = Option<u16>> {
-    (0_u16..101).map(|place| place.checked_sub(1)?.checked_mul(100))
-}
-
-/// A text, and the options it is read under.
+/// A text, and the options it is read under, as the wasm binding and the
+/// outputs record name them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Input<'text> {
-    /// The language.
-    pub language: Language,
-    /// The numeric order, if the caller gives one.
-    pub numeric_order: Option<NumericOrder>,
+    /// The language's tag.
+    pub language: &'text str,
+    /// The name of the numeric order, if the caller gives one.
+    pub numeric_order: Option<&'text str>,
     /// The first year of the default century, if the caller gives one.
     pub default_century: Option<u16>,
     /// The text.
@@ -66,8 +35,8 @@ pub struct Input<'text> {
 }
 
 impl Input<'_> {
-    /// The bytes that read as this input; `None` when its default century is
-    /// not the first year of one.
+    /// The bytes that read as this input; `None` when it names a language, an
+    /// order or a century that is not in its list.
     #[must_use]
     pub fn bytes(&self) -> Option<Vec<u8>> {
         let places = [
