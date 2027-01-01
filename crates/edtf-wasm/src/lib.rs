@@ -12,18 +12,24 @@
 //! - `relation(a, b)` → JSON string of a [`RelationSummary`] or `undefined`
 //! - `normalize(input, options?)` → JSON string of an
 //!   [`edtf_normalize::Summary`] (always returns; `{"kind":"noMatch"}` when
-//!   the prose is outside the grammar). `options` is a JSON string:
-//!   `{"language": "en"|"ru", "numericOrder": "dayFirst"|"monthFirst",
-//!   "defaultCentury": 1900}` — all fields optional.
+//!   the prose is outside the grammar). `options` is the text of a JSON
+//!   object: `{"language": "en"|"ru", "numericOrder":
+//!   "dayFirst"|"monthFirst", "defaultCentury": 1900}` — all fields
+//!   optional. Any other JSON, an array or `null` included, is an option
+//!   error, and the result is `undefined`.
 //!
 //! What an export returns for an input an earlier release accepted is
 //! public API: changing one is a major version ([Stability]).
 //!
 //! [Stability]: https://github.com/monumental-archive/edtf#stability
 
+use core::fmt;
+
 use edtf_core::{Edtf, Relation, Summary};
 use edtf_normalize::{Century, Language, NumericOrder, Options, normalize_with};
-use serde::{Deserialize, Serialize};
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Build the [`Summary`] for an input, if it is valid EDTF.
@@ -70,9 +76,11 @@ pub fn relate(a: &str, b: &str) -> Option<RelationSummary> {
     })
 }
 
-/// JSON options accepted by `normalize` (all fields optional). Unknown keys
-/// are rejected, matching the invalid-value behavior — a typo'd option must
-/// never silently fall back to defaults.
+/// The fields of the options object, all optional.
+///
+/// Read through [`OptionsObject`], since a derived reader takes an array
+/// too. Unknown keys are rejected, matching the invalid-value behavior — a
+/// typo'd option must never silently fall back to defaults.
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 struct NormalizeOptionsJson {
@@ -86,12 +94,42 @@ struct NormalizeOptionsJson {
     default_century: Option<u16>,
 }
 
+/// The options document: a JSON object, and no other JSON value.
+struct OptionsObject(NormalizeOptionsJson);
+
+impl<'de> Deserialize<'de> for OptionsObject {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_map(OptionsObjectVisitor)
+    }
+}
+
+/// Takes a map alone, and leaves its keys to [`NormalizeOptionsJson`].
+struct OptionsObjectVisitor;
+
+impl<'de> Visitor<'de> for OptionsObjectVisitor {
+    type Value = OptionsObject;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a JSON object of options")
+    }
+
+    fn visit_map<A>(self, map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        NormalizeOptionsJson::deserialize(MapAccessDeserializer::new(map)).map(OptionsObject)
+    }
+}
+
 /// Decode the caller's JSON options object into normaliser [`Options`].
 fn parse_options(options: Option<&str>) -> Option<Options> {
     let Some(raw) = options.filter(|s| !s.trim().is_empty()) else {
         return Some(Options::default());
     };
-    let parsed: NormalizeOptionsJson = serde_json::from_str(raw).ok()?;
+    let OptionsObject(parsed) = serde_json::from_str(raw).ok()?;
     let language = match parsed.language.as_deref() {
         None | Some("en") => Language::English,
         Some("ru") => Language::Russian,
@@ -127,7 +165,9 @@ pub fn normalize_summary(input: &str, options: Option<&str>) -> Option<edtf_norm
 ///
 /// Always returns a value for valid options (a `noMatch` object with a
 /// `reason` when nothing can be produced); `undefined` only for invalid
-/// options — malformed JSON, unknown keys, or out-of-domain values. An
+/// options. They are a JSON object: malformed JSON, JSON that is not an
+/// object (an array, a string, a number, `true`, `false`, `null`), unknown
+/// or repeated keys and out-of-domain values are option errors. An
 /// empty/whitespace options string means defaults. See
 /// [`edtf_normalize::Summary`] for the object shape.
 #[wasm_bindgen]
@@ -304,6 +344,43 @@ mod tests {
         // A typo'd KEY must be an option error, not a silent default (a
         // misspelled "lang" would otherwise silently run English tables).
         assert!(normalize("около 1920", Some(String::from("{\"lang\":\"ru\"}"))).is_none());
+    }
+
+    #[test]
+    fn normalize_options_are_a_json_object() {
+        let read = |options: &str| normalize("12/04/1985", Some(options.to_owned()));
+        for not_an_object in [
+            "[\"ru\",\"dayFirst\",1900]",
+            "[\"ru\"]",
+            "[null,\"monthFirst\"]",
+            "[]",
+            "\"ru\"",
+            "1900",
+            "true",
+            "false",
+            "null",
+        ] {
+            assert_eq!(read(not_an_object), None, "{not_an_object}");
+        }
+        let month_first =
+            read(" {\"numericOrder\":\"monthFirst\",\"language\":\"ru\"} ").expect("valid options");
+        assert!(
+            month_first.contains("\"edtf\":\"1985-12-04\""),
+            "{month_first}"
+        );
+        // Which of two equal keys is meant is not ours to guess.
+        assert_eq!(read("{\"language\":\"en\",\"language\":\"ru\"}"), None);
+    }
+
+    #[test]
+    fn options_reader_names_what_it_expects() {
+        let error = serde_json::from_str::<OptionsObject>("[]")
+            .err()
+            .expect("an array is refused");
+        assert_eq!(
+            error.to_string(),
+            "invalid type: sequence, expected a JSON object of options at line 1 column 0"
+        );
     }
 
     #[test]

@@ -7,6 +7,12 @@ classification, bounds, three-valued temporal relations, and deterministic
 prose-date normalization ("circa 1920" → `1920~`) for JavaScript — the same
 validator the Rust and Postgres layers run, so the stack can never diverge.
 
+`normalize(input, options?)` takes its options as the text of a JSON
+object, every key optional:
+`{"language": "ru", "numericOrder": "dayFirst", "defaultCentury": 1900}`.
+Any other JSON, an array or `null` included, is an option error, as an
+unknown key or value is, and the result is `undefined`.
+
 What an export returns for an input an earlier release accepted is
 public API: changing one is a major version
 ([Stability](https://github.com/monumental-archive/edtf#stability)).
