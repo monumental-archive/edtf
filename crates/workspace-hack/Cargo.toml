@@ -12,8 +12,8 @@ edition.workspace = true
 license.workspace = true
 
 [package.metadata.cargo-machete]
-# The crate has no code, so it uses none of its dependencies. A package that
-# a later generation adds is added here by hand: lint:machete names it.
+# The crate has no code, so it uses none of its dependencies. A package
+# lint:machete reports in this crate is added here by hand, and no other.
 ignored = ["serde", "serde_core"]
 
 [lints]

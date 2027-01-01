@@ -174,8 +174,8 @@ writes any missing seed; a crash the fuzzer finds is committed beside them.
   again. The extension stays out because its Postgres majors exclude each
   other, and it is never built with the rest. cargo-hakari writes the
   crate from `.config/hakari.toml`; never edit its generated section by
-  hand. A package it adds goes by hand into the list for `lint:machete`
-  above that section.
+  hand. A package `lint:machete` reports in this crate is added by hand to
+  the list above that section, and no other.
 - `tests/fixtures/legacy` pins the old edtf.js engine's verdicts as an
   oracle; where it disagrees with the Annex A reading the spec wins, and the
   divergence gets a note in `docs/spec-notes.md`.
