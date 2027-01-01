@@ -31,8 +31,6 @@ pub enum Instead {
 pub struct Departure {
     /// The rules whose use marks a text.
     pub rules: &'static [&'static Rule],
-    /// Which texts read by one of those rules are marked.
-    pub marks: fn(&str) -> bool,
     /// What the parser answers for a marked text.
     pub instead: Instead,
     /// The issue that removes the departure.
@@ -42,11 +40,10 @@ pub struct Departure {
 }
 
 /// Every known departure.
-pub const DEPARTURES: [Departure; 5] = [
+pub const DEPARTURES: [Departure; 4] = [
     // A.6.5 with 6.3: a range that stands alone.
     Departure {
         rules: &[&grammar::RANGES],
-        marks: every_text,
         instead: Instead::Refused,
         issue: "monumental-archive/edtf#625",
         witness: "..1984",
@@ -54,23 +51,13 @@ pub const DEPARTURES: [Departure; 5] = [
     // 6.1 and 6.2 with 8601-1 3.1.3.1: a member that is no date.
     Departure {
         rules: &[&grammar::DATE_AND_TIME_MEMBER, &grammar::INTERVAL_MEMBER],
-        marks: every_text,
         instead: Instead::Refused,
         issue: "monumental-archive/edtf#626",
         witness: "{1985/1990,2000}",
     },
-    // 8601-1 4.3.13: a shift of more than fourteen hours.
-    Departure {
-        rules: &[&grammar::SHIFT, &grammar::HOUR_SHIFT],
-        marks: is_beyond_fourteen_hours,
-        instead: Instead::Refused,
-        issue: "monumental-archive/edtf#627",
-        witness: "1985-04-12T23:20:30+15:00",
-    },
     // A.5.6 with 10.3.2: unspecified digits in an interval's end.
     Departure {
         rules: &[&grammar::UNSPECIFIED_ENDPOINT],
-        marks: every_text,
         instead: Instead::Level(2),
         issue: "monumental-archive/edtf#628",
         witness: "2004-06-XX/2004-07-03",
@@ -83,30 +70,18 @@ pub const DEPARTURES: [Departure; 5] = [
             &grammar::YEAR_GROUP,
             &grammar::MONTH_GROUP,
         ],
-        marks: every_text,
         instead: Instead::LevelOfTheValue,
         issue: "monumental-archive/edtf#629",
         witness: "?1985",
     },
 ];
 
-/// Every text a departure's rules read is marked.
-const fn every_text(_read: &str) -> bool {
-    true
-}
-
-/// Whether a shift, sign first, is of more than fourteen hours.
-fn is_beyond_fourteen_hours(shift: &str) -> bool {
-    shift.get(1..).is_some_and(|size| size > "14:00")
-}
-
 /// Whether `departure` marks the text `reading` is of.
 fn is_marked(reading: &Reading<'_>, departure: &Departure) -> bool {
     departure
         .rules
         .iter()
-        .flat_map(|rule| reading.read_by(rule))
-        .any(departure.marks)
+        .any(|rule| reading.read_by(rule).next().is_some())
 }
 
 /// The level a parser with these `departures` gives `text`; `None` is a

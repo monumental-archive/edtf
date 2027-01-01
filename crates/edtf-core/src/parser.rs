@@ -448,23 +448,27 @@ fn parse_shift(mut c: Cur<'_>) -> Result<TimeShift, ParseError> {
         _ => return Err(err(sign_off, "time shift must be \u{b1}hh or \u{b1}hh:mm")),
     };
     let digits = "time shift components must be two digits";
+    let hours_off = c.pos();
     let hours = c.take_pair(digits)?;
     c.eat(b':');
     let minutes_off = c.pos();
     let minutes = if hours_only { 0 } else { c.take_pair(digits)? };
     if minutes > 59 {
-        return Err(err(minutes_off, "shift minutes must be 00-59"));
+        return Err(err(minutes_off, ValueError::MINUTE));
     }
     if negative && hours == 0 && minutes == 0 {
         return Err(err(sign_off, "negative zero time shift is not allowed"));
     }
-    let sign = if negative { -1 } else { 1 };
-    let total = i16::from(hours)
-        .checked_mul(60)
-        .and_then(|total| total.checked_add(i16::from(minutes)))
-        .and_then(|total| total.checked_mul(sign))
-        .ok_or_else(|| err(sign_off, ValueError::SHIFT_RANGE))?;
-    TimeShift::offset(total, hours_only).map_err(|e| at(e, sign_off))
+    // Two digits of hours are at most 99, so no step here saturates.
+    let magnitude = i16::from(hours)
+        .saturating_mul(60)
+        .saturating_add(i16::from(minutes));
+    let total = if negative {
+        magnitude.saturating_neg()
+    } else {
+        magnitude
+    };
+    TimeShift::offset(total, hours_only).map_err(|e| at(e, hours_off))
 }
 
 // ---------------------------------------------------------------- intervals
@@ -751,11 +755,11 @@ mod tests {
         );
         assert_err("1985-04-12T10:60:00", "minute must be 00-59", 14);
         assert_err("1985-04-12T10:00:61", "second must be 00-60", 17);
-        assert_err(
-            "1985-04-12T10:00:00+01:60",
-            "shift minutes must be 00-59",
-            23,
-        );
+        assert_err("1985-04-12T10:00:00+01:60", "minute must be 00-59", 23);
+        let hour = "hour must be 00-23 (24 is not allowed)";
+        assert_err("1985-04-12T10:00:00+24", hour, 20);
+        assert_err("1985-04-12T10:00:00+24:00", hour, 20);
+        assert_err("1985-04-12T10:00:00-99:59", hour, 20);
         let two = "time shift components must be two digits";
         assert_err("1985-04-12T10:00:00+0a", two, 20);
         assert_err("1985-04-12T10:00:00+01:0a", two, 23);
