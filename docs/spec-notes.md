@@ -61,6 +61,7 @@ Rules inherited from Part 1:
 - `1985-04-12T23:20:30Z` (UTC)
 - `1985-04-12T23:20:30+04:30` / `-05:00` (hours+minutes shift, P1 4.3.13 c)
 - `1985-04-12T23:20:30+04` (hour-only shift, P1 4.3.13 b)
+- `-1985-04-12T23:20:30` (a negative year, which makes it level 1: A.5.2, D17)
 
 Rules:
 
@@ -106,6 +107,9 @@ no month/day may follow a Y-year.
 `-1985` (4 digits). `-0000` is not a thing: negative years count *before year
 0*,
 so the year before `0000` is `-0001` (4.4.1.2 Example 3). Reject `-0000` (D2).
+It is the year component, so it stands wherever a four-digit year does, in a
+date, an interval and a date and time (D17), and its digits may be unspecified:
+`-01XX` is some year from -0199 to -0100 (4.6.3, D21).
 
 ### 3.3 Seasons (A.5.3, 4.8.1, 4.8.3 a)
 
@@ -354,8 +358,12 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
 - **D16 — unspecified digits inside interval endpoints are Level 2:** §10.4
   is listed in neither A.5 nor A.6; LoC EDTF places interval-with-unspecified
   at L2, so `2004-06-XX/2004-07-03` classifies as L2.
-- **D17 — negative years may carry month/day:** `-1985-04-12` is accepted
-  (4.4.1.2 extends the year component generally), classified L1. LoC examples
+- **D17 — a negative year is the year component:** 4.4.1.2 a defines it as
+  the year component itself, so every rule of a four-digit year is its rule,
+  wherever the year stands: in a date (`-1985-04-12`), an interval
+  (`-2005/-1999-02`) and a date and time (`-1985-04-12T23:20:30`, A.4.3 with
+  A.5.2), and with unspecified digits (D21). It is a level 1 feature, and a
+  value that holds one has the level of its parts, 1 at the least. LoC examples
   show year-only negatives. Interop evidence (2026-07-26): python-edtf
   accepts `-2005/-1999-02` — a negative year-month endpoint — confirming
   negative years compose with lower-order components in the ecosystem;
@@ -380,11 +388,18 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   value of only 8 digits and failed to reparse (round-trip violation, found
   by coverage-guided fuzzing). Significant digits count digits of the value
   (§4.4.3), so the written form must not inflate them.
-- **D21 — masked years must be non-negative:** `-01XX` is invalid. Every
-  unspecified-digit example in 9.2.1.2, 9.2.2 and Annex A is non-negative,
-  and completions of a negative mask would include `-0000`, which does not
-  exist (4.4.1.2, D2). python-edtf accepts `-01XX`; recorded as a
-  python-edtf-ism (must-reject) in the interop corpus.
+- **D21 — withdrawn: a negative year may hold unspecified digits.** This
+  decision refused `-01XX`, because no example shows one and a completion
+  of `-000X` could be `-0000`. Three clauses answer it: 4.6.3 lets the
+  unspecified character replace "any digit in a time scale component",
+  9.2.2 (A.6.7) adopts 4.6.3 for calendar dates, and 4.4.1.2 a defines the
+  negative year as the year component (D17). A mask's completions are the
+  years its digits admit, and `-0000` is none of them (D2), as an invalid
+  day is none (D11): `-000X` is -0009 to -0001, and `-XXXX` is -9999 to
+  -0001. The level is that of the parts: the sign is level 1 and the
+  digits' shape is level 1 (A.5.5) or level 2 (A.6.7) as without it, so
+  `-01XX` and `-201X` are level 1, and `-1XX3`, `-XXXX` and `-01XX-12-25`
+  level 2.
 - **D22 — seasons are ordinary year-month expressions wherever a date may
   appear:** sub-year codes occupy the month slot (4.8.1), so season dates
   qualify like year-month expressions (`2001-33?`, 8.4.2), serve as interval
@@ -443,9 +458,10 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   `156X` yields 1560..=1569; `1985-0X-31` yields the five 31-day months
   among 01–09 (only valid completions, D11); `XXXX-XX-XX` streams all
   ~3.65M proleptic-Gregorian days lazily; `1950S2` yields 1900..=1999
-  (4.4.3, D19 reading). Masked months draw from 01–12 (D14), masked years
-  are non-negative (D21) — edtf.js's issue #19 (sign lost stepping
-  `-22XX`) is the failure mode D21 forecloses.
+  (4.4.3, D19 reading). Masked months draw from 01–12 (D14). A masked
+  negative year ascends too, so its magnitudes fall: `-01XX` yields -0199
+  to -0100, and `-000X` ends at -0001, since `-0000` is no year (D2).
+  edtf.js's issue #19 loses the sign when it steps `-22XX`.
 - **D27 — set range endpoints must denote single concrete calendar
   values:** an `a..b` endpoint shall be unmasked, unqualified, non-season,
   without significant digits, and both endpoints shall share precision —
@@ -514,7 +530,7 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   `ParseError`, `Bounds`, the plain enums) keeps public fields, and
   `YearKind` is a description `Year::new` checks, not a value. The rules
   sit with the type that holds every field they read:
-  - a year: digits 0–9; a negative year is unmasked (D21) and not
+  - a year: digits 0–9, any of them unspecified, its sign or not; not
     `-0000`; a `Y` year lies beyond ±9999 (D1) and within D30's range,
     with a non-zero significand; significant digits are 1–4 on a
     four-digit year and at most the written digits on a `Y` year (D20),
@@ -526,8 +542,8 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
     (D11);
   - a time and its shift: hour 00–23, minute 00–59, second 00–60 (D3); a
     shift within ±14:00, an hours-only shift a whole number of hours;
-  - a date-time: its date is a plain, complete, unqualified, non-negative
-    `YYYY-MM-DD` (A.4.3);
+  - a date-time: its date is a plain, complete, unqualified
+    `YYYY-MM-DD` (A.4.3), its year negative or not (D17);
   - an interval: `date..` only at the end and `..date` only at the start
     (10.6), one end dated (D6), the end not before the start (D18);
   - a set: at least one element; a set range: both ends obey D27, share

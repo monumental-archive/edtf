@@ -168,6 +168,40 @@ fn decisions() {
     assert_invalid("1985-04-12t23:20:30z");
 }
 
+/// A rule of a four-digit year holds for the negative one (4.4.1.2 a, D17):
+/// its digits may be unspecified (4.6.3), and it dates a time of day
+/// (A.4.3). Its level is that of its parts.
+#[test]
+fn a_negative_year_is_the_year_component() {
+    for (input, level) in [
+        ("-01XX", 1),
+        ("-201X", 1),
+        ("-1XX3", 2),
+        ("-XXXX", 2),
+        ("-01XX-12-25", 2),
+        ("-1985-04-12T23:20:30", 1),
+        ("-1985-04-12T23:20:30Z", 1),
+    ] {
+        assert_level(input, level);
+        assert_eq!(
+            Edtf::parse(input).map(|value| value.to_string()),
+            Ok(input.to_owned()),
+            "{input} prints back as written"
+        );
+    }
+    for refused in [
+        "-0000",
+        "-01XXS2",
+        "-1985-04-XXT23:20:30",
+        "-1985-04-12?T23:20:30",
+        "-0000-04-12T23:20:30",
+        // No year ending in 1 is a leap year, before zero as after (D11).
+        "-00X1-02-29",
+    ] {
+        assert_invalid(refused);
+    }
+}
+
 /// The date `value` is, if it is one.
 const fn as_date(value: &Edtf) -> Option<Date> {
     match *value {
@@ -472,10 +506,6 @@ fn year_constructors_name_the_rule_their_arguments_break() {
             "year digits must be 0-9",
         ),
         (
-            standard(true, [Some(1), None, Some(0), Some(0)]).map(drop),
-            "negative years cannot contain unspecified digits",
-        ),
-        (
             standard(true, [Some(0); 4]).map(drop),
             "-0000 is not a valid year",
         ),
@@ -524,6 +554,11 @@ fn year_constructors_name_the_rule_their_arguments_break() {
         ),
     ]);
     assert_eq!(exponential(17, 7), Ok(()));
+    // Zeros beside an unspecified digit are not the year -0000.
+    assert_eq!(
+        standard(true, [Some(0), Some(0), Some(0), None]).map(|year| year.value()),
+        Ok(None)
+    );
 }
 
 /// Every rule a date's constructors check, named in the error (D31).
@@ -590,6 +625,17 @@ fn date_constructors_name_the_rule_their_arguments_break() {
 fn time_constructors_name_the_rule_their_arguments_break() {
     let midnight = Time::new(0, 0, 0, None).expect("midnight is a time");
     let datetime_date = "a date-time's date must be a complete, unqualified YYYY-MM-DD date";
+    let day = date(-1985, Some(4), Some(12)).expect("a day of a negative year");
+    let qualified = |uncertain, approximate| {
+        let qualifier = Qualifier {
+            uncertain,
+            approximate,
+        };
+        DateTime::new(day.qualified(qualifier), midnight).map(drop)
+    };
+    let masked_day = DateField::new([Some(1), None])
+        .and_then(|masked| Date::new(day.year(), day.month(), Some(masked)))
+        .expect("a masked day");
     assert_rules(vec![
         (
             Time::new(24, 0, 0, None).map(drop),
@@ -611,13 +657,11 @@ fn time_constructors_name_the_rule_their_arguments_break() {
                 .map(drop),
             datetime_date,
         ),
-        (
-            date(-1985, Some(4), Some(12))
-                .and_then(|negative| DateTime::new(negative, midnight))
-                .map(drop),
-            datetime_date,
-        ),
+        (DateTime::new(masked_day, midnight).map(drop), datetime_date),
+        (qualified(true, false), datetime_date),
+        (qualified(false, true), datetime_date),
     ]);
+    assert_eq!(qualified(false, false), Ok(()));
     assert_eq!(TimeShift::offset(-840, true).map(drop), Ok(()));
 }
 

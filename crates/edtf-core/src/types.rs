@@ -61,9 +61,6 @@ pub struct ValueError {
 impl ValueError {
     /// A year digit outside 0-9.
     pub(crate) const YEAR_DIGIT: &'static str = "year digits must be 0-9";
-    /// D21: a negative year is fully specified.
-    pub(crate) const NEGATIVE_MASKED: &'static str =
-        "negative years cannot contain unspecified digits";
     /// There is no negative zero year.
     pub(crate) const NEGATIVE_ZERO: &'static str = "-0000 is not a valid year";
     /// D30: one supported year range.
@@ -241,9 +238,9 @@ impl Year {
     ///
     /// # Errors
     ///
-    /// [`ValueError`] when a digit is outside 0-9, a negative year is masked
-    /// or is `-0000`, a significand is zero, or a `Y` year's value is not
-    /// beyond ±9999 or is past the supported range (decision D30).
+    /// [`ValueError`] when a digit is outside 0-9, the year is `-0000`, a
+    /// significand is zero, or a `Y` year's value is not beyond ±9999 or is
+    /// past the supported range (decision D30).
     pub fn new(kind: YearKind) -> Result<Self, ValueError> {
         let value = match kind {
             YearKind::Standard { negative, digits } => {
@@ -258,10 +255,9 @@ impl Year {
                     });
                 }
                 match (negative, magnitude) {
-                    (false, _) => magnitude,
-                    (true, None) => return Err(ValueError::new(ValueError::NEGATIVE_MASKED)),
                     (true, Some(0)) => return Err(ValueError::new(ValueError::NEGATIVE_ZERO)),
                     (true, Some(before_zero)) => before_zero.checked_neg(),
+                    (true, None) | (false, _) => magnitude,
                 }
             }
             YearKind::Big { value } => Some(y_value(value)?),
@@ -824,7 +820,7 @@ impl Time {
     }
 }
 
-/// A complete date and time of day (EDTF level 0 only).
+/// A complete date and time of day (Annex A.4.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DateTime {
     /// The complete calendar date.
@@ -839,16 +835,11 @@ impl DateTime {
     /// # Errors
     ///
     /// [`ValueError`] unless `date` is a plain, complete, unqualified
-    /// `YYYY-MM-DD` date: a non-negative four-digit year, a calendar month
-    /// and a day, no unspecified digit and no qualifier.
+    /// `YYYY-MM-DD` date: a four-digit year, negative or not (D17), a
+    /// calendar month and a day, no unspecified digit and no qualifier.
     pub fn new(date: Date, time: Time) -> Result<Self, ValueError> {
-        let plain = matches!(
-            date.year.kind,
-            YearKind::Standard {
-                negative: false,
-                digits: _
-            }
-        ) && date.precision() == Precision::Day
+        // Only a four-digit year carries a day, so the precision tells both.
+        let plain = date.precision() == Precision::Day
             && !date.has_unspecified()
             && !date.is_uncertain()
             && !date.is_approximate();
@@ -1108,7 +1099,7 @@ impl Set {
 pub enum Edtf {
     /// A single date.
     Date(Date),
-    /// A date with time of day (level 0 only).
+    /// A date with time of day.
     DateTime(DateTime),
     /// A time interval.
     Interval(Interval),
@@ -1155,7 +1146,7 @@ impl Edtf {
     pub fn level(&self) -> u8 {
         match self {
             Self::Date(d) => date_level(d, false),
-            Self::DateTime(_) => 0,
+            Self::DateTime(dt) => date_level(&dt.date, false),
             Self::Interval(iv) => interval_level(iv),
             Self::Set(_) => 2,
         }

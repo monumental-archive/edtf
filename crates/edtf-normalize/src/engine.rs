@@ -188,7 +188,8 @@ fn decade_date(hundreds: u8, tens: u8) -> Expr {
     ]))
 }
 
-/// `18XX` from the two leading digits. A BC century has no mask (D21).
+/// `18XX` from the two leading digits. A BC century is written without a
+/// mask (N2).
 fn century_date(hundreds: u8) -> Option<Date> {
     masked_date([Some(hundreds / 10), Some(hundreds % 10), None, None]).ok()
 }
@@ -608,10 +609,9 @@ fn century_expr(hundreds: u8, bc: bool) -> Option<(Expr, Vec<Note>)> {
     if !bc {
         return Some((Expr::Date(century_date(hundreds)?), vec![Note::CenturyMask]));
     }
-    // edtf-core rejects unspecified digits in negative years (D21), and
-    // the 1st century BC would need year -0000 anyway — a BC century is
-    // a one-of range of its years, and the CenturyMask note would be a
-    // lie for it (N2).
+    // The 1st century BC has no mask: it holds the year 0000, which -00XX
+    // does not (D2, D21). Every BC century is a one-of range of its years,
+    // and the CenturyMask note would be a lie for it (N2).
     Some((
         Expr::Part {
             lo: century_year(hundreds, true, 0)?,
@@ -632,7 +632,8 @@ fn century_part_expr(span: Span, hundreds: u8, bc: bool) -> Option<(Expr, Vec<No
         Span::SecondHalf => (50, 99),
     };
     let mut notes = vec![Note::CenturyPart];
-    // A BC century has no mask (D21), so a qualified BC part is refused.
+    // A BC century is written without a mask (N2), so a qualified BC part
+    // is refused.
     let mask = if bc {
         notes.push(Note::AstronomicalYear);
         None

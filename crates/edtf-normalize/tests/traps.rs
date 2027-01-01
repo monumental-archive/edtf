@@ -60,9 +60,9 @@ fn centuries_are_off_by_one() {
 
 #[test]
 fn bc_centuries_are_one_of_ranges() {
-    // Negative years cannot carry X digits (core rejects them, D21), so a
-    // BC century is one year of its span, not python-edtf's invalid
-    // "-01XX" (N2, ISO 8601-2 6.2, 6.3 c).
+    // A BC century is written as one year of its span, where python-edtf
+    // writes the mask "-01XX", the same years (N2, D21, ISO 8601-2 6.2,
+    // 6.3 c).
     ok("2nd century BC", "[-0199..-0100]", 2);
     ok("2nd century BCE", "[-0199..-0100]", 2);
 }
@@ -93,7 +93,8 @@ fn a_qualified_century_part_falls_back_to_the_mask() {
         matches!(&outcome, Outcome::Normalized(n) if n.notes.contains(&Note::ModifierDropped)),
         "got {outcome:?}"
     );
-    // A BC century has no mask (D21), so a qualified one is refused.
+    // A BC century is written without a mask (N2), so a qualified one is
+    // refused.
     no_match("circa 2nd century BC");
     no_match("circa early 2nd century BC");
     ok("19th century", "18XX", 1);
@@ -102,7 +103,7 @@ fn a_qualified_century_part_falls_back_to_the_mask() {
 
 #[test]
 fn first_century_bc_has_no_mask() {
-    // -00XX would need year -0000; the span is -0099..0000 (N2).
+    // The span is -0099..0000, and -00XX does not hold year 0000 (N2).
     ok("1st century BC", "[-0099..0000]", 2);
 }
 

@@ -281,7 +281,7 @@
       "ours_kind": "normalized",
       "ours": "[-0199..-0100]",
       "decision": "N2",
-      "ism": "negative masked years are rejected by edtf-core (D21; Annex A mask shapes are positive-only); the one-of set of the century's years carries the same meaning"
+      "ism": "written as a mask; the one-of set of the century's years carries the same meaning (N2)"
     },
     {
       "input": "2nd century bce",
@@ -289,7 +289,7 @@
       "ours_kind": "normalized",
       "ours": "[-0199..-0100]",
       "decision": "N2",
-      "ism": "negative masked years are rejected by edtf-core"
+      "ism": "written as a mask; the one-of set of the century's years carries the same meaning (N2)"
     },
     {
       "input": "1868-1871?",

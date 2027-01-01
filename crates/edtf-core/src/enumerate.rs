@@ -260,8 +260,8 @@ const fn years_of(d: &Date) -> RangeInclusive<i64> {
 
 /// Walk over the valid completions of a masked date: years ascend, months
 /// ascend within each year and days within each month. Validation (D11)
-/// guarantees at least one completion overall; masked years are
-/// non-negative (D21) and masked months draw from 01–12 only (D14).
+/// guarantees at least one completion overall; a masked negative year never
+/// completes to `-0000` (D2) and masked months draw from 01–12 only (D14).
 ///
 /// A month or day the date does not have is a slot with one completion,
 /// its absence, so one walk serves every precision.
@@ -322,22 +322,22 @@ fn in_calendar(year: i64, month: Option<u8>, day: Option<u8>) -> bool {
         .is_none_or(|(m, d)| BoundDate::new(year, m, d).is_ok())
 }
 
-/// Whether a year has every digit that `mask` specifies.
+/// Whether a year has the sign of `mask` and every digit it specifies.
 fn completes(year: i64, mask: &Year) -> bool {
     match (built(Year::from_value(year)).kind(), mask.kind()) {
         (
+            YearKind::Standard { negative, digits },
             YearKind::Standard {
-                digits,
-                negative: _,
-            },
-            YearKind::Standard {
+                negative: sign,
                 digits: pattern,
-                negative: _,
             },
-        ) => digits
-            .iter()
-            .zip(pattern)
-            .all(|(digit, specified)| specified.is_none() || *digit == specified),
+        ) => {
+            negative == sign
+                && digits
+                    .iter()
+                    .zip(pattern)
+                    .all(|(digit, specified)| specified.is_none() || *digit == specified)
+        }
         _ => false,
     }
 }
@@ -429,8 +429,8 @@ mod tests {
     }
 
     /// A winter ends in the year after its own (D12), and that year is not
-    /// a completion: neither the next decade's first year nor one past the
-    /// four-digit form.
+    /// a completion: neither the next decade's first year, nor one past the
+    /// four-digit form, nor year zero, which has no sign.
     #[test]
     fn a_masked_winter_stops_at_the_mask() {
         let last = |input| {
@@ -442,5 +442,6 @@ mod tests {
         };
         assert_eq!(last("199X-24"), Ok(Ok(Some(String::from("1999-24")))));
         assert_eq!(last("XXXX-24"), Ok(Ok(Some(String::from("9999-24")))));
+        assert_eq!(last("-000X-24"), Ok(Ok(Some(String::from("-0001-24")))));
     }
 }

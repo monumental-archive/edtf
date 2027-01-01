@@ -56,6 +56,7 @@ fn concrete_expressions_yield_themselves_verbatim() {
         "Y170000002",
         "Y17E7",
         "1985-04-12T23:20:30Z",
+        "-1985-04-12T23:20:30",
     ] {
         assert_values(input, &[input]);
     }
@@ -140,6 +141,25 @@ fn range_walk_crosses_the_9999_boundary_between_year_forms() {
 fn masked_year_enumerates_its_decade() {
     let decade: Vec<String> = (1560_u16..=1569).map(|year| year.to_string()).collect();
     assert_eq!(values_of("156X").expect("a masked year enumerates"), decade);
+}
+
+/// D26: the years ascend, so the magnitudes fall, and `-0000` is none (D2).
+#[test]
+fn a_masked_negative_year_enumerates_ascending_to_minus_one() {
+    assert_values(
+        "-000X",
+        &[
+            "-0009", "-0008", "-0007", "-0006", "-0005", "-0004", "-0003", "-0002", "-0001",
+        ],
+    );
+    let century: Vec<String> = (100_u16..=199)
+        .rev()
+        .map(|year| format!("-{year:04}"))
+        .collect();
+    assert_eq!(
+        values_of("-01XX").expect("a masked negative year enumerates"),
+        century
+    );
 }
 
 #[test]

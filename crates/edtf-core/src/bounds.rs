@@ -16,7 +16,7 @@
 //!   confidence, not the written value).
 //! - Unspecified digits bound to the full set of matching completions; `XXXX`
 //!   is "a four-digit year" (ISO 8601-2 §9.2.1.2 c 4), so it bounds to
-//!   0000-01-01..9999-12-31.
+//!   0000-01-01..9999-12-31, and `-XXXX` to -9999-01-01..-0001-12-31.
 //! - Season/sub-year boundaries use the fixed month table in
 //!   `docs/spec-notes.md` D12 (ISO leaves seasons location-dependent).
 //! - Open interval ends (`..`) are infinite; unknown ends (empty) are
@@ -287,14 +287,8 @@ pub(crate) fn completion_span(
             let ((earliest, _), (_, latest)) = (in_year(first)?, in_year(last)?);
             Some((earliest, latest))
         }
-        (
-            YearKind::Standard {
-                digits,
-                negative: _,
-            },
-            None,
-        ) => {
-            let years = matching_years(digits)?;
+        (YearKind::Standard { negative, digits }, None) => {
+            let years = matching_years(negative, digits)?;
             let (earliest, _) = years.clone().find_map(in_year)?;
             let (_, latest) = years.rev().find_map(in_year)?;
             Some((earliest, latest))
@@ -343,22 +337,33 @@ const fn season_months(code: u8) -> Option<(u8, u8, bool)> {
     })
 }
 
-/// The years a masked four-digit year matches, in order from either end. A
-/// masked year is non-negative (D21).
-fn matching_years(digits: [Option<u8>; 4]) -> Option<impl DoubleEndedIterator<Item = i64> + Clone> {
-    // The masked positions all 0 give the first match, all 9 the last.
+/// The years a masked four-digit year matches, in order from either end.
+fn matching_years(
+    negative: bool,
+    digits: [Option<u8>; 4],
+) -> Option<impl DoubleEndedIterator<Item = i64> + Clone> {
+    // The masked positions all 0 give the smallest magnitude, all 9 the
+    // largest.
     let filled = |free: u8| {
         digits.iter().try_fold(0_i64, |year, digit| {
             year.checked_mul(10)?
                 .checked_add(i64::from(digit.unwrap_or(free)))
         })
     };
+    let (smallest, largest) = (filled(0)?, filled(9)?);
+    let years = if negative {
+        // `-0000` is no year (D2), so the last before zero is -0001.
+        largest.checked_neg()?..=smallest.max(1).checked_neg()?
+    } else {
+        smallest..=largest
+    };
     let matches = move |year: &i64| {
+        let magnitude = year.unsigned_abs();
         [1000, 100, 10, 1].iter().zip(digits).all(|(place, digit)| {
-            digit.is_none_or(|d| i64::from(d) == year.div_euclid(*place).rem_euclid(10))
+            digit.is_none_or(|d| u64::from(d) == magnitude.div_euclid(*place).rem_euclid(10))
         })
     };
-    Some((filled(0)?..=filled(9)?).filter(matches))
+    Some(years.filter(matches))
 }
 
 /// Earliest and latest day within year `y` matching a date's month and day,

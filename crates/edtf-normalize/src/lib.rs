@@ -150,8 +150,8 @@ pub enum Note {
     ModifierDropped,
     /// "19th century" → `18XX`: centuries run 1800–1899 (N2).
     CenturyMask,
-    /// BC centuries have no digit mask (negative years cannot carry `X`);
-    /// emitted as a one-of set over their years, `[-0199..-0100]` (N2).
+    /// BC centuries are written without a digit mask, as a one-of set over
+    /// their years, `[-0199..-0100]` (N2).
     BcCentury,
     /// BC year converted to astronomical numbering: year 0 exists, so
     /// 500 BC → `-0499` (N3).

@@ -172,6 +172,8 @@
     { "edtf": "156X~", "sources": ["python-edtf"], "our_level": 1 },
     { "edtf": "16XX~", "sources": ["python-edtf"], "our_level": 1 },
     { "edtf": "16XX%", "sources": ["python-edtf"], "our_level": 1 },
+    { "edtf": "-01XX", "sources": ["python-edtf"], "our_level": 1 },
+    { "edtf": "-01XX~", "sources": ["python-edtf"], "our_level": 1 },
     {
       "edtf": "XXXX",
       "sources": ["edtf.js"],
@@ -735,16 +737,6 @@
       "edtf": "{1960 ,  1961-12}",
       "sources": ["edtf.js"],
       "ism": "whitespace around set comma"
-    },
-    {
-      "edtf": "-01XX",
-      "sources": ["python-edtf"],
-      "ism": "negative masked year — D21: unspecified digits require non-negative years"
-    },
-    {
-      "edtf": "-01XX~",
-      "sources": ["python-edtf"],
-      "ism": "negative masked year — D21"
     }
   ],
   "we_accept_they_reject": [

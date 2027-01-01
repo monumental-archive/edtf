@@ -99,21 +99,21 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   prose never gave; and a **qualified part** ("circa early 19th century")
   falls back to the century's mask, `18XX~`, true but looser, because a
   range inside a set cannot carry a qualifier (D27). A qualified BC century
-  or BC century part has no mask (D21) and is refused.
+  or BC century part is refused, as N2 writes it without a mask.
 
 - **N2 — century arithmetic:** the *n*th century runs
   `(n-1)·100 ..= (n-1)·100+99`. ISO 8601-1 3.1.2.23 defines a century as
   beginning with a year divisible by 100 and gives the 19th century as 1800
   through 1899, so it masks as `(n-1)XX`, which says exactly that: "19th
   century" → `18XX`, "1st century" → `00XX` (years 0 to 99). **BC
-  centuries cannot be masked**: edtf-core rejects unspecified digits in
-  negative years (D21; Annex A's L1 mask shapes are positive-only), and the
-  1st century BC would need `-0000`. They are counted from 1 BC backwards
+  centuries are written without a mask**, though edtf-core reads `-01XX`
+  (D21): the 1st century BC has none, because it holds the year `0000`,
+  which `-00XX` does not. They are counted from 1 BC backwards
   as ISO 8601-2 4.4.1.8 does, and emitted as the one-of set of their
   astronomical years (6.2, 6.3 c): "2nd century BC" → `[-0199..-0100]`,
   "1st century BC" → `[-0099..0000]`, carrying `BcCentury` (never
   `CenturyMask`, whose masking claim would be false for them). python-edtf
-  emits `-01XX`, which our core rejects — recorded as an ism, not adopted.
+  emits `-01XX`, the same hundred years — recorded as a divergence.
 
 - **N3 — astronomical BC years:** EDTF/ISO 8601-2 uses astronomical
   numbering: year 0 exists and is 1 BC. Year *b* BC = `-(b-1)`: "500 BC" →

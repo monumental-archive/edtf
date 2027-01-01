@@ -134,6 +134,19 @@ fn negative_year_bounds() {
     assert_bounds("0000-02-29", "0000-02-29", "0000-02-29");
     assert!(is_valid("-0004-02-29"));
     assert!(!is_valid("-0003-02-29"));
+    assert_bounds("-1985-04-12T23:20:30", "-1985-04-12", "-1985-04-12");
+}
+
+/// A masked negative year spans the years its digits admit, the largest
+/// magnitude first, and never reaches `-0000` (D2).
+#[test]
+fn masked_negative_year_bounds() {
+    assert_bounds("-01XX", "-0199-01-01", "-0100-12-31");
+    assert_bounds("-000X", "-0009-01-01", "-0001-12-31");
+    assert_bounds("-XXXX", "-9999-01-01", "-0001-12-31");
+    assert_bounds("-X000", "-9000-01-01", "-1000-12-31");
+    assert_bounds("-1XX3", "-1993-01-01", "-1003-12-31");
+    assert_bounds("-01XX-02-29", "-0196-02-29", "-0104-02-29"); // leap years only
 }
 
 #[test]
