@@ -50,6 +50,8 @@ serde = { version = "1", default-features = false, features = ["derive"] }
 serde_json = "1"
 # Model-side property tests; std-only subset (no fork/timeout machinery).
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+# The typed input of a fuzz target, at the version libfuzzer-sys brings.
+arbitrary = "1"
 # The extension's tests, by two routes: crates/edtf-postgres/Cargo.toml.
 pgrx-tests = { version = "=0.20.1", features = ["proptest"] }
 

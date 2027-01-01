@@ -14,6 +14,10 @@
 //! word and before/after phrase of every language in [`LANGUAGES`], so a new
 //! row or a new language is covered without a new test.
 //!
+//! No rule has options of its own. An observation takes the [`Options`] it
+//! runs under, and both engines draw them: every language, numeric order and
+//! default century a caller can give (#558).
+//!
 //! The rules, as `docs/normalize-notes.md` states them:
 //!
 //! 1. Range forms agree ([`check_range_forms_agree`]).
@@ -28,7 +32,8 @@
 //! 5. Every emitted string re-reads as itself ([`check_idempotent`], N13).
 //! 6. Whitespace never changes an answer ([`check_whitespace`]).
 //! 7. An option changes only what it resolves, or a refusal for an
-//!    impossible date or for too many readings ([`check_options`], N5, N6).
+//!    impossible date or for too many readings, whatever the other options
+//!    are ([`check_options`], N5, N6).
 //! 8. No masked year beside a stated one ([`check_no_masked_year`], N9).
 //! 9. Readings are honest ([`check_honest`]).
 //! 10. Letters beside a century word are a century exactly when they are a
@@ -58,6 +63,9 @@ use crate::{
     tables::{Lang, Open, lang_for},
 };
 
+#[cfg(test)]
+#[path = "../../edtf-core/tests/support/normalize_options.rs"]
+pub mod normalize_options;
 #[cfg(test)]
 mod proptests;
 
@@ -114,35 +122,37 @@ impl Answer {
 /// Inputs that were read, each with the answer it gave.
 pub type Forms = Vec<(String, Answer)>;
 
-/// The default options for `language`.
+/// The options a caller names: a language's tag, a numeric order's name and
+/// the first year of a default century, as the wasm binding takes them.
+///
+/// `None` where one of them is no such name; a test holds that the fuzz
+/// target draws none. The target's options come from here, since outside this
+/// crate [`Options`] has no struct literal to name every field in: an option
+/// added there does not compile here until it is a parameter, nor in the
+/// target until it is drawn.
 #[must_use]
-pub fn options(language: Language) -> Options {
-    Options {
-        language,
-        ..Options::default()
-    }
-}
-
-/// Every option combination the normaliser reads, in every language.
-#[must_use]
-pub fn every_options() -> Vec<Options> {
-    let mut all = Vec::new();
-    for language in LANGUAGES {
-        for numeric_order in [
-            None,
-            Some(NumericOrder::DayFirst),
-            Some(NumericOrder::MonthFirst),
-        ] {
-            for default_century in [None, Century::new(1900)] {
-                all.push(Options {
-                    language,
-                    numeric_order,
-                    default_century,
-                });
-            }
-        }
-    }
-    all
+pub fn named_options(
+    language: &str,
+    numeric_order: Option<&str>,
+    default_century: Option<u16>,
+) -> Option<Options> {
+    Some(Options {
+        language: match language {
+            "en" => Language::English,
+            "ru" => Language::Russian,
+            _ => return None,
+        },
+        numeric_order: match numeric_order {
+            None => None,
+            Some("dayFirst") => Some(NumericOrder::DayFirst),
+            Some("monthFirst") => Some(NumericOrder::MonthFirst),
+            Some(_) => return None,
+        },
+        default_century: match default_century {
+            None => None,
+            Some(first_year) => Some(Century::new(first_year)?),
+        },
+    })
 }
 
 /// Each reading of an outcome: its value and its notes.
@@ -604,8 +614,8 @@ fn check_agree(rule: &str, forms: &[(String, Answer)]) {
 // 1. Range forms agree
 
 /// What `input` reads alone as, when that is one unqualified reading.
-fn one_reading(input: &str, language: Language) -> Option<Edtf> {
-    match normalize_with(input, options(language)) {
+fn one_reading(input: &str, options: Options) -> Option<Edtf> {
+    match normalize_with(input, options) {
         Outcome::Normalized(normalized) => {
             unqualified(&normalized.edtf).then_some(normalized.value)
         }
@@ -614,8 +624,8 @@ fn one_reading(input: &str, language: Language) -> Option<Edtf> {
 }
 
 /// The date `input` reads alone as, when that is its one unqualified reading.
-fn one_date(input: &str, language: Language) -> Option<Date> {
-    match one_reading(input, language)? {
+fn one_date(input: &str, options: Options) -> Option<Date> {
+    match one_reading(input, options)? {
         Edtf::Date(date) => Some(date),
         Edtf::DateTime(_) | Edtf::Interval(_) | Edtf::Set(_) => None,
     }
@@ -627,18 +637,18 @@ fn one_date(input: &str, language: Language) -> Option<Date> {
 /// `None` unless each side reads alone as one unqualified date and holds no
 /// range candidate or looser word.
 #[must_use]
-pub fn observe_range_forms(left: &str, right: &str, language: Language) -> Option<Forms> {
-    let lang = lang_for(language);
+pub fn observe_range_forms(left: &str, right: &str, options: Options) -> Option<Forms> {
+    let lang = lang_for(options.language);
     [left, right]
         .into_iter()
-        .all(|side| binds_within(side, Level::Range, lang) && one_date(side, language).is_some())
+        .all(|side| binds_within(side, Level::Range, lang) && one_date(side, options).is_some())
         .then(|| {
             let forms = range_templates(lang.range_pairs)
                 .into_iter()
                 .filter(|[before, between]| keeps_tokens(&[before, left, between, right], lang))
                 .map(|[before, between]| format!("{before}{left}{between}{right}"))
                 .collect();
-            observe_all(forms, options(language))
+            observe_all(forms, options)
         })
 }
 
@@ -680,8 +690,8 @@ fn elements(value: Edtf) -> Option<Vec<SetElement>> {
 
 /// Whether a reading of `alternative` alone holds N9's year-less date, a
 /// month under `XXXX`.
-fn leaves_year_out(alternative: &str, language: Language) -> bool {
-    readings(&normalize_with(alternative, options(language)))
+fn leaves_year_out(alternative: &str, options: Options) -> bool {
+    readings(&normalize_with(alternative, options))
         .into_iter()
         .filter_map(|(value, _)| elements(value))
         .flatten()
@@ -734,15 +744,11 @@ fn alternatives(text: &str, language: Language) -> Vec<String> {
 
 /// How many ways the alternatives of `left` and `right` combine: the
 /// product of the readings each gives alone (N14).
-fn combinations(left: &str, right: &str, language: Language) -> usize {
+fn combinations(left: &str, right: &str, options: Options) -> usize {
     [left, right]
         .into_iter()
-        .flat_map(|side| alternatives(side, language))
-        .map(|alone| {
-            Answer::of(&normalize_with(&alone, options(language)))
-                .strings()
-                .len()
-        })
+        .flat_map(|side| alternatives(side, options.language))
+        .map(|alone| Answer::of(&normalize_with(&alone, options)).strings().len())
         .fold(1, usize::saturating_mul)
 }
 
@@ -756,23 +762,23 @@ fn combinations(left: &str, right: &str, language: Language) -> usize {
 /// without a year: "12 January or 0957" is `[0957-01-12,0957]`. What such an
 /// alternative takes depends on the whole list, which rule 11 holds.
 #[must_use]
-pub fn observe_or(left: &str, right: &str, language: Language) -> Option<OrObservation> {
+pub fn observe_or(left: &str, right: &str, options: Options) -> Option<OrObservation> {
     let sides = [left, right];
     if sides
         .into_iter()
-        .flat_map(|side| alternatives(side, language))
-        .any(|alternative| leaves_year_out(&alternative, language))
+        .flat_map(|side| alternatives(side, options.language))
+        .any(|alternative| leaves_year_out(&alternative, options))
     {
         return None;
     }
     let listed: Option<Vec<Vec<SetElement>>> = sides
         .into_iter()
-        .map(|side| elements(one_reading(side, language)?))
+        .map(|side| elements(one_reading(side, options)?))
         .collect();
     Some(OrObservation {
         expected: one_of(listed?.concat())?,
-        combinations: combinations(left, right, language),
-        forms: observe_all(or_forms(left, right, language), options(language)),
+        combinations: combinations(left, right, options),
+        forms: observe_all(or_forms(left, right, options.language), options),
     })
 }
 
@@ -948,13 +954,12 @@ fn carries(edtf: &str, qualifier: Qualifier) -> bool {
 /// operand holds a before/after phrase or a looser word, or unless every
 /// reading of the operand alone is a date that is not a season, or a span.
 #[must_use]
-pub fn observe_open(operand: &str, language: Language) -> Option<OpenObservation> {
-    let opts = options(language);
-    let lang = lang_for(language);
+pub fn observe_open(operand: &str, options: Options) -> Option<OpenObservation> {
+    let lang = lang_for(options.language);
     if !binds_within(operand, Level::Open, lang) {
         return None;
     }
-    let outcome = normalize_with(operand, opts);
+    let outcome = normalize_with(operand, options);
     if !readings(&outcome)
         .into_iter()
         .all(|(value, _)| is_operand(&value))
@@ -965,7 +970,7 @@ pub fn observe_open(operand: &str, language: Language) -> Option<OpenObservation
         return None;
     }
     let (bare, qualifier) = unmarked(operand, lang);
-    let alone = Answer::of(&normalize_with(&bare, opts)).strings();
+    let alone = Answer::of(&normalize_with(&bare, options)).strings();
     let forms = open_templates(lang.open_phrases, lang.open_postfixes)
         .into_iter()
         .filter(|template| keeps_tokens(&template.parts(operand), lang))
@@ -973,13 +978,13 @@ pub fn observe_open(operand: &str, language: Language) -> Option<OpenObservation
             let held_to = template.held_to.as_ref()?;
             let mut answers: Vec<Answer> = Vec::new();
             for reading in &alone {
-                let answer = Answer::of(&normalize_with(&format!("{held_to} {reading}"), opts));
+                let answer = Answer::of(&normalize_with(&format!("{held_to} {reading}"), options));
                 if !answers.contains(&answer) {
                     answers.push(answer);
                 }
             }
             let input = template.parts(operand).concat();
-            let answer = Answer::of(&normalize_with(&input, opts));
+            let answer = Answer::of(&normalize_with(&input, options));
             Some(OpenForm {
                 input,
                 answer,
@@ -1078,26 +1083,36 @@ pub struct Reread {
     pub collision: bool,
 }
 
-/// Every string `input` emits under `options`, given back as input in every
-/// language.
+/// `emitted`, given back as input under `options` in every language.
+fn rereads(emitted: &str, options: Options) -> [Reread; 2] {
+    LANGUAGES.map(|language| {
+        let outcome = normalize_with(
+            emitted,
+            Options {
+                language,
+                ..options
+            },
+        );
+        Reread {
+            emitted: String::from(emitted),
+            language,
+            answer: Answer::of(&outcome),
+            collision: readings(&outcome)
+                .into_iter()
+                .any(|(_, notes)| notes.contains(&Note::SeasonRangeCollision)),
+        }
+    })
+}
+
+/// Every string `input` emits under `options`, given back as input under them
+/// in every language.
 #[must_use]
 pub fn observe_reread(input: &str, options: Options) -> Vec<Reread> {
-    let mut rereads = Vec::new();
-    for emitted in Answer::of(&normalize_with(input, options)).strings() {
-        for language in LANGUAGES {
-            let outcome = normalize_with(&emitted, self::options(language));
-            let collision = readings(&outcome)
-                .into_iter()
-                .any(|(_, notes)| notes.contains(&Note::SeasonRangeCollision));
-            rereads.push(Reread {
-                emitted: emitted.clone(),
-                language,
-                answer: Answer::of(&outcome),
-                collision,
-            });
-        }
-    }
-    rereads
+    Answer::of(&normalize_with(input, options))
+        .strings()
+        .into_iter()
+        .flat_map(|emitted| rereads(&emitted, options))
+        .collect()
 }
 
 /// Rule 5: every emitted string is normalised to itself, or, for an N13
@@ -1151,7 +1166,7 @@ pub fn check_whitespace(forms: &[(String, Answer)]) {
 // ---------------------------------------------------------------------------
 // 7. Options (N5, N6)
 
-/// One option set away from the default.
+/// One option that is set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Choice {
@@ -1162,7 +1177,20 @@ pub enum Choice {
 }
 
 impl Choice {
-    /// The notes of a default outcome this option exists to resolve.
+    /// Each option that `options` sets. Every field is named, so an option
+    /// added to [`Options`] does not compile until it is listed here.
+    fn all(options: Options) -> Vec<Self> {
+        let Options {
+            language: _,
+            numeric_order,
+            default_century,
+        } = options;
+        let order = numeric_order.map(Self::NumericOrder);
+        let century = default_century.map(Self::DefaultCentury);
+        order.into_iter().chain(century).collect()
+    }
+
+    /// The notes of an outcome without this option that it exists to resolve.
     #[must_use]
     pub const fn resolves(self) -> &'static [Note] {
         match self {
@@ -1171,92 +1199,96 @@ impl Choice {
         }
     }
 
-    /// `options` with this option set.
-    #[must_use]
-    pub const fn apply(self, options: Options) -> Options {
+    /// `options` without this option.
+    const fn without(self, options: Options) -> Options {
         match self {
-            Self::NumericOrder(order) => Options {
-                numeric_order: Some(order),
+            Self::NumericOrder(_) => Options {
+                numeric_order: None,
                 ..options
             },
-            Self::DefaultCentury(century) => Options {
-                default_century: Some(century),
+            Self::DefaultCentury(_) => Options {
+                default_century: None,
                 ..options
             },
         }
     }
 }
 
-/// An input's default answer and notes, and its answer under each option.
+/// What one option does to an input's answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct OptionEffect {
+    /// The option.
+    pub choice: Choice,
+    /// The answer without it.
+    pub without: Answer,
+    /// Every note of every reading of the outcome without it.
+    pub notes: Vec<Note>,
+}
+
+/// An input's answer, and its answer without each option.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct OptionsObservation {
     /// The input.
     pub input: String,
-    /// Its answer under the default options.
-    pub default: Answer,
-    /// Every note of every reading of the default outcome.
-    pub notes: Vec<Note>,
-    /// Its answer under each single option.
-    pub chosen: Vec<(Choice, Answer)>,
+    /// Its answer under every option given.
+    pub answer: Answer,
+    /// What each option that is set does to it.
+    pub effects: Vec<OptionEffect>,
 }
 
-/// `input` under the default options of `language`, and under each numeric
-/// order and `century`, one at a time.
+/// `input` under `options`, and under them without each one that is set.
 #[must_use]
-pub fn observe_options(input: &str, language: Language, century: Century) -> OptionsObservation {
-    let default = normalize_with(input, options(language));
-    let notes = readings(&default)
+pub fn observe_options(input: &str, options: Options) -> OptionsObservation {
+    let effects = Choice::all(options)
         .into_iter()
-        .flat_map(|(_, notes)| notes)
+        .map(|choice| {
+            let without = normalize_with(input, choice.without(options));
+            OptionEffect {
+                choice,
+                without: Answer::of(&without),
+                notes: readings(&without)
+                    .into_iter()
+                    .flat_map(|(_, notes)| notes)
+                    .collect(),
+            }
+        })
         .collect();
-    let chosen = [
-        Choice::NumericOrder(NumericOrder::DayFirst),
-        Choice::NumericOrder(NumericOrder::MonthFirst),
-        Choice::DefaultCentury(century),
-    ]
-    .into_iter()
-    .map(|choice| {
-        let answer = Answer::of(&normalize_with(input, choice.apply(options(language))));
-        (choice, answer)
-    })
-    .collect();
     OptionsObservation {
         input: String::from(input),
-        default: Answer::of(&default),
-        notes,
-        chosen,
+        answer: Answer::of(&normalize_with(input, options)),
+        effects,
     }
 }
 
-/// Rule 7: an option changes only what it resolves (N5, N6).
+/// Rule 7: an option changes only what it resolves (N5, N6), whatever the
+/// other options are.
 ///
-/// An option may change an outcome only when the default is `NoMatch
+/// An option may change an outcome only when the one without it is `NoMatch
 /// ImpossibleDate` or `NoMatch TooManyReadings` (the readings that failed,
-/// or were too many to build, are not visible), or when the default carries
-/// the note that option resolves and the option's outcome is not `NoMatch
+/// or were too many to build, are not visible), or when that one carries the
+/// note the option resolves and the option's outcome is not `NoMatch
 /// OutOfGrammar`.
 ///
 /// # Panics
 ///
 /// When an option changes any other outcome.
 pub fn check_options(observation: &OptionsObservation) {
-    for chosen in &observation.chosen {
-        let (choice, answer) = (chosen.0, &chosen.1);
+    let answer = &observation.answer;
+    for effect in &observation.effects {
+        let choice = effect.choice;
         assert!(
-            *answer == observation.default
+            *answer == effect.without
                 || matches!(
-                    observation.default,
+                    effect.without,
                     Answer::Refused(NoMatchReason::ImpossibleDate | NoMatchReason::TooManyReadings)
                 )
                 || *answer != Answer::Refused(NoMatchReason::OutOfGrammar)
-                    && choice
-                        .resolves()
-                        .iter()
-                        .any(|n| observation.notes.contains(n)),
+                    && choice.resolves().iter().any(|n| effect.notes.contains(n)),
             "{choice:?} changes {:?} from {:?} to {answer:?}, which carries none of {:?}",
             observation.input,
-            observation.default,
+            effect.without,
             choice.resolves()
         );
     }
@@ -1466,11 +1498,11 @@ pub struct RomanObservation {
     pub forms: Forms,
 }
 
-/// `typed` beside every century word of `language`; `None` where the
-/// language does not write centuries in Roman numerals.
+/// `typed` beside every century word of the language; `None` where it does
+/// not write centuries in Roman numerals.
 #[must_use]
-pub fn observe_roman(typed: &str, language: Language) -> Option<RomanObservation> {
-    let lang = lang_for(language);
+pub fn observe_roman(typed: &str, options: Options) -> Option<RomanObservation> {
+    let lang = lang_for(options.language);
     if !lang.roman_centuries {
         return None;
     }
@@ -1488,7 +1520,7 @@ pub fn observe_roman(typed: &str, language: Language) -> Option<RomanObservation
             .map(|letter| lang.roman_letter(letter))
             .collect::<String>()
             .to_uppercase(),
-        forms: observe_all(inputs, options(language)),
+        forms: observe_all(inputs, options),
     })
 }
 
@@ -1561,12 +1593,12 @@ fn with_year(dates: &[Date], year: i64) -> Answer {
 pub fn observe_shared_year(
     left: &str,
     right: &str,
-    language: Language,
+    options: Options,
 ) -> Option<SharedYearObservation> {
     let dates: Vec<Date> = [left, right]
         .into_iter()
-        .flat_map(|side| alternatives(side, language))
-        .map(|alternative| one_date(&alternative, language))
+        .flat_map(|side| alternatives(side, options.language))
+        .map(|alternative| one_date(&alternative, options))
         .collect::<Option<_>>()?;
     let stated: Vec<Option<i64>> = dates
         .iter()
@@ -1582,7 +1614,7 @@ pub fn observe_shared_year(
         expected: shared.map_or(Answer::Refused(NoMatchReason::OutOfGrammar), |year| {
             with_year(&dates, year)
         }),
-        forms: observe_all(or_forms(left, right, language), options(language)),
+        forms: observe_all(or_forms(left, right, options.language), options),
     })
 }
 
@@ -1614,15 +1646,21 @@ mod planted {
     use super::*;
     use crate::normalize;
 
-    fn en() -> Options {
-        options(Language::English)
+    /// English, and no other option.
+    pub(super) fn en() -> Options {
+        Options::default()
     }
 
-    fn ru() -> Options {
-        options(Language::Russian)
+    /// Russian, and no other option.
+    pub(super) fn ru() -> Options {
+        Options {
+            language: Language::Russian,
+            ..Options::default()
+        }
     }
 
-    fn read(strings: &[&str]) -> Answer {
+    /// One reading or more, by their EDTF.
+    pub(super) fn read(strings: &[&str]) -> Answer {
         Answer::Read(strings.iter().copied().map(String::from).collect())
     }
 
@@ -1637,12 +1675,66 @@ mod planted {
     }
 
     #[test]
-    fn every_option_combination_is_listed() {
-        let all = every_options();
-        assert_eq!(all.len(), 12, "two languages, three orders, two centuries");
-        assert!(all.iter().any(|opts| opts.language == Language::Russian
-            && opts.numeric_order == Some(NumericOrder::MonthFirst)
-            && opts.default_century == Century::new(1900)));
+    fn options_are_read_by_their_names() {
+        // `Options` is not comparable: what it holds is.
+        let read_by = |language, order, century| {
+            named_options(language, order, century).map(|options| {
+                (
+                    options.language,
+                    options.numeric_order,
+                    options.default_century,
+                )
+            })
+        };
+        for (tag, language) in [("en", Language::English), ("ru", Language::Russian)] {
+            assert_eq!(read_by(tag, None, None), Some((language, None, None)));
+            for (name, order) in [
+                ("dayFirst", NumericOrder::DayFirst),
+                ("monthFirst", NumericOrder::MonthFirst),
+            ] {
+                assert_eq!(
+                    read_by(tag, Some(name), Some(9900)),
+                    Some((language, Some(order), Century::new(9900)))
+                );
+            }
+        }
+        for (language, order, century) in [
+            ("fr", None, None),
+            ("en", Some("yearFirst"), None),
+            ("en", None, Some(1950)),
+        ] {
+            assert_eq!(read_by(language, order, century), None);
+        }
+    }
+
+    #[test]
+    fn the_fuzz_target_draws_every_option_and_no_other() {
+        for order in normalize_options::NUMERIC_ORDERS {
+            for century in normalize_options::centuries() {
+                let languages = normalize_options::LANGUAGES.map(|tag| {
+                    named_options(tag, order, century)
+                        .expect("the normaliser has the option")
+                        .language
+                });
+                assert_eq!(languages, LANGUAGES, "{order:?} {century:?}");
+            }
+        }
+        let orders = normalize_options::NUMERIC_ORDERS
+            .map(|name| named_options("en", name, None)?.numeric_order);
+        assert_eq!(
+            orders,
+            [
+                None,
+                Some(NumericOrder::DayFirst),
+                Some(NumericOrder::MonthFirst)
+            ]
+        );
+        let centuries: Vec<u16> = normalize_options::centuries().flatten().collect();
+        let every: Vec<u16> = (0..=u16::MAX)
+            .filter_map(Century::new)
+            .map(Century::first_year)
+            .collect();
+        assert_eq!(centuries, every);
     }
 
     #[test]
@@ -1737,7 +1829,7 @@ mod planted {
 
     #[test]
     fn a_phrase_read_after_its_operand_is_held_to_its_meaning() {
-        let observation = observe_open("1985", Language::English).expect("a date is an operand");
+        let observation = observe_open("1985", en()).expect("a date is an operand");
         assert!(observation.forms.contains(&OpenForm {
             input: String::from("1985 or later"),
             answer: read(&["[1985..]"]),
@@ -1773,11 +1865,11 @@ mod planted {
     /// an unspaced hyphen is left out of rule 1, every other form is read,
     /// an unspaced dash's included, and they agree.
     #[track_caller]
-    fn assert_only_hyphen_joins_left_out(left: &str, right: &str, language: Language) {
-        let forms = observe_range_forms(left, right, language).expect("the sides are two dates");
+    fn assert_only_hyphen_joins_left_out(left: &str, right: &str, options: Options) {
+        let forms = observe_range_forms(left, right, options).expect("the sides are two dates");
         let read: Vec<&String> = forms.iter().map(|form| &form.0).collect();
         let joins = HYPHENS.map(|hyphen| format!("{left}{hyphen}{right}"));
-        let mut expected = range_forms(left, right, language);
+        let mut expected = range_forms(left, right, options.language);
         expected.retain(|form| !joins.contains(form));
         assert_eq!(
             read,
@@ -1789,9 +1881,9 @@ mod planted {
 
     #[test]
     fn a_join_that_writes_a_date_is_not_compared() {
-        assert_only_hyphen_joins_left_out("1000", "12 january 1914", Language::English);
-        let forms = observe_range_forms("1000", "12 january 1914", Language::English)
-            .expect("the sides are two dates");
+        assert_only_hyphen_joins_left_out("1000", "12 january 1914", en());
+        let forms =
+            observe_range_forms("1000", "12 january 1914", en()).expect("the sides are two dates");
         assert!(
             forms.contains(&(
                 String::from("1000\u{2013}12 january 1914"),
@@ -1804,7 +1896,7 @@ mod planted {
     #[test]
     fn a_join_that_writes_a_date_in_lookalike_letters_is_not_compared() {
         // #419: Cyrillic letters, which N18 folds: the join is `1985-XX`.
-        assert_only_hyphen_joins_left_out("1985", "\u{425}\u{425} ", Language::Russian);
+        assert_only_hyphen_joins_left_out("1985", "\u{425}\u{425} ", ru());
     }
 
     /// The level of each word of `text`.
@@ -1860,33 +1952,32 @@ mod planted {
     fn an_operand_listing_alternatives_is_not_observed() {
         // N14: "or" binds more loosely than a before/after phrase, so
         // "until 1863 or 1863" is `../1863` or `1863`.
-        let mut observed = vec![
-            ("1863 or 1863", Language::English),
-            ("1914 - 1918 or 1920", Language::English),
-            ("1863 \u{438}\u{43b}\u{438} 1863", Language::Russian),
-        ];
-        observed.retain(|&(operand, language)| observe_open(operand, language).is_some());
-        assert_eq!(observed, []);
+        for (operand, options) in [
+            ("1863 or 1863", en()),
+            ("1914 - 1918 or 1920", en()),
+            ("1863 \u{438}\u{43b}\u{438} 1863", ru()),
+        ] {
+            assert_eq!(observe_open(operand, options), None, "{operand:?}");
+        }
     }
 
     #[test]
     fn an_operand_holding_a_range_composes() {
         // The near misses of the row above: a range binds more tightly than
         // a before/after phrase.
-        for (operand, language) in [
-            ("from 1914 to 1918", Language::English),
-            ("1914 - 1918", Language::English),
-            ("\u{441} 1914 \u{43f}\u{43e} 1918", Language::Russian),
+        for (operand, options) in [
+            ("from 1914 to 1918", en()),
+            ("1914 - 1918", en()),
+            ("\u{441} 1914 \u{43f}\u{43e} 1918", ru()),
         ] {
-            check_open_composes(&observe_open(operand, language).expect("the operand is one span"));
+            check_open_composes(&observe_open(operand, options).expect("the operand is one span"));
         }
     }
 
     #[test]
     fn a_range_side_listing_alternatives_is_not_observed() {
         let mut observed = vec![("1914 or 1914", "1920"), ("1911", "1914 or 1914")];
-        observed
-            .retain(|&(left, right)| observe_range_forms(left, right, Language::English).is_some());
+        observed.retain(|&(left, right)| observe_range_forms(left, right, en()).is_some());
         assert_eq!(observed, []);
     }
 
@@ -1895,8 +1986,7 @@ mod planted {
         // N4: the hyphen of "1914-9", which reads alone as 1914-09, is a
         // range candidate.
         let mut observed = vec![("1914-9", "1989"), ("1911", "9-1989")];
-        observed
-            .retain(|&(left, right)| observe_range_forms(left, right, Language::English).is_some());
+        observed.retain(|&(left, right)| observe_range_forms(left, right, en()).is_some());
         assert_eq!(observed, []);
     }
 
@@ -1904,20 +1994,16 @@ mod planted {
     fn a_range_side_holding_a_bound_hyphen_or_word_is_compared_in_every_form() {
         // The near misses: a suffix's hyphen, a date's own hyphen, and the
         // range word inside an era phrase.
-        for (left, right, language) in [
-            ("1980-\u{435}", "1990", Language::Russian),
-            ("1985-04", "1990", Language::English),
-            ("1984", "1985-04", Language::English),
-            (
-                "44 \u{434}\u{43e} \u{43d}. \u{44d}.",
-                "1990",
-                Language::Russian,
-            ),
+        for (left, right, options) in [
+            ("1980-\u{435}", "1990", ru()),
+            ("1985-04", "1990", en()),
+            ("1984", "1985-04", en()),
+            ("44 \u{434}\u{43e} \u{43d}. \u{44d}.", "1990", ru()),
         ] {
-            let forms = observe_range_forms(left, right, language).expect("the sides are dates");
+            let forms = observe_range_forms(left, right, options).expect("the sides are dates");
             assert_eq!(
                 forms.len(),
-                range_forms(left, right, language).len(),
+                range_forms(left, right, options.language).len(),
                 "{left:?} {right:?}"
             );
             check_range_forms_agree(&forms);
@@ -1930,8 +2016,8 @@ mod planted {
     fn a_year_after_a_month_is_compared_in_every_form() {
         for language in LANGUAGES {
             for (left, right) in [("1000-01", "0001"), ("1985-04", "0012")] {
-                let forms =
-                    observe_range_forms(left, right, language).expect("the sides are dates");
+                let options = Options { language, ..en() };
+                let forms = observe_range_forms(left, right, options).expect("the sides are dates");
                 assert_eq!(
                     forms.len(),
                     range_forms(left, right, language).len(),
@@ -1947,22 +2033,22 @@ mod planted {
 
     #[test]
     fn a_join_that_writes_a_date_before_a_comma_is_not_compared() {
-        assert_only_hyphen_joins_left_out("1985", "\u{425}\u{425},", Language::Russian);
+        assert_only_hyphen_joins_left_out("1985", "\u{425}\u{425},", ru());
     }
 
     #[test]
     fn a_join_that_writes_a_date_before_a_solidus_is_not_compared() {
-        assert_only_hyphen_joins_left_out("1911", "11/1919", Language::English);
+        assert_only_hyphen_joins_left_out("1911", "11/1919", en());
     }
 
     #[test]
     fn a_join_that_writes_a_negative_year_is_not_compared() {
-        assert_only_hyphen_joins_left_out("january ", "1200-12", Language::English);
+        assert_only_hyphen_joins_left_out("january ", "1200-12", en());
     }
 
     #[test]
     fn range_forms_are_observed_between_two_dates_only() {
-        let forms = observe_range_forms("1914", "1920", Language::English);
+        let forms = observe_range_forms("1914", "1920", en());
         assert_eq!(forms.as_ref().map(Vec::len), Some(24), "every form is read");
         assert!(
             forms
@@ -1978,7 +2064,7 @@ mod planted {
             ("1914", "nonsense"),
         ] {
             assert_eq!(
-                observe_range_forms(left, right, Language::English),
+                observe_range_forms(left, right, en()),
                 None,
                 "{left:?} {right:?}"
             );
@@ -1987,7 +2073,7 @@ mod planted {
 
     #[test]
     fn or_is_observed_with_the_set_it_should_give() {
-        let observation = observe_or("1914", "[..1916]", Language::English);
+        let observation = observe_or("1914", "[..1916]", en());
         assert_eq!(
             observation
                 .as_ref()
@@ -2002,7 +2088,7 @@ mod planted {
             )])
         );
         assert_eq!(
-            observe_or("1914", "1914", Language::English).map(|observed| observed.expected),
+            observe_or("1914", "1914", en()).map(|observed| observed.expected),
             Some(String::from("1914"))
         );
         for (left, right) in [
@@ -2016,11 +2102,7 @@ mod planted {
             ("1914", "nonsense"),
             ("12/04/1985", "1920"),
         ] {
-            assert_eq!(
-                observe_or(left, right, Language::English),
-                None,
-                "{left:?} {right:?}"
-            );
+            assert_eq!(observe_or(left, right, en()), None, "{left:?} {right:?}");
         }
     }
 
@@ -2028,22 +2110,22 @@ mod planted {
     fn an_or_side_holding_an_alternative_without_a_year_is_not_observed() {
         // N16: alone, "12 january OR,0957" is a set in which every date has a
         // year, but "12 january" took it from the other alternative.
-        for (right, language) in [
-            ("12 january OR,0957", Language::English),
+        for (right, options) in [
+            ("12 january OR,0957", en()),
             (
                 "12 \u{44f}\u{43d}\u{432}\u{430}\u{440}\u{44f} \u{438}\u{43b}\u{438} 0957",
-                Language::Russian,
+                ru(),
             ),
         ] {
             assert_eq!(
-                Answer::of(&normalize_with(right, options(language))),
+                Answer::of(&normalize_with(right, options)),
                 read(&["[0957-01-12,0957]"])
             );
-            assert_eq!(observe_or("1000", right, language), None, "{right:?}");
-            assert_eq!(observe_or(right, "1000", language), None, "{right:?}");
+            assert_eq!(observe_or("1000", right, options), None, "{right:?}");
+            assert_eq!(observe_or(right, "1000", options), None, "{right:?}");
         }
         // A list whose alternatives all state their year still composes.
-        let observation = observe_or("1000", "12 january 0957 or 0957", Language::English);
+        let observation = observe_or("1000", "12 january 0957 or 0957", en());
         assert_eq!(
             observation.map(|observed| observed.expected),
             Some(String::from("[1000,0957-01-12,0957]"))
@@ -2069,7 +2151,7 @@ mod planted {
             ("29 february", "1941", impossible.clone()),
             ("june", "Y17000", impossible),
         ] {
-            let observation = observe_shared_year(left, right, Language::English)
+            let observation = observe_shared_year(left, right, en())
                 .expect("some alternatives state a year and some do not");
             assert_eq!(observation.expected, expected, "{left:?} {right:?}");
             let input = format!("{left} or {right}");
@@ -2086,7 +2168,7 @@ mod planted {
             ("june", "1/2/1914"),
         ] {
             assert_eq!(
-                observe_shared_year(left, right, Language::English),
+                observe_shared_year(left, right, en()),
                 None,
                 "{left:?} {right:?}"
             );
@@ -2095,8 +2177,7 @@ mod planted {
 
     #[test]
     fn before_and_after_are_observed_for_operands_only() {
-        let observation =
-            observe_open("12/04/1985", Language::English).expect("two dates are two operands");
+        let observation = observe_open("12/04/1985", en()).expect("two dates are two operands");
         assert!(observation.forms.contains(&OpenForm {
             input: String::from("before 12/04/1985"),
             answer: read(&["[..1985-04-11]", "[..1985-12-03]"]),
@@ -2112,8 +2193,8 @@ mod planted {
         );
         // Two readings of the operand, one answer: the phrase over each
         // reading gives `[0000..]` both times.
-        let merged = observe_open("from 1st century to 10's", Language::English)
-            .expect("two spans are two operands");
+        let merged =
+            observe_open("from 1st century to 10's", en()).expect("two spans are two operands");
         assert!(merged.forms.contains(&OpenForm {
             input: String::from("no earlier than from 1st century to 10's"),
             answer: read(&["[0000..]"]),
@@ -2126,10 +2207,7 @@ mod planted {
             "early 19th century",
             "[1667..1668]",
         ] {
-            assert!(
-                observe_open(operand, Language::English).is_some(),
-                "{operand:?}"
-            );
+            assert!(observe_open(operand, en()).is_some(), "{operand:?}");
         }
         for operand in [
             "June",
@@ -2145,11 +2223,7 @@ mod planted {
             "1985-04-12T23:20:30",
             "nonsense",
         ] {
-            assert_eq!(
-                observe_open(operand, Language::English),
-                None,
-                "{operand:?}"
-            );
+            assert_eq!(observe_open(operand, en()), None, "{operand:?}");
         }
     }
 
@@ -2178,6 +2252,23 @@ mod planted {
                 "circa  1920",
                 "circa\t1920",
                 "circa\u{a0}1920",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_string_is_reread_in_each_language_under_the_options() {
+        // An emitted string is EDTF, and reads alike in every language. This
+        // is prose, which one language reads and the century settles.
+        let answers = rereads("the 90s", in_century(9900)).map(|one| (one.language, one.answer));
+        assert_eq!(
+            answers,
+            [
+                (Language::English, read(&["999X"])),
+                (
+                    Language::Russian,
+                    Answer::Refused(NoMatchReason::OutOfGrammar)
+                ),
             ]
         );
     }
@@ -2213,43 +2304,86 @@ mod planted {
         );
     }
 
+    /// English, and a default century.
+    fn in_century(first_year: u16) -> Options {
+        Options {
+            default_century: Some(Century::new(first_year).expect("the first year of a century")),
+            ..en()
+        }
+    }
+
     #[test]
-    fn options_are_observed_one_at_a_time() {
-        let century = Century::new(1700).expect("1700 is a century");
-        let observation = observe_options("the 80s", Language::English, century);
-        assert_eq!(observation.input, "the 80s");
-        assert_eq!(observation.default, read(&["188X", "198X"]));
-        assert!(observation.notes.contains(&Note::DecadeAmbiguity));
+    fn an_answer_is_observed_without_each_option_that_is_set() {
+        let options = Options {
+            numeric_order: Some(NumericOrder::MonthFirst),
+            ..in_century(1700)
+        };
+        let [order, century] = [
+            Choice::NumericOrder(NumericOrder::MonthFirst),
+            Choice::DefaultCentury(Century::new(1700).expect("1700 is a century")),
+        ];
+        let observation = observe_options("the 80s or 12/04/1985", options);
+        assert_eq!(observation.input, "the 80s or 12/04/1985");
+        assert_eq!(observation.answer, read(&["[178X,1985-12-04]"]));
+        let effects: Vec<(Choice, &Answer)> = observation
+            .effects
+            .iter()
+            .map(|effect| (effect.choice, &effect.without))
+            .collect();
         assert_eq!(
-            observation.chosen,
+            effects,
             [
-                (
-                    Choice::NumericOrder(NumericOrder::DayFirst),
-                    read(&["188X", "198X"])
-                ),
-                (
-                    Choice::NumericOrder(NumericOrder::MonthFirst),
-                    read(&["188X", "198X"])
-                ),
-                (Choice::DefaultCentury(century), read(&["178X"])),
+                (order, &read(&["[178X,1985-04-12]", "[178X,1985-12-04]"])),
+                (century, &read(&["[188X,1985-12-04]", "[198X,1985-12-04]"])),
             ]
         );
-        let numeric = observe_options("12.04.1985", Language::Russian, century);
+        for effect in &observation.effects {
+            assert!(
+                effect
+                    .choice
+                    .resolves()
+                    .iter()
+                    .any(|note| effect.notes.contains(note)),
+                "{effect:?}"
+            );
+        }
+        check_options(&observation);
+        assert_eq!(observe_options("the 80s", en()).effects, []);
         assert_eq!(
-            numeric.chosen.get(1),
-            Some(&(
-                Choice::NumericOrder(NumericOrder::MonthFirst),
-                read(&["1985-12-04"])
-            ))
-        );
-        assert!(numeric.notes.contains(&Note::NumericResolvedByLocale));
-        assert_eq!(
-            Choice::NumericOrder(NumericOrder::DayFirst).resolves(),
+            order.resolves(),
             [Note::NumericOrderAmbiguous, Note::NumericResolvedByLocale]
         );
+        assert_eq!(century.resolves(), [Note::DecadeAmbiguity]);
+    }
+
+    #[test]
+    fn every_composition_is_read_under_the_options_it_is_given() {
+        let last = in_century(9900);
+        let forms = observe_range_forms("9985", "the 90s", last).expect("two dates");
+        assert_eq!(forms.len(), 24, "every form is read");
+        assert!(forms.iter().all(|form| form.1 == read(&["9985/999X"])));
+        let or = observe_or("1914", "the 90s", last).expect("two dates");
         assert_eq!(
-            Choice::DefaultCentury(century).resolves(),
-            [Note::DecadeAmbiguity]
+            (or.expected.as_str(), or.combinations),
+            ("[1914,999X]", 1),
+            "the century leaves the decade one reading"
+        );
+        assert!(or.forms.iter().all(|form| form.1 == read(&["[1914,999X]"])));
+        let open = observe_open("the 90s", last).expect("a decade is an operand");
+        assert!(open.forms.contains(&OpenForm {
+            input: String::from("after the 90s"),
+            answer: read(&["[Y10000..]"]),
+            over_readings: vec![read(&["[Y10000..]"])],
+        }));
+        let shared = observe_shared_year("june", "the 90s", last).expect("one states a year");
+        assert_eq!(
+            shared.expected,
+            Answer::Refused(NoMatchReason::OutOfGrammar)
+        );
+        let reread = observe_reread("the 90s", last);
+        assert!(
+            reread.len() == 2 && reread.iter().all(|one| one.answer == read(&["999X"])),
+            "{reread:?}"
         );
     }
 
@@ -2389,7 +2523,7 @@ mod planted {
             ["1863", "on or after 1900"]
         );
         assert_eq!(
-            combinations("1863", "1900 or later", Language::English),
+            combinations("1863", "1900 or later", en()),
             1,
             "two alternatives of one reading each"
         );
@@ -2397,8 +2531,8 @@ mod planted {
             (3, 64, read(&["[1914-01-02,1914-02-01]"])),
             (4, 128, Answer::Refused(NoMatchReason::TooManyReadings)),
         ] {
-            let observation = observe_or(&list(3), &list(ambiguous), Language::English)
-                .expect("each list has one reading");
+            let observation =
+                observe_or(&list(3), &list(ambiguous), en()).expect("each list has one reading");
             assert_eq!(observation.combinations, count);
             assert!(observation.forms.iter().all(|form| form.1 == answer));
             check_or_composes(&observation);
@@ -2455,7 +2589,7 @@ mod planted {
     #[test]
     fn a_qualified_operand_is_held_to_the_operand_without_its_qualifier() {
         // N1: the operand alone reads as `18XX~`, looser than its text.
-        let observation = observe_open("early 19th century~", Language::English)
+        let observation = observe_open("early 19th century~", en())
             .expect("a qualified century part is an operand");
         assert_eq!(observation.qualifier, qualified_open("").qualifier);
         let [planted] = <[OpenForm; 1]>::try_from(qualified_open("[..1829~]").forms)
@@ -2546,7 +2680,8 @@ mod planted {
                     let (bare, said) = unmarked(&operand, lang);
                     assert_eq!(bare, "1914", "{operand:?}");
                     assert!(said.approximate, "{operand:?}");
-                    let read = observe_open(&operand, language).expect("the operand is read");
+                    let options = Options { language, ..en() };
+                    let read = observe_open(&operand, options).expect("the operand is read");
                     check_open_composes(&read);
                 }
             }
@@ -2643,25 +2778,29 @@ mod planted {
         check_idempotent(&[reread(read(&["1914/1921", "1914-21-01"]), true)]);
     }
 
-    fn options_observation(chosen: Answer, notes: Vec<Note>) -> OptionsObservation {
+    /// What a default century did to "x", which gave `without` and `notes`
+    /// without it.
+    fn century_effect(without: Answer, notes: Vec<Note>, answer: Answer) -> OptionsObservation {
         OptionsObservation {
             input: String::from("x"),
-            default: read(&["188X", "198X"]),
-            notes,
-            chosen: vec![(
-                Choice::DefaultCentury(Century::new(1900).expect("1900 is a century")),
-                chosen,
-            )],
+            answer,
+            effects: vec![OptionEffect {
+                choice: Choice::DefaultCentury(Century::new(1900).expect("1900 is a century")),
+                without,
+                notes,
+            }],
         }
     }
 
     #[test]
     fn options_that_resolve_their_note_pass() {
-        check_options(&options_observation(
-            read(&["198X"]),
+        let both = read(&["188X", "198X"]);
+        check_options(&century_effect(
+            both.clone(),
             vec![Note::DecadeAmbiguity],
+            read(&["198X"]),
         ));
-        check_options(&options_observation(read(&["188X", "198X"]), Vec::new()));
+        check_options(&century_effect(both.clone(), Vec::new(), both));
     }
 
     #[test]
@@ -2670,20 +2809,18 @@ mod planted {
             NoMatchReason::ImpossibleDate,
             NoMatchReason::TooManyReadings,
         ] {
-            let mut observation = options_observation(read(&["198X"]), Vec::new());
-            observation.default = Answer::Refused(reason);
-            check_options(&observation);
+            check_options(&century_effect(
+                Answer::Refused(reason),
+                Vec::new(),
+                read(&["198X"]),
+            ));
         }
         // Seven bare decades: 128 combinations, and one in a stated century.
-        let century = Century::new(1900).expect("1900 is a century");
-        let observation = observe_options(&["the 80s"; 7].join(" or "), Language::English, century);
+        let observation = observe_options(&["the 80s"; 7].join(" or "), in_century(1900));
+        assert_eq!(observation.answer, read(&["198X"]));
         assert_eq!(
-            observation.default,
-            Answer::Refused(NoMatchReason::TooManyReadings)
-        );
-        assert_eq!(
-            observation.chosen.get(2).map(|chosen| &chosen.1),
-            Some(&read(&["198X"]))
+            observation.effects.first().map(|effect| &effect.without),
+            Some(&Answer::Refused(NoMatchReason::TooManyReadings))
         );
         check_options(&observation);
     }
@@ -2691,9 +2828,23 @@ mod planted {
     #[test]
     #[should_panic(expected = "changes \"x\" from Refused(OutOfGrammar) to Read([\"198X\"])")]
     fn an_option_that_reads_what_is_out_of_grammar_fails() {
-        let mut observation = options_observation(read(&["198X"]), Vec::new());
-        observation.default = Answer::Refused(NoMatchReason::OutOfGrammar);
-        check_options(&observation);
+        check_options(&century_effect(
+            Answer::Refused(NoMatchReason::OutOfGrammar),
+            Vec::new(),
+            read(&["198X"]),
+        ));
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "changes \"x\" from Read([\"188X\", \"198X\"]) to Refused(OutOfGrammar)"
+    )]
+    fn an_option_that_takes_its_ambiguity_out_of_grammar_fails() {
+        check_options(&century_effect(
+            read(&["188X", "198X"]),
+            vec![Note::DecadeAmbiguity],
+            Answer::Refused(NoMatchReason::OutOfGrammar),
+        ));
     }
 
     #[test]
@@ -2701,9 +2852,10 @@ mod planted {
         expected = "changes \"x\" from Read([\"188X\", \"198X\"]) to Read([\"198X\"]), which carries none of [DecadeAmbiguity]"
     )]
     fn an_option_that_changes_another_outcome_fails() {
-        check_options(&options_observation(
-            read(&["198X"]),
+        check_options(&century_effect(
+            read(&["188X", "198X"]),
             vec![Note::NumericOrderAmbiguous],
+            read(&["198X"]),
         ));
     }
 
@@ -2822,7 +2974,7 @@ mod planted {
     #[test]
     fn roman_letters_are_observed_beside_every_century_word() {
         // Cyrillic х and small і, typed in both cases.
-        let observation = observe_roman("\u{445}\u{406}v", Language::Russian)
+        let observation = observe_roman("\u{445}\u{406}v", ru())
             .expect("Russian writes centuries in Roman numerals");
         assert_eq!(observation.letters, "XIV");
         let inputs: Vec<&str> = observation
@@ -2838,7 +2990,7 @@ mod planted {
         ] {
             assert!(inputs.contains(&input), "{input:?}");
         }
-        assert_eq!(observe_roman("xiv", Language::English), None);
+        assert_eq!(observe_roman("xiv", en()), None);
     }
 
     /// Rule 10 over `letters`, whose one form gave `answer`.

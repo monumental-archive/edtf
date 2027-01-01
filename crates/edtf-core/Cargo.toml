@@ -22,6 +22,8 @@ workspace-hack = { path = "../workspace-hack" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 proptest = { workspace = true }
+# The fuzz corpus is written in the form the normalize target reads.
+arbitrary = { workspace = true }
 # Bench-only; default features off to keep plotters/rayon out of the tree.
 criterion = { version = "=0.8.2", default-features = false, features = [
   "cargo_bench_support",
