@@ -1,0 +1,20 @@
+# It has no dependency, so it cannot call the parser it judges: that is a
+# fact of the build. Its tests read the examples fixture and draw choices.
+[package]
+name = "edtf-oracle"
+version.workspace = true
+publish = false
+description = "A reference reader of ISO 8601-2:2019 Annex A, which the parser is compared with. Never shipped."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+# Generated: one set of features for the tests of all but edtf-postgres.
+workspace-hack = { path = "../workspace-hack" }
+proptest = { workspace = true }
+serde_json = { workspace = true }
