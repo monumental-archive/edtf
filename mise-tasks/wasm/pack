@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 #MISE description="Build the npm-ready package (JS glue + .d.ts) via wasm-pack"
 #MISE mise_env="rust"
+#
+# The release's own command. In the no-install mode wasm-pack downloads
+# neither wasm-bindgen nor wasm-opt: both are pins of mise.rust.toml, and
+# a wasm-bindgen at another version than Cargo.lock's ends the build.
 set -euo pipefail
-wasm-pack build --release crates/edtf-wasm
+wasm-pack build --release --mode no-install crates/edtf-wasm
