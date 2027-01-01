@@ -1,0 +1,24 @@
+# What cargo-hakari writes crates/workspace-hack from. `mise run
+# fix:hakari` writes the crate, and `mise run lint:hakari` is red where it
+# is stale. The options are at
+# https://docs.rs/cargo-hakari/latest/cargo_hakari/config.
+hakari-package = "workspace-hack"
+
+# The form of the generated section, which a new version of the tool keeps
+# until this names a later one.
+dep-format-version = "4"
+
+# The resolver of the workspace, as the root Cargo.toml names it.
+resolver = "3"
+
+# The platform the gate builds the tests on: x86-64 Linux alone, since the
+# repository has no shards.toml.
+platforms = ["x86_64-unknown-linux-gnu"]
+
+# edtf-postgres is never built with the rest: its Postgres majors exclude
+# each other. Read in, all five would reach the crate together as features
+# of pgrx, whose build script refuses more than one, and no member's tests
+# would compile. So the tool does not read it, and it does not name the
+# crate.
+[traversal-excludes]
+workspace-members = ["edtf-postgres"]

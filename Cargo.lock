@@ -305,6 +305,7 @@ dependencies = [
  "edtf-core",
  "proptest",
  "serde",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -317,6 +318,7 @@ dependencies = [
  "edtf-wasm",
  "proptest",
  "serde_json",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -327,6 +329,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -336,6 +339,7 @@ dependencies = [
  "edtf-core",
  "edtf-normalize",
  "libfuzzer-sys",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -346,6 +350,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -366,6 +371,7 @@ dependencies = [
  "serde",
  "serde_json",
  "wasm-bindgen",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -1472,6 +1478,19 @@ name = "winnow"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
+
+[[package]]
+name = "workspace-hack"
+version = "2.0.4"
+dependencies = [
+ "cc",
+ "libc",
+ "proc-macro2",
+ "quote",
+ "serde",
+ "serde_core",
+ "syn 3.0.12",
+]
 
 [[package]]
 name = "zerocopy"
