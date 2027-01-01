@@ -75,10 +75,8 @@ Rules:
   [timeI]); reduced-precision times (`T23:20`) and decimal fractions are not
   listed
   in Annex A → reject. (LoC EDTF agrees: complete time only.)
-- Shift: an hour `00`–`23` and a minute `00`–`59` with a sign, so `-23:59` to
-  `+23:59`, and `-23` to `+23` hours-only (P1 4.3.13, 4.3.8, 4.3.9).
-- Shift sign: `+` for ahead-of/equal-to UTC, `-` behind (P1 4.3.13), so
-  `-00:00` and `-00` are refused (D4).
+- Shift sign: `+` for ahead-of/equal-to UTC, `-` behind (P1 4.3.13). `-00:00` is
+  not given meaning by the spec — see D4.
 
 ### 2.3 Time interval (A.4.4)
 
@@ -163,10 +161,6 @@ Endpoint dates may carry L1 whole-date qualification: `1984?/2004%`,
 `1984-01-02~/2004-06-04`, `1984~/2004-06` (10.3.2), and combine with
 open/unknown:
 `../1985-04-12?`, `1985-04-12~/` (A.5.6 Examples 8–9, 10.5).
-
-Endpoint dates may carry the L1 unspecified-digit shapes of §3.5 too, since
-10.3.2 names 4.6 beside 4.5: `2004-06-XX/2004-07-03`, `201X/2020`, `/20XX`
-(D16).
 
 ## 4. Level 2 (A.6)
 
@@ -276,18 +270,15 @@ week/day-of-month/day-of-year; `X*` (explicit-form-only construct, 4.6.2).
 3. Month/day range + calendar validity incl. leap rule (P1 4.2.1, 3.1.1.21).
 4. Season codes 21–24 (L1) / 21–41 (L2) valid only in the month slot with no
 day.
-5. Hour ≤ 23 (never 24), minute ≤ 59, second ≤ 60 (leap-second policy D3);
-   a time shift's hour ≤ 23 and minute ≤ 59 (P1 4.3.13), never a negative
-   zero (D4).
+5. Hour ≤ 23 (never 24), minute ≤ 59, second ≤ 60 (leap-second policy D3).
 6. Qualifiers only `?` `~` `%`; at L1 trailing only; at L2 per 8.2 placements;
    at most one qualifier per position.
 7. `X` placement per level (L1 restricted shapes; L2 anywhere in date
 components;
    never in time-of-day components at any level — 9.3 is explicit-form-only and
    not in Annex A).
-8. Interval endpoints: L0 plain dates; L1 + qualified dates, dates with an L1
-   `X` shape, `..`, empty; L2 + partially qualified dates, `X` anywhere,
-   `..`-bounded endpoints (10.6).
+8. Interval endpoints: L0 plain dates; L1 + qualified dates, `..`, empty; L2 +
+   partially qualified/unspecified dates, `..`-bounded endpoints (10.6).
 9. `Y`-prefix only with |year| > 9999 (D1); no month/day after it.
 10. Sets non-empty, comma-separated, no spaces, `..` per 6.3; braces balanced.
 11. Reject whitespace anywhere in any expression.
@@ -297,12 +288,10 @@ components;
 
 - L0: plain date / date-time / plain-date interval.
 - L1: `Y`-year, negative year, season 21–24, trailing qualifier, restricted `X`
-  shapes, `..`/empty interval ends, whole-endpoint interval qualification,
-  restricted `X` shapes in an interval endpoint.
+  shapes, `..`/empty interval ends, whole-endpoint interval qualification.
 - L2: exponential year, `S` significant digits, codes 25–41, sets, group or
   individual qualifiers, `X` anywhere, partially qualified/`..`-bounded interval
   endpoints.
-- An interval is at the highest level among its parts, and nothing more (D16).
 
 ## 9. Decisions (RESOLVED — all implemented and tested as stated below)
 
@@ -318,9 +307,9 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   inherits 8601-1. Proposal: accept `ss=60` syntactically, don't verify against
   the leap-second table; document. Interop: edtf.js rejects `:60` outright;
   recorded as a documented divergence in the interop corpus.
-- **D4 — `-00`/`-00:00` shift:** refused. P1 4.3.13: a shift "shall be
-  expressed as positive" when it is ahead of or equal to UTC, and a shift of
-  zero is equal to it.
+- **D4 — `-00`/`-00:00` shift:** P1 4.3.13 defines `+` for "ahead or equal";
+  RFC 3339 gives `-00:00` special meaning but ISO doesn't. Proposal: reject
+  negative zero shifts.
 - **D5 — `XXXX` and `2XXX` level:** 9.2.1.2 c 3–4 define them; Annex A L1 lists
   only c 1–2; L2 "unspecified digit anywhere" (9.2.2) covers them via examples
   (`XXXX-12-XX`). Proposal: valid at L2, not L1 (matches LoC). Interop:
@@ -361,27 +350,14 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   candidates are drawn from 01–12 (9.2.2 Example 6 reads `X2` as Feb/Dec, not
   22/32); sub-year codes 21–41 must be written explicitly. So `2X` as a month
   is invalid (no calendar month matches).
-- **D15 — time-shift bound:** withdrawn (#627). It limited a shift to
-  ±14:00, from the legacy conformance corpus, on the ground that ISO gives no
-  bound. ISO 8601-1 gives one: a shift is an hour and a minute with a sign
-  (P1 4.3.13), the hour `00`–`23` (P1 4.3.8) and the minute `00`–`59` (P1
-  4.3.9), so it runs from `-23:59` to `+23:59`. Interop: edtf.js bounds
-  shifts to the real-world range [-12:00, +14:00]; `-12:01`, `-13:00`,
-  `-14:00`, `+14:01` and `+15` are documented divergences in the interop
-  corpus. Rejected: ±14:00 as the real-world range (which offsets are in use
-  is a fact about today's time zones); no bound, as in the explicit form's
-  `Z28H` (7.4 Example 3), which the profile does not use (A.3).
-- **D16 — unspecified digits inside interval endpoints are Level 2:**
-  withdrawn (#628). It saw that 10.4 is listed in neither A.5 nor A.6 and took
-  the level from LoC EDTF. But A.5.6 lists 10.3.2 at L1, and 10.3.2 reads "The
-  start and end dates can be used in conjunction with usage specified in 4.5
-  and 4.6", where 4.6 is unspecified digits. So an interval is at the highest
-  level among its parts: each end's own level as a date, L1 for an open or
-  unknown end (10.2), L2 for a `..`-bounded end (10.6).
-  `2004-06-XX/2004-07-03`, `201X/2020`, `1985-XX-XX/..` and `/20XX` are L1,
-  their masks being shapes of A.5.5; `1XX3/2020`, `156X-12-25/1570`,
-  `XXXX/1990` and `../198X-01-02~` are L2, because a 9.2.2 shape is L2
-  wherever it stands (A.6.7).
+- **D15 — time-shift bound:** |shift| ≤ 14:00, minutes ≤ 59 (adopted from the
+  legacy conformance corpus, which rejects `+15:00`; ISO gives no bound).
+  Interop: edtf.js bounds shifts to the real-world range [-12:00, +14:00];
+  we keep the symmetric documented bound (ISO is silent), so `-13:00` and
+  `-14:00` are documented divergences in the interop corpus.
+- **D16 — unspecified digits inside interval endpoints are Level 2:** §10.4
+  is listed in neither A.5 nor A.6; LoC EDTF places interval-with-unspecified
+  at L2, so `2004-06-XX/2004-07-03` classifies as L2.
 - **D17 — a negative year is the year component:** 4.4.1.2 a defines it as
   the year component itself, so every rule of a four-digit year is its rule,
   wherever the year stands: in a date (`-1985-04-12`), an interval
@@ -412,9 +388,9 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   value of only 8 digits and failed to reparse (round-trip violation, found
   by coverage-guided fuzzing). Significant digits count digits of the value
   (§4.4.3), so the written form must not inflate them.
-- **D21 — masked years must be non-negative:** withdrawn (#631). It
-  refused `-01XX`, because no example shows one and a completion of
-  `-000X` could be `-0000`. Three clauses answer it: 4.6.3 lets the
+- **D21 — withdrawn: a negative year may hold unspecified digits.** This
+  decision refused `-01XX`, because no example shows one and a completion
+  of `-000X` could be `-0000`. Three clauses answer it: 4.6.3 lets the
   unspecified character replace "any digit in a time scale component",
   9.2.2 (A.6.7) adopts 4.6.3 for calendar dates, and 4.4.1.2 a defines the
   negative year as the year component (D17). A mask's completions are the
@@ -565,7 +541,7 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
     a sub-year code, and has at least one valid calendar completion
     (D11);
   - a time and its shift: hour 00–23, minute 00–59, second 00–60 (D3); a
-    shift within ±23:59, an hours-only shift a whole number of hours;
+    shift within ±14:00, an hours-only shift a whole number of hours;
   - a date-time: its date is a plain, complete, unqualified
     `YYYY-MM-DD` (A.4.3), its year negative or not (D17);
   - an interval: `date..` only at the end and `..date` only at the start
@@ -623,5 +599,5 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
    `tests/fixtures/interop/reference-impl-corpus.json` and enforced by
    `crates/edtf-core/tests/interop.rs`. Four buckets: shared accepts (with
    ISO-derived levels), shared rejects, implementation-isms (must-reject),
-   and documented divergences where we accept with ISO backing (D3,
-   D22, and P1 4.3.13 for a time shift). ISO Annex A wins every disagreement.
+   and documented divergences where we accept with ISO backing (D3, D15,
+   D22). ISO Annex A wins every disagreement.

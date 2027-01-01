@@ -74,8 +74,7 @@ gets a documented note.
 - **Level 1**: letter-prefixed (`Y…`) and negative years, seasons 21–24,
   whole-expression `?~%` qualification, the level 1 unspecified-digit shapes
   (`201X`, `2004-XX`, `1985-04-XX`, …), open (`..`) and unknown (empty)
-  interval ends, interval endpoints that are qualified or carry those level 1
-  unspecified-digit shapes.
+  interval ends, qualified interval endpoints.
 - **Level 2**: exponential years, significant digits (`S`), sub-year codes
   25–41, sets (`{…}`/`[…]`) with `..` ranges, group and individual
   qualification, unspecified digits anywhere, `..`-bounded interval endpoints.

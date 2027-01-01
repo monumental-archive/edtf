@@ -606,6 +606,12 @@
     },
     { "edtf": "hello", "level": "x", "valid": false, "note": "not a date" },
     {
+      "edtf": "1985-04-12T23:20:30+15:00",
+      "level": "x",
+      "valid": false,
+      "note": "time shift > +14:00 invalid"
+    },
+    {
       "edtf": "198",
       "level": "x",
       "valid": false,

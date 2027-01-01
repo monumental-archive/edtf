@@ -2,6 +2,7 @@
 {"input":"198","error":"invalid EDTF at offset 2: year must have exactly four digits (or X)"}
 {"input":"1985-00","error":"invalid EDTF at offset 5: month must be 01-12 or a sub-year code 21-41"}
 {"input":"1985-02-30","error":"invalid EDTF at offset 8: day is out of range for the month"}
+{"input":"1985-04-12T23:20:30+15:00","error":"invalid EDTF at offset 19: time shift exceeds ±14:00"}
 {"input":"1985-04-12T25:00:00","error":"invalid EDTF at offset 11: hour must be 00-23 (24 is not allowed)"}
 {"input":"1985-04-31","error":"invalid EDTF at offset 8: day is out of range for the month"}
 {"input":"1985-1","error":"invalid EDTF at offset 5: month must be two digits (or X)"}
