@@ -447,8 +447,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   closed at the calendar check. Both-endpoints-year-less ranges
   ("May-June") keep their masks: no year exists anywhere in the input. The
   same holds between alternatives: "June or July 1940" is
-  `[1940-06,1940-07]`. When the alternatives that state a year disagree,
-  or state one that is not fully specified, the input is refused.
+  `[1940-06,1940-07]`. A bare year lends its year like any other stated
+  year: "june or 1940" is `[1940-06,1940]`. When the alternatives that
+  state a year disagree, or state one that is not fully specified, the
+  input is refused.
   Year-less is a property of the value, not of how it was read: a month
   or day whose year is the fully masked `XXXX` inherits alike whether N9
   masked it or the input typed it ("from XXXX-01 to 1985" →
@@ -457,6 +459,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   to scope, so "from XXXX to 1985" stays `XXXX/1985`. A partly masked
   year (`XX85`) is a stated year that is not fully specified, so it
   refuses as above.
+  Recorded so it is not re-proposed: refusing "june or 1940" would need an
+  exception for a bare year that this decision has no reason for, and
+  leaving the month year-less (`[XXXX-06,1940]`) would say its year is
+  unknown beside a stated one, which this decision exists to prevent.
 
 - **N17 — cross-year winters are ambiguous:** "winter 1941-42" (also
   "-1942", "зима 1941-1942 гг.") names either ONE winter spanning the year
@@ -527,15 +533,18 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
 - `tests/traps.rs` / `tests/traps_ru.rs` — the acceptance trap lists; every
   expected output is re-parsed in core and its level asserted.
 - `src/properties.rs` — the composition rules, each asserted once
-  (#368): range forms agree; "A or B" is the one-of set of A and B (N14), or
-  is refused exactly when its readings are too many to list (N19);
+  (#368): range forms agree; "A or B", where every alternative states its
+  year, is the one-of set of A and B (N14), or is refused exactly when its
+  readings are too many to list (N19);
   before and after compose, a qualifier at the operand's edge carried
   through (N8); case and whitespace never change an answer (N18); every
   emitted string re-reads as itself (N13); an option changes only what
-  it resolves (N5, N6); no `XXXX` beside a stated year (N9); and every
-  reading is canonical, reparses to its value and is reported once; and
+  it resolves (N5, N6); no `XXXX` beside a stated year (N9); every
+  reading is canonical, reparses to its value and is reported once;
   letters beside a century word are a century exactly when they are a
-  Roman numeral by its form (N15). The proptest engine
+  Roman numeral by its form (N15); and alternatives without a year take
+  the one the others state, or the list is refused when those do not state
+  one year (N16). The proptest engine
   (`src/properties/proptests.rs`) builds its atoms from every row of
   every language's tables and its compositions from every range pair,
   "or" word and before/after phrase, so a new row or language is covered

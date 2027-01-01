@@ -29,3 +29,4 @@ wasm-bindgen = "0.2"
 [dev-dependencies]
 # Generated: one set of features for the tests of all but edtf-postgres.
 workspace-hack = { path = "../workspace-hack" }
+proptest = { workspace = true }
