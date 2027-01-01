@@ -13,7 +13,7 @@ use core::ops::RangeInclusive;
 
 use alloc::{collections::BTreeSet, format, string::String, vec, vec::Vec};
 
-use edtf_core::{Edtf, SetElement, SetKind};
+use edtf_core::{Edtf, RangeItem, SetElement, SetKind};
 use proptest::{
     collection::vec,
     option,
@@ -571,7 +571,7 @@ fn one_of_range(outcome: &Outcome) -> Option<(i64, i64)> {
         return None;
     };
     match (set.kind(), set.elements()) {
-        (SetKind::OneMember, &[SetElement::Range(range)]) => {
+        (SetKind::OneMember, &[SetElement::Range(RangeItem::Between(range))]) => {
             Some((range.start().year().exact()?, range.end().year().exact()?))
         }
         _ => None,

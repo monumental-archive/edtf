@@ -121,20 +121,20 @@ impl ValueError {
         "'..'-prefixed date is only allowed as interval start";
     /// ISO 8601-2 6.1: a set has members.
     pub(crate) const SET_EMPTY: &'static str = "set must contain at least one element";
-    /// D27: a set range endpoint is unmasked.
+    /// D27: a range endpoint is unmasked.
     pub(crate) const RANGE_MASKED: &'static str =
-        "set range endpoints cannot contain unspecified digits";
-    /// D27: a set range endpoint is unqualified.
-    pub(crate) const RANGE_QUALIFIED: &'static str = "set range endpoints cannot be qualified";
+        "range endpoints cannot contain unspecified digits";
+    /// D27: a range endpoint is unqualified.
+    pub(crate) const RANGE_QUALIFIED: &'static str = "range endpoints cannot be qualified";
     /// D27: a season has no successor.
-    pub(crate) const RANGE_SEASON: &'static str = "set range endpoints cannot be seasons";
-    /// D27: a set range endpoint is one concrete year.
+    pub(crate) const RANGE_SEASON: &'static str = "range endpoints cannot be seasons";
+    /// D27: a range endpoint is one concrete year.
     pub(crate) const RANGE_SIGNIFICANT: &'static str =
-        "set range endpoints cannot carry significant digits";
-    /// D27, ISO 8601-2 6.3 c: both ends of a set range share precision.
-    pub(crate) const RANGE_PRECISION: &'static str = "set range endpoints must share precision";
-    /// D18: a set range's end does not precede its start.
-    pub(crate) const RANGE_ORDER: &'static str = "set range end precedes range start";
+        "range endpoints cannot carry significant digits";
+    /// D27, ISO 8601-2 6.3 c: both ends of a range share precision.
+    pub(crate) const RANGE_PRECISION: &'static str = "range endpoints must share precision";
+    /// D18: a range's end does not precede its start.
+    pub(crate) const RANGE_ORDER: &'static str = "range end precedes range start";
 
     /// An error naming the rule `message`.
     pub(crate) const fn new(message: &'static str) -> Self {
@@ -974,17 +974,16 @@ pub enum SetKind {
     OneMember,
 }
 
-/// `a..b` inside a set: every value between the two, inclusive (ISO 8601-2
-/// §6.3).
+/// `a..b`: every value between the two, inclusive (ISO 8601-2 §6.3 c).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SetRange {
+pub struct RangeSpan {
     /// The first value.
     start: Date,
     /// The last value.
     end: Date,
 }
 
-impl SetRange {
+impl RangeSpan {
     /// The range from `start` to `end`.
     ///
     /// # Errors
@@ -1045,18 +1044,43 @@ fn range_endpoint(d: &Date) -> Result<(), ValueError> {
     Err(ValueError::new(message))
 }
 
-/// An element of a set, including `..` range notation (ISO 8601-2 §6.3).
+/// One item of range notation (ISO 8601-2 §6.3).
+///
+/// It is an element of a [`Set`], or of a range that stands alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "ISO 8601-2:2019 6.3 defines three forms, on or before (a), on or after (b) and all between (c)"
+)]
+pub enum RangeItem {
+    /// `..date` — this date or any earlier one.
+    OnOrBefore(Date),
+    /// `date..` — this date or any later one.
+    OnOrAfter(Date),
+    /// `a..b` — every value between the two, inclusive.
+    Between(RangeSpan),
+}
+
+impl RangeItem {
+    /// The date of an open-sided item. A span's ends are unqualified and
+    /// unmasked (D27), so a question about those marks is never asked of
+    /// them.
+    const fn open_date(&self) -> Option<&Date> {
+        match self {
+            Self::OnOrBefore(d) | Self::OnOrAfter(d) => Some(d),
+            Self::Between(_) => None,
+        }
+    }
+}
+
+/// An element of a set (ISO 8601-2 §6.1, §6.2, §6.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SetElement {
     /// A single date.
     Date(Date),
-    /// `..date` — this date or any earlier one.
-    OnOrBefore(Date),
-    /// `date..` — this date or any later one.
-    OnOrAfter(Date),
-    /// `a..b` — every expression between the two, inclusive.
-    Range(SetRange),
+    /// Range notation: `..date`, `date..` or `a..b`.
+    Range(RangeItem),
 }
 
 /// A set expression (EDTF level 2).
@@ -1170,10 +1194,8 @@ impl Edtf {
             Self::DateTime(dt) => f(&dt.date),
             Self::Interval(iv) => iv.start.date().is_some_and(&f) || iv.end.date().is_some_and(&f),
             Self::Set(s) => s.elements.iter().any(|e| match e {
-                SetElement::Date(d) | SetElement::OnOrBefore(d) | SetElement::OnOrAfter(d) => f(d),
-                // A range's endpoints are unqualified and unmasked (D27), so
-                // no predicate asked here is true of them.
-                SetElement::Range(_) => false,
+                SetElement::Date(d) => f(d),
+                SetElement::Range(item) => item.open_date().is_some_and(&f),
             }),
         }
     }

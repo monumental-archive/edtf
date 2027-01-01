@@ -27,7 +27,7 @@ use alloc::{
 
 use crate::{
     Bound, BoundDate, Bounds, Date, Edtf, IntervalEndpoint, Modality, ParseError, Qualifier,
-    Relation, SetElement, Unenumerable,
+    RangeItem, Relation, SetElement, Unenumerable,
 };
 
 #[cfg(test)]
@@ -178,7 +178,7 @@ pub fn observe_value(value: &Edtf, cap: usize) -> ValueObservation {
             (false, false),
             set.elements()
                 .iter()
-                .any(|e| matches!(e, SetElement::OnOrBefore(_) | SetElement::OnOrAfter(_)))
+                .any(|e| matches!(e, SetElement::Range(item) if is_open(item)))
                 .then_some(Unenumerable::UnboundedSetElement),
         ),
         Edtf::Date(_) | Edtf::DateTime(_) => ((false, false), None),
@@ -217,6 +217,11 @@ pub fn observe_value(value: &Edtf, cap: usize) -> ValueObservation {
         self_equal_possible: relation.is_possible(Relation::Equal),
         self_definite: relation.definite(),
     }
+}
+
+/// Whether an item of range notation has an open side.
+const fn is_open(item: &RangeItem) -> bool {
+    matches!(item, RangeItem::OnOrBefore(_) | RangeItem::OnOrAfter(_))
 }
 
 /// Observe one enumerated value.

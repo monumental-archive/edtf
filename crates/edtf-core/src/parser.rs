@@ -14,8 +14,8 @@
 use alloc::vec::Vec;
 
 use crate::types::{
-    Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, ParseError, Qualifier, Set,
-    SetElement, SetKind, SetRange, Time, TimeShift, ValueError, Year, YearKind,
+    Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, ParseError, Qualifier, RangeItem,
+    RangeSpan, Set, SetElement, SetKind, Time, TimeShift, ValueError, Year, YearKind,
 };
 
 /// Parse a whole EDTF expression, or report where it stopped being one.
@@ -536,46 +536,65 @@ fn parse_set(s: &str) -> Result<Edtf, ParseError> {
     if let Some(bracket) = inner.matches(['{', '}', '[', ']']).next() {
         return Err(err(offset_in(s, bracket), "sets cannot nest"));
     }
-    let mut elements = Vec::new();
-    for part in inner.split(',') {
-        if part.is_empty() {
-            return Err(err(offset_in(s, part), "empty set element"));
-        }
-        elements.push(parse_set_element(s, part)?);
-    }
+    let elements = parse_list(s, inner, parse_set_element)?;
     Set::new(kind, elements)
         .map(Edtf::Set)
         .map_err(|e| at(e, 1))
 }
 
-/// Parse one element of the set `whole`, which may itself be a range.
+/// Parse each part of `list`, a comma-separated slice of `whole`, as one
+/// element of it.
+fn parse_list<T>(
+    whole: &str,
+    list: &str,
+    parse_element: fn(&str, &str) -> Result<T, ParseError>,
+) -> Result<Vec<T>, ParseError> {
+    list.split(',')
+        .map(|part| {
+            if part.is_empty() {
+                return Err(err(offset_in(whole, part), "empty element"));
+            }
+            parse_element(whole, part)
+        })
+        .collect()
+}
+
+/// Parse one element of the set `whole`: a date, or range notation.
 fn parse_set_element(whole: &str, element: &str) -> Result<SetElement, ParseError> {
-    let base = offset_in(whole, element);
-    if element == ".." {
-        return Err(err(base, "'..' alone is not a set element"));
+    if let Some(item) = parse_range_item(whole, element)? {
+        return Ok(SetElement::Range(item));
     }
-    if let Some(date) = element.strip_prefix("..") {
-        return parse_date_at(date, offset_in(whole, date)).map(SetElement::OnOrBefore);
-    }
-    if let Some(date) = element.strip_suffix("..") {
-        return parse_date_at(date, base).map(SetElement::OnOrAfter);
-    }
+    parse_date_at(element, offset_in(whole, element)).map(SetElement::Date)
+}
+
+/// Parse one element of `whole` as range notation (ISO 8601-2 §6.3), or
+/// answer `None` for an element that holds no `..`.
+fn parse_range_item(whole: &str, element: &str) -> Result<Option<RangeItem>, ParseError> {
     let Some((start, end)) = element.split_once("..") else {
-        return parse_date_at(element, base).map(SetElement::Date);
+        return Ok(None);
     };
+    let base = offset_in(whole, element);
     let end_off = offset_in(whole, end);
-    if end.contains("..") {
-        return Err(err(end_off, "set element cannot contain multiple '..'"));
-    }
-    let from = parse_date_at(start, base)?;
-    let to = parse_date_at(end, end_off)?;
-    SetRange::new(from, to).map(SetElement::Range).map_err(|e| {
-        // A range of the start alone breaks only the start's own rules
-        // (D27), which are asked first: a start that breaks one is what
-        // was refused.
-        let start_refused = SetRange::new(from, from).is_err();
-        at(e, if start_refused { base } else { end_off })
-    })
+    let item = match (start, end) {
+        ("", "") => return Err(err(base, "'..' alone is not an element")),
+        ("", date) => RangeItem::OnOrBefore(parse_date_at(date, end_off)?),
+        (date, "") => RangeItem::OnOrAfter(parse_date_at(date, base)?),
+        _ if end.contains("..") => {
+            return Err(err(end_off, "an element cannot contain multiple '..'"));
+        }
+        _ => {
+            let from = parse_date_at(start, base)?;
+            let to = parse_date_at(end, end_off)?;
+            RangeItem::Between(RangeSpan::new(from, to).map_err(|e| {
+                // A span of the start alone breaks only the start's own rules
+                // (D27), which are asked first: a start that breaks one is
+                // what was refused.
+                let start_refused = RangeSpan::new(from, from).is_err();
+                at(e, if start_refused { base } else { end_off })
+            })?)
+        }
+    };
+    Ok(Some(item))
 }
 
 #[cfg(test)]
@@ -801,28 +820,24 @@ mod tests {
         assert_err("{1980,1985..1986-13}", month, 17);
         assert_err(
             "{1980,1985..1986..1987}",
-            "set element cannot contain multiple '..'",
+            "an element cannot contain multiple '..'",
             12,
         );
         assert_err(
             "{1980,1985..1986~}",
-            "set range endpoints cannot be qualified",
+            "range endpoints cannot be qualified",
             12,
         );
         // A start that breaks a rule of its own is where the error sits,
         // whether or not the end breaks one too.
-        let qualified = "set range endpoints cannot be qualified";
+        let qualified = "range endpoints cannot be qualified";
         assert_err("{1980,1985~..1986}", qualified, 6);
         assert_err("{1980,1985~..1986~}", qualified, 6);
         assert_err(
             "{1980,1985..1986-01}",
-            "set range endpoints must share precision",
+            "range endpoints must share precision",
             12,
         );
-        assert_err(
-            "{1980,1986..1985}",
-            "set range end precedes range start",
-            12,
-        );
+        assert_err("{1980,1986..1985}", "range end precedes range start", 12);
     }
 }

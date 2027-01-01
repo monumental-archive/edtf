@@ -6,8 +6,8 @@
 //! and the D-decisions (spec-notes §9).
 
 use edtf_core::{
-    Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Precision, Qualifier, Set,
-    SetKind, SetRange, Time, TimeShift, ValueError, Year, YearKind, is_valid, level,
+    Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Precision, Qualifier, RangeSpan,
+    Set, SetKind, Time, TimeShift, ValueError, Year, YearKind, is_valid, level,
 };
 
 fn assert_level(input: &str, want: u8) {
@@ -672,28 +672,28 @@ fn interval_and_set_constructors_name_the_rule_their_arguments_break() {
             "set must contain at least one element",
         ),
         (
-            SetRange::new(masked, later).map(drop),
-            "set range endpoints cannot contain unspecified digits",
+            RangeSpan::new(masked, later).map(drop),
+            "range endpoints cannot contain unspecified digits",
         ),
         (
-            SetRange::new(earlier, later.qualified(uncertain)).map(drop),
-            "set range endpoints cannot be qualified",
+            RangeSpan::new(earlier, later.qualified(uncertain)).map(drop),
+            "range endpoints cannot be qualified",
         ),
         (
-            SetRange::new(spring, later_spring).map(drop),
-            "set range endpoints cannot be seasons",
+            RangeSpan::new(spring, later_spring).map(drop),
+            "range endpoints cannot be seasons",
         ),
         (
-            SetRange::new(swept, later).map(drop),
-            "set range endpoints cannot carry significant digits",
+            RangeSpan::new(swept, later).map(drop),
+            "range endpoints cannot carry significant digits",
         ),
         (
-            SetRange::new(earlier, january).map(drop),
-            "set range endpoints must share precision",
+            RangeSpan::new(earlier, january).map(drop),
+            "range endpoints must share precision",
         ),
         (
-            SetRange::new(later, earlier).map(drop),
-            "set range end precedes range start",
+            RangeSpan::new(later, earlier).map(drop),
+            "range end precedes range start",
         ),
     ]);
 }

@@ -12,8 +12,8 @@
 use core::fmt::{self, Display, Formatter, Write as _};
 
 use crate::types::{
-    Date, DateTime, Edtf, Interval, IntervalEndpoint, Qualifier, Set, SetElement, SetKind, Time,
-    Year, YearKind,
+    Date, DateTime, Edtf, Interval, IntervalEndpoint, Qualifier, RangeItem, Set, SetElement,
+    SetKind, Time, Year, YearKind,
 };
 
 impl Display for Edtf {
@@ -156,18 +156,41 @@ impl Display for Set {
             SetKind::OneMember => ('[', ']'),
         };
         f.write_char(open)?;
-        for (i, e) in self.elements().iter().enumerate() {
-            if i > 0 {
-                f.write_char(',')?;
-            }
-            match e {
-                SetElement::Date(d) => d.fmt(f)?,
-                SetElement::OnOrBefore(d) => write!(f, "..{d}")?,
-                SetElement::OnOrAfter(d) => write!(f, "{d}..")?,
-                SetElement::Range(r) => write!(f, "{}..{}", r.start(), r.end())?,
-            }
-        }
+        write_list(f, self.elements())?;
         f.write_char(close)
+    }
+}
+
+/// Each element in written order, with a comma between two.
+fn write_list<T>(f: &mut Formatter<'_>, elements: &[T]) -> fmt::Result
+where
+    T: Display,
+{
+    for (i, element) in elements.iter().enumerate() {
+        if i > 0 {
+            f.write_char(',')?;
+        }
+        element.fmt(f)?;
+    }
+    Ok(())
+}
+
+impl Display for SetElement {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Date(d) => d.fmt(f),
+            Self::Range(item) => item.fmt(f),
+        }
+    }
+}
+
+impl Display for RangeItem {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OnOrBefore(d) => write!(f, "..{d}"),
+            Self::OnOrAfter(d) => write!(f, "{d}.."),
+            Self::Between(span) => write!(f, "{}..{}", span.start(), span.end()),
+        }
     }
 }
 

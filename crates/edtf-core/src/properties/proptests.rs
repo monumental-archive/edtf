@@ -37,8 +37,8 @@ use super::{
     observe_qualification, observe_text, observe_value, observe_whitespace,
 };
 use crate::{
-    Bound, BoundDate, Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Qualifier, Set,
-    SetElement, SetKind, SetRange, Time, TimeShift, ValueError, Year, YearKind,
+    Bound, BoundDate, Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Qualifier,
+    RangeItem, RangeSpan, Set, SetElement, SetKind, Time, TimeShift, ValueError, Year, YearKind,
 };
 
 // ------------------------------------------------------------ calendar
@@ -356,9 +356,9 @@ fn signed(year: u16, negative: bool) -> i64 {
     if negative { -magnitude } else { magnitude }
 }
 
-/// D27 range elements: both endpoints concrete, unqualified, non-season,
+/// A D27 span, `a..b`: both endpoints concrete, unqualified, non-season,
 /// same-precision, compare-and-swapped into order at that precision.
-fn range_element() -> impl Strategy<Value = Built<SetElement>> {
+fn range_span() -> impl Strategy<Value = Built<RangeSpan>> {
     (ymd(), ymd(), any::<(bool, bool)>(), 0_u8..=2).prop_map(
         |((y1, m1, d1), (y2, m2, d2), (neg1, neg2), precision)| {
             let one = (signed(y1, neg1), m1, d1);
@@ -373,21 +373,27 @@ fn range_element() -> impl Strategy<Value = Built<SetElement>> {
             } else {
                 (other, one)
             };
-            let range = SetRange::new(
+            RangeSpan::new(
                 plain_date(first.0, first.1, first.2, precision)?,
                 plain_date(last.0, last.1, last.2, precision)?,
-            )?;
-            Ok(SetElement::Range(range))
+            )
         },
     )
 }
 
+/// One of the three forms of ISO 8601-2 6.3.
+fn range_item() -> impl Strategy<Value = Built<RangeItem>> {
+    prop_oneof![
+        1 => date().prop_map(|built| built.map(RangeItem::OnOrBefore)),
+        1 => date().prop_map(|built| built.map(RangeItem::OnOrAfter)),
+        3 => range_span().prop_map(|built| built.map(RangeItem::Between)),
+    ]
+}
+
 fn set_element() -> impl Strategy<Value = Built<SetElement>> {
     prop_oneof![
-        5 => date().prop_map(|built| built.map(SetElement::Date)),
-        1 => date().prop_map(|built| built.map(SetElement::OnOrBefore)),
-        1 => date().prop_map(|built| built.map(SetElement::OnOrAfter)),
-        3 => range_element(),
+        1 => date().prop_map(|built| built.map(SetElement::Date)),
+        1 => range_item().prop_map(|built| built.map(SetElement::Range)),
     ]
 }
 
@@ -843,12 +849,12 @@ fn build_values(
         out.push(Edtf::Interval(iv));
     }
 
-    let range = d2.zip(d3).and_then(|(a, b)| SetRange::new(a, b).ok());
+    let span = d2.zip(d3).and_then(|(a, b)| RangeSpan::new(a, b).ok());
     let candidates = [
         d0.map(SetElement::Date),
-        d1.map(SetElement::OnOrBefore),
-        d2.map(SetElement::OnOrAfter),
-        range.map(SetElement::Range),
+        d1.map(RangeItem::OnOrBefore).map(SetElement::Range),
+        d2.map(RangeItem::OnOrAfter).map(SetElement::Range),
+        span.map(RangeItem::Between).map(SetElement::Range),
     ];
     let elements: Vec<SetElement> = candidates
         .into_iter()

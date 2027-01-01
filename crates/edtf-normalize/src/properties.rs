@@ -51,7 +51,7 @@ use alloc::{
 };
 
 use edtf_core::{
-    Date, Edtf, IntervalEndpoint, Qualifier, Set, SetElement, SetKind, Year, YearKind,
+    Date, Edtf, IntervalEndpoint, Qualifier, RangeItem, Set, SetElement, SetKind, Year, YearKind,
 };
 
 use crate::{
@@ -708,14 +708,13 @@ fn one_of(elements: Vec<SetElement>) -> Option<String> {
     Some(value.to_string())
 }
 
-/// The date a set element names that could be year-less. A set range
+/// The date a set element names that could be year-less. A range's ends
 /// cannot hold unspecified digits (core refuses them), so it has none.
 const fn element_date(element: &SetElement) -> Option<Date> {
     match *element {
-        SetElement::Date(date) | SetElement::OnOrBefore(date) | SetElement::OnOrAfter(date) => {
-            Some(date)
-        }
-        SetElement::Range(_) | _ => None,
+        SetElement::Date(date)
+        | SetElement::Range(RangeItem::OnOrBefore(date) | RangeItem::OnOrAfter(date)) => Some(date),
+        SetElement::Range(RangeItem::Between(_)) | _ => None,
     }
 }
 

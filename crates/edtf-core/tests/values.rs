@@ -330,6 +330,6 @@ fn unenumerable_reasons_display() {
             .expect("the input parses")
             .expect("the input has no enumeration")
             .to_string(),
-        "'..'-open set elements denote unbounded value sets"
+        "'..'-open elements denote unbounded value sets"
     );
 }

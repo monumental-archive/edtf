@@ -24,8 +24,8 @@ use alloc::{
 };
 
 use edtf_core::{
-    Bound, BoundDate, Date, DateField, Edtf, Interval, IntervalEndpoint, Qualifier, Set,
-    SetElement, SetKind, SetRange, ValueError, Year, YearKind,
+    Bound, BoundDate, Date, DateField, Edtf, Interval, IntervalEndpoint, Qualifier, RangeItem,
+    RangeSpan, Set, SetElement, SetKind, ValueError, Year, YearKind,
 };
 
 use crate::{
@@ -1073,7 +1073,7 @@ fn parse_open(
 fn operand_ends(e: &Expr) -> Option<(Date, Date, bool)> {
     let only = |elements: &[SetElement]| match elements {
         [SetElement::Date(d)] => Some((*d, *d, true)),
-        [SetElement::Range(r)] => Some((r.start(), r.end(), false)),
+        [SetElement::Range(RangeItem::Between(r))] => Some((r.start(), r.end(), false)),
         _ => None,
     };
     match e {
@@ -1114,13 +1114,13 @@ fn open_expr(open: Open, operand: &Expr, q: Qualifier) -> Option<Expr> {
         );
         (!year_less).then_some(d)
     };
-    let set = |element| Some(Expr::OneOf(vec![element]));
+    let set = |item| Some(Expr::OneOf(vec![SetElement::Range(item)]));
     let period = |from, to| Interval::new(from, to).ok().map(Expr::Interval);
     match open {
-        Open::Before => set(SetElement::OnOrBefore(step(&known(start)?, false, q)?)),
-        Open::OnOrBefore => set(SetElement::OnOrBefore(unit(&known(end)?, true, q)?)),
-        Open::After => set(SetElement::OnOrAfter(step(&known(end)?, true, q)?)),
-        Open::OnOrAfter => set(SetElement::OnOrAfter(unit(&known(start)?, false, q)?)),
+        Open::Before => set(RangeItem::OnOrBefore(step(&known(start)?, false, q)?)),
+        Open::OnOrBefore => set(RangeItem::OnOrBefore(unit(&known(end)?, true, q)?)),
+        Open::After => set(RangeItem::OnOrAfter(step(&known(end)?, true, q)?)),
+        Open::OnOrAfter => set(RangeItem::OnOrAfter(unit(&known(start)?, false, q)?)),
         Open::Until => {
             let last = if single { end } else { unit(&end, true, q)? };
             period(
@@ -1315,8 +1315,8 @@ fn one_of(alternatives: &[Candidate]) -> Option<Expr> {
     for c in alternatives {
         let mine = match &c.expr {
             Expr::Date(d) => vec![SetElement::Date(*d)],
-            Expr::Part { lo, hi, mask: _ } => match SetRange::new(*lo, *hi) {
-                Ok(r) => vec![SetElement::Range(r)],
+            Expr::Part { lo, hi, mask: _ } => match RangeSpan::new(*lo, *hi) {
+                Ok(r) => vec![SetElement::Range(RangeItem::Between(r))],
                 Err(_) => return Some(Expr::Impossible),
             },
             Expr::OneOf(els) => els.clone(),
@@ -1687,10 +1687,11 @@ fn qualify_candidate(c: &mut Candidate, q: Qualifier) -> Option<()> {
         Expr::OneOf(elements) => {
             for e in elements {
                 match e {
-                    SetElement::Date(d) | SetElement::OnOrBefore(d) | SetElement::OnOrAfter(d) => {
+                    SetElement::Date(d)
+                    | SetElement::Range(RangeItem::OnOrBefore(d) | RangeItem::OnOrAfter(d)) => {
                         qualify_date(d, q);
                     }
-                    SetElement::Range(_) | _ => return None,
+                    SetElement::Range(RangeItem::Between(_)) | _ => return None,
                 }
             }
         }
@@ -1718,7 +1719,8 @@ fn value_of(expr: Expr) -> Option<Edtf> {
         Expr::Date(d) => Some(Edtf::Date(d)),
         Expr::Interval(iv) => Some(Edtf::Interval(iv)),
         Expr::Part { lo, hi, mask: _ } => {
-            one_member(vec![SetElement::Range(SetRange::new(lo, hi).ok()?)])
+            let span = RangeSpan::new(lo, hi).ok()?;
+            one_member(vec![SetElement::Range(RangeItem::Between(span))])
         }
         Expr::OneOf(elements) => one_member(elements),
         Expr::Value(v) => Some(v),

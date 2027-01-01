@@ -36,7 +36,7 @@ use core::{
 
 use crate::{
     bounds::{BoundDate, day_candidates_of, month_candidates_of},
-    types::{Date, DateField, Edtf, SetElement, SetRange, ValueError, Year, YearKind},
+    types::{Date, DateField, Edtf, RangeItem, RangeSpan, SetElement, ValueError, Year, YearKind},
 };
 
 /// Why [`Edtf::values`] cannot enumerate an expression (decisions D24–D25).
@@ -55,7 +55,7 @@ impl Display for Unenumerable {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Interval => "intervals denote an extent, not enumerable values",
-            Self::UnboundedSetElement => "'..'-open set elements denote unbounded value sets",
+            Self::UnboundedSetElement => "'..'-open elements denote unbounded value sets",
         })
     }
 }
@@ -168,8 +168,16 @@ impl ElementValues {
     fn new(element: &SetElement) -> Result<Self, Unenumerable> {
         match element {
             SetElement::Date(d) => Ok(Self::Date(DateValues::new(d))),
-            SetElement::Range(r) => Ok(Self::Range(RangeWalk::new(r))),
-            SetElement::OnOrBefore(_) | SetElement::OnOrAfter(_) => {
+            SetElement::Range(item) => Self::of_item(item),
+        }
+    }
+
+    /// Build a walker for one item of range notation, or say why it has
+    /// none.
+    const fn of_item(item: &RangeItem) -> Result<Self, Unenumerable> {
+        match item {
+            RangeItem::Between(span) => Ok(Self::Range(RangeWalk::new(span))),
+            RangeItem::OnOrBefore(_) | RangeItem::OnOrAfter(_) => {
                 Err(Unenumerable::UnboundedSetElement)
             }
         }
@@ -355,8 +363,8 @@ fn slot_values(
     values.into_iter()
 }
 
-/// Inclusive expansion of a set range element `a..b` (§6.3 c, §6.4) by
-/// calendar successor at the endpoints' shared precision. A [`SetRange`]
+/// Inclusive expansion of `a..b` (§6.3 c, §6.4) by
+/// calendar successor at the endpoints' shared precision. A [`RangeSpan`]
 /// holds concrete, unqualified, non-season, same-precision dates in order
 /// (D27, D18), so the walk terminates by reaching `b` exactly.
 #[derive(Debug, Clone)]
@@ -371,7 +379,7 @@ struct RangeWalk {
 
 impl RangeWalk {
     /// Build a walker between a range's two endpoints.
-    const fn new(r: &SetRange) -> Self {
+    const fn new(r: &RangeSpan) -> Self {
         let start = r.start();
         Self {
             start,
