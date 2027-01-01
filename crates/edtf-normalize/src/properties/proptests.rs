@@ -191,10 +191,12 @@ fn marked(operand: &str, language: Language) -> Vec<String> {
 }
 
 /// An atom, or the EDTF an atom or a before/after form of it emits,
-/// given back as input: an EDTF token is an atom too (N18).
+/// given back as input: an EDTF token is an atom too (N18). The brackets of
+/// a set of range notation are taken off as often as they are kept, which
+/// leaves a range that stands alone.
 fn atom_or_edtf(options: Options) -> BoxedStrategy<String> {
-    (atom(options), 0_usize..3)
-        .prop_map(move |(atom, kind)| {
+    (atom(options), 0_usize..3, any::<bool>())
+        .prop_map(move |(atom, kind, bare)| {
             let source = match kind {
                 0 => return atom,
                 1 => atom,
@@ -204,9 +206,16 @@ fn atom_or_edtf(options: Options) -> BoxedStrategy<String> {
                     .unwrap_or(atom),
             };
             let emitted = Answer::of(&normalize_with(&source, options)).strings();
-            emitted.into_iter().next().unwrap_or(source)
+            let text = emitted.into_iter().next().unwrap_or(source);
+            bare.then(|| bare_range(&text)).flatten().unwrap_or(text)
         })
         .boxed()
+}
+
+/// The range a one-of set of range notation holds, without its brackets.
+fn bare_range(set: &str) -> Option<String> {
+    let items = set.strip_prefix('[')?.strip_suffix(']')?;
+    matches!(Edtf::parse(items), Ok(Edtf::Range(_))).then(|| String::from(items))
 }
 
 /// Options and two atoms of their language.

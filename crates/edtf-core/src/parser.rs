@@ -197,7 +197,7 @@ impl<'input> Cur<'input> {
 
 /// Parse a date whose first byte sits at `base` in the original input.
 fn parse_date_at(s: &str, base: usize) -> Result<Date, ParseError> {
-    // Every caller (dispatcher, interval endpoints, set elements) rejects
+    // Every caller (dispatcher, interval endpoints, list elements) rejects
     // empty slices with its own message first; a graceful error beats a
     // misleading one if that invariant ever breaks.
     if s.is_empty() {
