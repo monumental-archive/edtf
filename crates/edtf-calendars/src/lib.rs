@@ -11,7 +11,8 @@
 //! Gregorian and hands the result to [`edtf_core`]'s model, so the
 //! conversion is done once, deterministically, instead of hand-rolled per
 //! ingest layer. Deterministic integer arithmetic (Julian Day Number
-//! route), `#![no_std]`, zero dependencies beyond `edtf-core`.
+//! route), `#![no_std]`, no dependency but `edtf-core` unless you turn on the
+//! optional `serde` feature.
 //!
 //! The traps this crate exists to get right, each pinned by tests:
 //!
@@ -40,18 +41,18 @@
 //!   Gregorian day outside the years −9999 to 9999) with
 //!   [`CalendarError::OutOfRange`]. [`parse_julian`] reads the text forms
 //!   `Y`, `Y-MM` and `Y-MM-DD`.
+//! - **Every [`JulianDate`] is a real day**: [`JulianDate::new`] is the one way
+//!   to build one, and refuses a day the Julian calendar does not have (decision
+//!   D31). Under the optional `serde` feature it is read and written as its
+//!   text, `1700-02-29`, and a text that names no day is refused.
 //!
 //! ```
 //! use edtf_calendars::{JulianDate, convert, julian_to_gregorian, parse_julian};
 //!
 //! // The October Revolution: 25 October 1917 O.S. = 7 November 1917 N.S.
-//! let g = julian_to_gregorian(JulianDate {
-//!     year: 1917,
-//!     month: 10,
-//!     day: 25,
-//! })
-//! .unwrap();
-//! assert_eq!(g.to_string(), "1917-11-07");
+//! let julian = JulianDate::new(1917, 10, 25).unwrap();
+//! let gregorian = julian_to_gregorian(julian).unwrap();
+//! assert_eq!(gregorian.to_string(), "1917-11-07");
 //!
 //! // A Julian *year* is honestly a Gregorian range:
 //! let (year, month, day) = parse_julian("1917").unwrap();
@@ -72,14 +73,20 @@
 //! [Stability]: https://github.com/monumental-archive/edtf#stability
 #![no_std]
 
+#[cfg(feature = "serde")]
+extern crate alloc;
+
+#[cfg(feature = "serde")]
+use alloc::borrow::Cow;
 use core::{error::Error, fmt};
 
 use edtf_core::{BoundDate, Date, DateField, Edtf, Interval, IntervalEndpoint, Year};
+#[cfg(feature = "serde")]
+use serde::de::Error as _;
 
 /// Error returned for malformed text, invalid calendar dates or
 /// unrepresentable results.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum CalendarError {
     /// The text is not a Julian date in one of the three forms
@@ -87,7 +94,8 @@ pub enum CalendarError {
     Malformed,
     /// The input is not a real calendar day (month outside 1–12, day
     /// beyond the month's length under the calendar's own leap rule, or a
-    /// day given without a month).
+    /// day given without a month), or a text read as a [`JulianDate`] under
+    /// the `serde` feature gives no month or no day.
     InvalidDate,
     /// The result has no EDTF spelling, or does not fit the numeric range
     /// this library computes with: [`convert`] refuses a Gregorian day
@@ -110,23 +118,69 @@ impl fmt::Display for CalendarError {
 
 impl Error for CalendarError {}
 
-/// A proleptic Julian (Old Style) calendar date.
+/// A proleptic Julian (Old Style) calendar day.
 ///
-/// Year is astronomical numbering: 0 exists (and is a Julian leap year),
-/// -1 precedes it. Ordering is calendrical.
+/// Every `JulianDate` is a real day of that calendar. Year is astronomical
+/// numbering: 0 exists (and is a Julian leap year), -1 precedes it.
+/// Ordering is calendrical.
+///
+/// Under the `serde` feature it serialises as the text it prints
+/// (`1700-02-29`, `-0044-03-15`) and deserialises by reading that text as
+/// [`parse_julian`] does. A text without a month or a day, or one that
+/// [`JulianDate::new`] refuses, is an error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[expect(
-    clippy::exhaustive_structs,
-    reason = "ISO 8601-1 3.1.2.7 defines a calendar date as its year, its month and its day of month, and callers build one from those three"
-)]
 pub struct JulianDate {
     /// Astronomical year number.
-    pub year: i64,
+    year: i64,
     /// Calendar month 1–12.
-    pub month: u8,
+    month: u8,
     /// Calendar day of month 1–31.
-    pub day: u8,
+    day: u8,
+}
+
+impl JulianDate {
+    /// The proleptic Julian day `year`-`month`-`day`.
+    ///
+    /// Julian February 29 exists in *every* fourth year, 1900 among them.
+    ///
+    /// ```
+    /// use edtf_calendars::{CalendarError, JulianDate};
+    ///
+    /// let leap_day = JulianDate::new(1900, 2, 29).unwrap();
+    /// assert_eq!(leap_day.to_string(), "1900-02-29");
+    /// assert_eq!(JulianDate::new(1901, 2, 29), Err(CalendarError::InvalidDate));
+    /// assert_eq!(JulianDate::new(1700, 13, 1), Err(CalendarError::InvalidDate));
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`CalendarError::InvalidDate`] when the month is outside 1–12 or the
+    /// day outside the month's length under the Julian leap rule.
+    pub fn new(year: i64, month: u8, day: u8) -> Result<Self, CalendarError> {
+        if last_day(month, is_julian_leap(year)).is_some_and(|last| (1..=last).contains(&day)) {
+            Ok(Self { year, month, day })
+        } else {
+            Err(CalendarError::InvalidDate)
+        }
+    }
+
+    /// Astronomical year number.
+    #[must_use]
+    pub const fn year(self) -> i64 {
+        self.year
+    }
+
+    /// Calendar month 1–12.
+    #[must_use]
+    pub const fn month(self) -> u8 {
+        self.month
+    }
+
+    /// Calendar day of month 1–31.
+    #[must_use]
+    pub const fn day(self) -> u8 {
+        self.day
+    }
 }
 
 impl fmt::Display for JulianDate {
@@ -142,6 +196,32 @@ impl fmt::Display for JulianDate {
         } else {
             write!(f, "{:04}-{:02}-{:02}", self.year, self.month, self.day)
         }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for JulianDate {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.collect_str(self)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for JulianDate {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let text = <Cow<'de, str>>::deserialize(deserializer)?;
+        match parse_julian(&text) {
+            Ok((year, Some(month), Some(day))) => Self::new(year, month, day),
+            Ok(_) => Err(CalendarError::InvalidDate),
+            Err(refusal) => Err(refusal),
+        }
+        .map_err(D::Error::custom)
     }
 }
 
@@ -231,30 +311,20 @@ fn jdn_to_gregorian(jdn: i128) -> Option<BoundDate> {
 /// year does not fit `i64`.
 fn jdn_to_julian(jdn: i128) -> Option<JulianDate> {
     let (year, month, day) = from_march_first(jdn.checked_sub(JULIAN_MARCH_FIRST)?)?;
-    Some(JulianDate {
-        year: i64::try_from(year).ok()?,
-        month,
-        day,
-    })
+    JulianDate::new(i64::try_from(year).ok()?, month, day).ok()
 }
 
 /// Convert a complete proleptic Julian date to its proleptic Gregorian day.
 ///
-/// Rejects inputs that are not real Julian calendar days — but note that
-/// Julian February 29 exists in *every* fourth year: `1900-02-29` (O.S.)
-/// is valid here and converts to Gregorian `1900-03-13`.
+/// Every [`JulianDate`] is a real Julian calendar day, checked at
+/// construction, so the day needs no check here. Julian `1900-02-29` is
+/// one, and converts to Gregorian `1900-03-13`.
 ///
 /// # Errors
 ///
-/// [`CalendarError::InvalidDate`] when the input is not a real Julian
-/// calendar day; [`CalendarError::OutOfRange`] when the converted year
-/// exceeds the numeric range this library computes with.
+/// [`CalendarError::OutOfRange`] when the converted year exceeds the
+/// numeric range this library computes with.
 pub fn julian_to_gregorian(date: JulianDate) -> Result<BoundDate, CalendarError> {
-    let is_real_day = last_day(date.month, is_julian_leap(date.year))
-        .is_some_and(|last| (1..=last).contains(&date.day));
-    if !is_real_day {
-        return Err(CalendarError::InvalidDate);
-    }
     julian_to_jdn(date)
         .and_then(jdn_to_gregorian)
         .ok_or(CalendarError::OutOfRange)
@@ -287,7 +357,7 @@ fn two_digits(text: &str) -> Option<u8> {
 /// The year is astronomical: ASCII digits, any number of them, after an
 /// optional `-` (no `+`). The month and day are two ASCII digits each.
 /// Only the shape is read here; whether the parts name a real Julian day
-/// is [`convert`]'s question.
+/// is [`JulianDate::new`]'s question, which [`convert`] asks.
 ///
 /// ```
 /// use edtf_calendars::{CalendarError, parse_julian};
@@ -355,7 +425,7 @@ fn edtf_date(day: BoundDate) -> Option<Date> {
 ///
 /// As [`convert`].
 fn convert_day(year: i64, month: u8, day: u8) -> Result<Date, CalendarError> {
-    let gregorian = julian_to_gregorian(JulianDate { year, month, day })?;
+    let gregorian = julian_to_gregorian(JulianDate::new(year, month, day)?)?;
     edtf_date(gregorian).ok_or(CalendarError::OutOfRange)
 }
 
