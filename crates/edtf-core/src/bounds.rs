@@ -25,7 +25,8 @@
 use core::{fmt, ops::RangeInclusive};
 
 use crate::types::{
-    Date, DateField, Edtf, Interval, IntervalEndpoint, Set, SetElement, ValueError, Year, YearKind,
+    Date, DateField, Edtf, Interval, IntervalEndpoint, RangeItem, Set, SetElement, ValueError,
+    Year, YearKind,
 };
 
 /// The rule a [`BoundDate`] keeps: it names a real proleptic-Gregorian day.
@@ -256,6 +257,7 @@ impl Edtf {
             Self::DateTime(dt) => date_bounds(&dt.date()),
             Self::Interval(iv) => interval_bounds(iv),
             Self::Set(s) => set_bounds(s),
+            Self::Range(r) => widest(r.items().iter().map(item_sides)),
         }
     }
 }
@@ -484,20 +486,33 @@ const fn interval_bounds(iv: &Interval) -> Bounds {
     Bounds { earliest, latest }
 }
 
-/// Bounds of a set: the widest span any element touches. A set has at least
-/// one element, and no element's bound is unknown.
+/// The earliest and latest day one element touches. `None` is an infinite
+/// side: `..date` has no earliest day, `date..` no latest.
+type Sides = (Option<BoundDate>, Option<BoundDate>);
+
+/// Bounds of a set: the widest span any element touches.
 fn set_bounds(s: &Set) -> Bounds {
-    // `None` is an infinite side: `..date` has no earliest day, `date..` no
-    // latest.
-    let sides = s.elements().iter().map(|e| match e {
+    widest(s.elements().iter().map(|e| match e {
         SetElement::Date(d) => {
             let (lo, hi) = d.span();
             (Some(lo), Some(hi))
         }
-        SetElement::OnOrBefore(d) => (None, Some(d.span().1)),
-        SetElement::OnOrAfter(d) => (Some(d.span().0), None),
-        SetElement::Range(r) => (Some(r.start().span().0), Some(r.end().span().1)),
-    });
+        SetElement::Range(item) => item_sides(item),
+    }))
+}
+
+/// The days one item of range notation runs between.
+const fn item_sides(item: &RangeItem) -> Sides {
+    match item {
+        RangeItem::OnOrBefore(d) => (None, Some(d.span().1)),
+        RangeItem::OnOrAfter(d) => (Some(d.span().0), None),
+        RangeItem::Between(r) => (Some(r.start().span().0), Some(r.end().span().1)),
+    }
+}
+
+/// The widest span of a list's elements. A list has at least one, and no
+/// element's bound is unknown.
+fn widest(sides: impl Iterator<Item = Sides> + Clone) -> Bounds {
     // `Option`'s order puts `None` first, which is right for the earliest
     // side; the latest side ranks an infinite end above every day.
     let earliest = sides.clone().map(|(lo, _)| lo).min().flatten();

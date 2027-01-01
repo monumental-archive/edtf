@@ -6,8 +6,9 @@
 //! ISO 8601-2 grounds exactly three value-set constructions, and
 //! [`Edtf::values`] enumerates those and nothing else:
 //!
-//! - set range elements expand inclusively at their own precision (§6.3 c, §6.4
-//!   Example 1: `{1667,1668,1670..1672}` *is* `{1667,1668,1670,1671, 1672}`);
+//! - ranges expand inclusively at their own precision, standing alone or as set
+//!   elements (§6.3 c, §6.4 Example 1: `{1667,1668,1670..1672}` *is*
+//!   `{1667,1668,1670,1671, 1672}`);
 //! - unspecified digits denote their valid completions (§9.2.2 Example 6:
 //!   `1560-X2` is "either February or December");
 //! - significant-digit years denote a swept year range (§4.4.3: `1950S2` is
@@ -16,7 +17,7 @@
 //! Everything else is a singleton (a concrete date, datetime, season or
 //! `Y`-year yields itself, verbatim) or [`Unenumerable`]: intervals denote
 //! one continuous extent — Clause 10 has no enumeration language — and the
-//! `..`-prefixed/suffixed set elements of §6.3 a–b are "indication", never
+//! `..`-prefixed/suffixed items of §6.3 a–b are "indication", never
 //! "expansion" (§6.4 Example 2 pointedly leaves `1760-12..` unexpanded).
 //!
 //! Values are yielded lazily in written element order, ascending within
@@ -36,7 +37,7 @@ use core::{
 
 use crate::{
     bounds::{BoundDate, day_candidates_of, month_candidates_of},
-    types::{Date, DateField, Edtf, SetElement, SetRange, ValueError, Year, YearKind},
+    types::{Date, DateField, Edtf, RangeItem, RangeSpan, SetElement, ValueError, Year, YearKind},
 };
 
 /// Why [`Edtf::values`] cannot enumerate an expression (decisions D24–D25).
@@ -46,8 +47,9 @@ pub enum Unenumerable {
     /// Intervals denote a single continuous extent, not a collection of
     /// values (ISO 8601-2 Clause 10 defines no enumeration for them).
     Interval,
-    /// The set contains a `..date` or `date..` element, whose value set is
-    /// unbounded (§6.3 a–b give "indication", not "expansion").
+    /// The set, or the range that stands alone, contains a `..date` or
+    /// `date..` element, whose value set is unbounded (§6.3 a–b give
+    /// "indication", not "expansion").
     UnboundedSetElement,
 }
 
@@ -55,7 +57,7 @@ impl Display for Unenumerable {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Interval => "intervals denote an extent, not enumerable values",
-            Self::UnboundedSetElement => "'..'-open set elements denote unbounded value sets",
+            Self::UnboundedSetElement => "'..'-open elements denote unbounded value sets",
         })
     }
 }
@@ -66,7 +68,7 @@ impl Edtf {
     /// Enumerate the concrete calendar values this expression denotes, each
     /// at its own precision (decisions D24–D29 in docs/spec-notes.md).
     ///
-    /// The iterator is lazy — state is proportional to the number of set
+    /// The iterator is lazy — state is proportional to the number of
     /// elements, never to the number of values — so pathological
     /// cardinalities (`XXXX-XX-XX` denotes ~3.65 million days) stream
     /// in constant space. Errors are structural and complete at
@@ -101,9 +103,9 @@ impl Edtf {
     /// # Errors
     ///
     /// [`Unenumerable`] when the value denotes no finite collection: an
-    /// interval, or a set with an unbounded `..date`/`date..` element. Every
-    /// year sweep fits the numeric range this library computes with
-    /// (decision D30).
+    /// interval, or a set or a range with an unbounded `..date`/`date..`
+    /// element. Every year sweep fits the numeric range this library computes
+    /// with (decision D30).
     pub fn values(&self) -> Result<Values, Unenumerable> {
         let state = match self {
             Self::Interval(_) => return Err(Unenumerable::Interval),
@@ -112,7 +114,12 @@ impl Edtf {
             Self::Set(s) => {
                 let queue: Result<VecDeque<_>, _> =
                     s.elements().iter().map(ElementValues::new).collect();
-                State::Set(queue?)
+                State::Elements(queue?)
+            }
+            Self::Range(r) => {
+                let queue: Result<VecDeque<_>, _> =
+                    r.items().iter().map(ElementValues::of_item).collect();
+                State::Elements(queue?)
             }
         };
         Ok(Values { state })
@@ -133,8 +140,8 @@ enum State {
     Singleton(Option<Edtf>),
     /// A single date with masked or ranged fields.
     Date(DateValues),
-    /// A set: the elements still to be drained, in written order.
-    Set(VecDeque<ElementValues>),
+    /// A set or a range: the elements still to be drained, in written order.
+    Elements(VecDeque<ElementValues>),
 }
 
 impl Iterator for Values {
@@ -144,7 +151,7 @@ impl Iterator for Values {
         match &mut self.state {
             State::Singleton(v) => v.take(),
             State::Date(walk) => walk.next().map(Edtf::Date),
-            State::Set(queue) => loop {
+            State::Elements(queue) => loop {
                 if let Some(date) = queue.front_mut()?.next() {
                     return Some(Edtf::Date(date));
                 }
@@ -154,7 +161,7 @@ impl Iterator for Values {
     }
 }
 
-/// How one set element enumerates.
+/// How one element of a set or a range enumerates.
 #[derive(Debug, Clone)]
 enum ElementValues {
     /// A date element, masked or concrete.
@@ -168,8 +175,16 @@ impl ElementValues {
     fn new(element: &SetElement) -> Result<Self, Unenumerable> {
         match element {
             SetElement::Date(d) => Ok(Self::Date(DateValues::new(d))),
-            SetElement::Range(r) => Ok(Self::Range(RangeWalk::new(r))),
-            SetElement::OnOrBefore(_) | SetElement::OnOrAfter(_) => {
+            SetElement::Range(item) => Self::of_item(item),
+        }
+    }
+
+    /// Build a walker for one item of range notation, or say why it has
+    /// none.
+    const fn of_item(item: &RangeItem) -> Result<Self, Unenumerable> {
+        match item {
+            RangeItem::Between(span) => Ok(Self::Range(RangeWalk::new(span))),
+            RangeItem::OnOrBefore(_) | RangeItem::OnOrAfter(_) => {
                 Err(Unenumerable::UnboundedSetElement)
             }
         }
@@ -355,10 +370,10 @@ fn slot_values(
     values.into_iter()
 }
 
-/// Inclusive expansion of a set range element `a..b` (§6.3 c, §6.4) by
-/// calendar successor at the endpoints' shared precision. A [`SetRange`]
-/// holds concrete, unqualified, non-season, same-precision dates in order
-/// (D27, D18), so the walk terminates by reaching `b` exactly.
+/// Inclusive expansion of `a..b` (§6.3 c, §6.4) by calendar successor at the
+/// endpoints' shared precision. A [`RangeSpan`] holds concrete, unqualified,
+/// non-season, same-precision dates in order (D27, D18), so the walk
+/// terminates by reaching `b` exactly.
 #[derive(Debug, Clone)]
 struct RangeWalk {
     /// The endpoint `a`, whose precision every value shares.
@@ -371,7 +386,7 @@ struct RangeWalk {
 
 impl RangeWalk {
     /// Build a walker between a range's two endpoints.
-    const fn new(r: &SetRange) -> Self {
+    const fn new(r: &RangeSpan) -> Self {
         let start = r.start();
         Self {
             start,

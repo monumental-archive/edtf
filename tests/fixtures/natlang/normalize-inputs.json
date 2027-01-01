@@ -59,6 +59,12 @@
     { "language": "en", "input": "before {1984..1986}" },
     { "language": "en", "input": "after {1984..1986}" },
     { "language": "en", "input": "before {1667,1668}" },
+    { "language": "en", "input": "1670..1673" },
+    { "language": "en", "input": "before 1670..1673" },
+    { "language": "en", "input": "after 1670..1673" },
+    { "language": "en", "input": "before ..1850" },
+    { "language": "en", "input": "1863 or ..1850" },
+    { "language": "en", "input": "from 1600 to 1670..1673" },
     {
       "language": "en",
       "input": "80s or 80s or 80s or 80s or 80s or 80s or 80s"

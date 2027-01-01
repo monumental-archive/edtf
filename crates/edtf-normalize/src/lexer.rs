@@ -535,12 +535,12 @@ impl<'text> Lexer<'text, '_> {
 
     /// Read the text between two spaces or typographic dashes.
     ///
-    /// A set or a datetime is one token, its commas and hyphens its own
-    /// (N18); any other comma separates words.
+    /// A set, a range or a datetime is one token, its commas and hyphens its
+    /// own (N18); any other comma separates words.
     fn run(&mut self, run: &'text str) {
         if matches!(
             read_edtf(run, self.lang),
-            Some((Edtf::Set(_) | Edtf::DateTime(_), _))
+            Some((Edtf::Set(_) | Edtf::Range(_) | Edtf::DateTime(_), _))
         ) {
             let first = self.tokens.len();
             self.push(Kind::Date { fields: None }, run);
@@ -1175,6 +1175,7 @@ mod tests {
             "1984?/2004",
             "[1667-12-01,1668]",
             "{1667,1668-12..}",
+            "..1667-12-01,1668-12-02..1669-01-03",
             "1985-04-12T10:10:10-05:00",
         ] {
             let tokens = en(input);

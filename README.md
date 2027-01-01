@@ -77,7 +77,8 @@ gets a documented note.
   interval ends, interval endpoints that are qualified or carry those level 1
   unspecified-digit shapes.
 - **Level 2**: exponential years, significant digits (`S`), sub-year codes
-  25–41, sets (`{…}`/`[…]`) with `..` ranges, group and individual
+  25–41, sets (`{…}`/`[…]`), `..` ranges inside them and on their own
+  (`..1984`, `1984..`, `1670..1673`), group and individual
   qualification, unspecified digits anywhere, `..`-bounded interval endpoints.
 - **Real calendar validation**: `1985-02-30` is rejected; `2000-02-29` is
   accepted and `1900-02-29` is not; `1985-02-3X` is rejected because no
@@ -93,7 +94,7 @@ gets a documented note.
   values an expression denotes — `{1667,1668,1670..1672}` expands exactly
   as ISO 8601-2 §6.4 does, `156X` yields its ten years, `1985-0X-31` its
   five valid months, `XXXX-XX-XX` streams ~3.65M days without allocating.
-  Intervals and `..`-open set elements are honestly `Unenumerable`
+  Intervals and `..`-open elements are honestly `Unenumerable`
   (semantics: D24–D29 in the spec notes).
 - **Canonical formatting**: `Display` renders the spec-preferred form
   (ISO 8601-2 §8.2.4) — `?2004-?06-?11` normalizes to `2004-06-11?`.

@@ -195,11 +195,14 @@ accepts 01–12 and 21–41.
 
 - `{a,b,…}` = "all members" (6.1); `[a,b,…]` = "one member" (6.2).
 - Elements are date expressions, may differ in precision: `{1960, 1961-12}`.
-- `..` inside sets (6.3): prefix `..1984` (on or before), suffix `1984..` (on or
+- Range notation (6.3): prefix `..1984` (on or before), suffix `1984..` (on or
   after), infix `1670..1673` (all between, inclusive; both sides should share
-  precision). Combinations allowed:
-  `..1983-12-31,1984-10-10..1984-11-01,1984-11-05..` (6.3 d) — note A.6.5
-  Example 6 shows this bare, without braces (see D8).
+  precision), and any combination of the three, separated by commas:
+  `..1983-12-31,1984-10-10..1984-11-01,1984-11-05..` (6.3 d).
+- The three forms stand alone, as A.6.5 Examples 3 to 6 write them, and may be
+  elements of a set (6.4). Standing alone they are a **range**, an expression
+  of its own: it claims neither every member, as braces do, nor one, as square
+  brackets do, and a plain date is never one of its items (D8).
 - No spaces after commas (6.1 NOTE).
 - What may be an element: Annex A examples show dates only.
   Qualified/unspecified
@@ -258,8 +261,9 @@ week/day-of-month/day-of-year; `X*` (explicit-form-only construct, 4.6.2).
   from complete/group/individual placement.
 - **Unspecified masks** per component (which digits are X).
 - **Interval endpoint kinds**: date | open (`..`) | unknown (empty).
-- **Set semantics**: all-members vs one-member; range elements expand only for
-  enumeration purposes (6.3–6.4).
+- **Set semantics**: all-members vs one-member; a range that stands alone
+  states neither. Range notation expands only for enumeration purposes
+  (6.3–6.4).
 - For range queries (`edtf_min`/`edtf_max` style): every expression denotes a
   time
   interval on the axis (a year = its whole year, `1985-XX-XX` = the year's days,
@@ -289,6 +293,8 @@ components;
    `..`-bounded endpoints (10.6).
 9. `Y`-prefix only with |year| > 9999 (D1); no month/day after it.
 10. Sets non-empty, comma-separated, no spaces, `..` per 6.3; braces balanced.
+    A range that stands alone: the same, with no braces, and every item one of
+    the three forms of 6.3 (D8).
 11. Reject whitespace anywhere in any expression.
 12. Letters (`T` `Z` `X` `Y` `E` `S`) are upper case only (D32).
 
@@ -298,9 +304,9 @@ components;
 - L1: `Y`-year, negative year, season 21–24, trailing qualifier, restricted `X`
   shapes, `..`/empty interval ends, whole-endpoint interval qualification,
   restricted `X` shapes in an interval endpoint.
-- L2: exponential year, `S` significant digits, codes 25–41, sets, group or
-  individual qualifiers, `X` anywhere, partially qualified/`..`-bounded interval
-  endpoints.
+- L2: exponential year, `S` significant digits, codes 25–41, sets, ranges that
+  stand alone, group or individual qualifiers, `X` anywhere, partially
+  qualified/`..`-bounded interval endpoints.
 - An interval is at the highest level among its parts, and nothing more (D16).
 
 ## 9. Decisions (RESOLVED — all implemented and tested as stated below)
@@ -331,10 +337,23 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   interop corpus.
 - **D7 — significant digits bounds:** e.g. `1950S5` (precision > digit count) or
   `1950S0`. Spec silent. Proposal: require 1 ≤ S ≤ digits(value).
-- **D8 — bare `..`-lists without braces:** A.6.5 Example 6 shows
-  `..1983-12-31,1984-10-10..…` with no `{}`. Clause 6 defines commas only inside
-  braces. LoC's corresponding L2 example also shows braces. Proposal: require
-  braces; treat the Annex example as shorthand.
+- **D8 — withdrawn: range notation stands alone.** This decision required
+  braces around `..1984`, `1984..`, `1670..1673` and a list of them, and called
+  the examples of A.6.5 shorthand, because the Library of Congress page shows
+  braces. The standard answers. 6.3 a, b and c each define a representation
+  with no bracket in it, 6.3 d is any combination of those three, and A.6.5
+  lists 6.3 as a level 2 feature beside 6.1 and 6.2, with four examples
+  written bare. 6.4 then says that the expansion of 6.3 can be applied to the
+  sets of 6.1 and 6.2: that is a further step, not the only place for it. So:
+  - a range is one or more items separated by commas, each `..date`, `date..`
+    or `a..b`. A plain date is never an item, since 6.3 d combines the three
+    forms and nothing else: `1984,1985` and `1984,1985..1990` are refused;
+  - a text that holds a solidus is an interval, and its `..` is its end's
+    (10.6): `..1985/1990`;
+  - its items keep every rule they have in a set (D18, D25, D27, D29), and it
+    is at level 2;
+  - its canonical form is its items as written. No bracket is added: `[..1984]`
+    would add the one-member claim of 6.2 to a text that makes none.
 - **D9 — set element types:** allow qualified/unspecified dates and datetimes
   inside sets? Proposal: allow anything parseable as a (possibly qualified/
   unspecified) date; disallow intervals inside sets. Cross-check LoC tests.
@@ -387,7 +406,7 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   accepts `-2005/-1999-02` — a negative year-month endpoint — confirming
   negative years compose with lower-order components in the ecosystem;
   edtf.js has no test either way. Decision stands.
-- **D18 — intervals and set ranges must be ordered:** an interval (or `a..b`
+- **D18 — intervals and ranges must be ordered:** an interval (or `a..b`
   range) whose end cannot possibly reach its start — start's earliest
   completion later than end's latest — is invalid (`2004/2003`,
   `{1672..1670}`), mirroring 7.14.2 Example 2. Overlap suffices: `2004-06/2004`
@@ -446,7 +465,7 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   qualification never moving bounds), driven by proptest and the fuzz
   targets alike.
 - **D24 — enumeration domain (`values()`):** the spec grounds exactly three
-  value-set constructions — set range expansion (6.3 c, 6.4),
+  value-set constructions — range expansion (6.3 c, 6.4),
   unspecified-digit completions (9.2.2 reads `1560-X2` as "either February
   or December"), and significant-digit year sweeps (4.4.3) — and
   `values()` enumerates those and nothing else. Every other date
@@ -463,9 +482,10 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
 - **D25 — unbounded set elements are not enumerable:** 6.3 calls only the
   infix form c) an "expansion"; a) `..1984` and b) `1984..` are
   "indication" of on-or-before/on-or-after, and 6.4 Example 2 leaves
-  `1760-12..` unexpanded ("or a later calendar month"). A set containing
-  either form is `Unenumerable::UnboundedSetElement` — no ad-hoc infinite
-  iteration on the bounded side.
+  `1760-12..` unexpanded ("or a later calendar month"). A set, or a range
+  that stands alone, containing either form is
+  `Unenumerable::UnboundedSetElement` — no ad-hoc infinite iteration on the
+  bounded side.
 - **D26 — masks and S-years enumerate ascending at their own precision:**
   `156X` yields 1560..=1569; `1985-0X-31` yields the five 31-day months
   among 01–09 (only valid completions, D11); `XXXX-XX-XX` streams all
@@ -473,7 +493,7 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   (4.4.3, D19 reading). Masked months draw from 01–12 (D14), masked years
   are non-negative (D21) — edtf.js's issue #19 (sign lost stepping
   `-22XX`) is the failure mode D21 forecloses.
-- **D27 — set range endpoints must denote single concrete calendar
+- **D27 — range endpoints must denote single concrete calendar
   values:** an `a..b` endpoint shall be unmasked, unqualified, non-season,
   without significant digits, and both endpoints shall share precision —
   enforced when the range is built (like D18; D31), not at enumeration
@@ -486,7 +506,7 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   non-standard level 3, cf. D22); a qualifier on an endpoint has two
   coherent expansion readings (spreads to all members vs. attaches to
   that endpoint's member) and the spec chooses neither — reject the
-  undefined, as D6/D8 do. Negative and `Y`-prefixed years remain valid
+  undefined, as D6 does. Negative and `Y`-prefixed years remain valid
   endpoints: each denotes a single concrete year value with a
   well-defined successor.
 - **D28 — qualifiers copy through enumeration unchanged:** qualification
@@ -521,8 +541,8 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   be bounded, compared, ordered (D18) and enumerated, and its Julian Day
   Number fits `i128`; at `i64::MAX`, `Y9E18S1` would still sweep past it.
   Consequence: a value's bound is `Unknown` only on the side of an
-  interval whose endpoint there is unknown; a date, datetime or set never
-  has an unknown bound (asserted by the fuzz targets). The line is the
+  interval whose endpoint there is unknown; a date, datetime, set or range
+  never has an unknown bound (asserted by the fuzz targets). The line is the
   `Year` constructor's as well as the parser's (D31), so no value holds a
   year past it, and bounds, relations, D18 and enumeration keep no
   fallback for one. ISO 8601-2 sets no upper limit on a year; every
@@ -557,8 +577,9 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
     `YYYY-MM-DD` (A.4.3);
   - an interval: `date..` only at the end and `..date` only at the start
     (10.6), one end dated (D6), the end not before the start (D18);
-  - a set: at least one element; a set range: both ends obey D27, share
-    precision, and are in order (D18);
+  - a set: at least one element; a range that stands alone: at least one
+    item, each of the three forms of 6.3 (D8); `a..b`, in either: both ends
+    obey D27, share precision, and are in order (D18);
   - a bound day (`BoundDate`): a real proleptic-Gregorian day, so its
     field order and its Julian Day Number order agree;
   - a Julian day (`JulianDate`, in `edtf-calendars`): a real

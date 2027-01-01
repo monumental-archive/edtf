@@ -6,8 +6,8 @@
 //! and the D-decisions (spec-notes §9).
 
 use edtf_core::{
-    Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Precision, Qualifier, Set,
-    SetKind, SetRange, Time, TimeShift, ValueError, Year, YearKind, is_valid, level,
+    Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Precision, Qualifier, Range,
+    RangeSpan, Set, SetKind, Time, TimeShift, ValueError, Year, YearKind, is_valid, level,
 };
 
 fn assert_level(input: &str, want: u8) {
@@ -111,6 +111,86 @@ fn reject_list_not_edtf() {
     assert_invalid("1985 -04"); // whitespace
 }
 
+/// A.6.5 examples 3 to 6: the three forms of 6.3, and their combination,
+/// are expressions of their own.
+#[test]
+fn bare_ranges_are_read_at_level_2() {
+    for text in [
+        "..1984",
+        "1984..",
+        "1670..1673",
+        "..1983-12-31,1984-10-10..1984-11-01,1984-11-05..",
+    ] {
+        let range = Edtf::parse(text).expect(text);
+        assert!(
+            matches!(&range, Edtf::Range(value) if value.items().len() == text.split(',').count()),
+            "expected a range with an item for each part, got {range:?}"
+        );
+        assert_eq!(range.level(), 2, "{text}");
+        assert_eq!(range.to_string(), text);
+    }
+}
+
+/// 6.3 d combines the three forms of 6.3 and nothing else.
+#[test]
+fn a_range_never_holds_a_plain_date() {
+    for text in ["1984,1985", "1984,1985..1990", "1985..1990,1984"] {
+        assert_invalid(text);
+    }
+}
+
+/// An item of a range that stands alone breaks the rules it breaks in a
+/// set, at its own place in the text.
+#[test]
+fn a_bare_range_keeps_the_rules_of_a_range_in_a_set() {
+    for (text, message, offset) in [
+        ("..", "'..' alone is not an element", 0),
+        ("1984..,", "empty element", 7),
+        (",1984..", "empty element", 0),
+        ("1984,1985..1990", "needs a '..' before or after it", 0),
+        ("1984..1990..", "cannot contain multiple '..'", 6),
+        ("1984..1990..1995", "cannot contain multiple '..'", 6),
+        ("..1980,198X..1990", "cannot contain unspecified digits", 7),
+        ("1985..1990~", "cannot be qualified", 6),
+        ("2001-21..2001-23", "cannot be seasons", 0),
+        ("1950S2..1990", "cannot carry significant digits", 0),
+        ("1985..1990-05", "must share precision", 6),
+        ("1990..1985", "range end precedes range start", 6),
+        ("1984.. ", "whitespace is not allowed", 6),
+    ] {
+        let refused = Edtf::parse(text).expect_err(text);
+        assert!(refused.message.contains(message), "{text}: {refused}");
+        assert_eq!(refused.offset, offset, "{text}");
+    }
+}
+
+/// A solidus makes an interval, whose `..` belongs to its end (10.6).
+#[test]
+fn a_text_with_a_solidus_is_an_interval() {
+    let bounded = Edtf::parse("..1985/1990").expect("an interval parses");
+    assert!(matches!(bounded, Edtf::Interval(_)), "{bounded:?}");
+}
+
+/// The marks of an open-sided item are the range's; the ends of `a..b` have
+/// none (D27).
+#[test]
+fn a_bare_range_answers_for_the_marks_of_its_items() {
+    for (text, flags) in [
+        ("1670..1673,..1985?", (true, false, false)),
+        ("1985~..", (false, true, false)),
+        ("..198X", (false, false, true)),
+        ("1670..1673", (false, false, false)),
+    ] {
+        let range = Edtf::parse(text).expect(text);
+        let marks = (
+            range.is_uncertain(),
+            range.is_approximate(),
+            range.has_unspecified(),
+        );
+        assert_eq!(marks, flags, "{text}");
+    }
+}
+
 #[test]
 fn decisions() {
     assert_invalid("Y1985"); // D1: Y-form needs |year| > 9999
@@ -155,7 +235,7 @@ fn decisions() {
 const fn as_date(value: &Edtf) -> Option<Date> {
     match *value {
         Edtf::Date(date) => Some(date),
-        Edtf::DateTime(_) | Edtf::Interval(_) | Edtf::Set(_) => None,
+        Edtf::DateTime(_) | Edtf::Interval(_) | Edtf::Set(_) | Edtf::Range(_) => None,
     }
 }
 
@@ -217,7 +297,7 @@ fn rejection_edges_carry_precise_errors() {
     // A shift's hour and minute are refused as the time of day's are.
     assert_message("1985-04-12T10:00:00+24:00", "hour must be 00-23");
     assert_message("1985-04-12T10:00:00+05:60", "minute must be 00-59");
-    // A set range is a single '..' between two dates.
+    // A range is a single '..' between two dates.
     assert_message("[1985..1990..1995]", "multiple '..'");
 }
 
@@ -339,6 +419,7 @@ fn summary_spells_every_kind_precision_and_bound() {
         ("1985-04-12T10:00:00Z", "datetime", Some("day")),
         ("1985/1987", "interval", None),
         ("[1985,1987]", "set", None),
+        ("1985..1987", "range", None),
     ] {
         let summary = Edtf::parse(input).expect("every kind parses").summary();
         assert_eq!(summary.kind, kind, "{input}");
@@ -672,28 +753,32 @@ fn interval_and_set_constructors_name_the_rule_their_arguments_break() {
             "set must contain at least one element",
         ),
         (
-            SetRange::new(masked, later).map(drop),
-            "set range endpoints cannot contain unspecified digits",
+            Range::new(Vec::new()).map(drop),
+            "range must contain at least one item",
         ),
         (
-            SetRange::new(earlier, later.qualified(uncertain)).map(drop),
-            "set range endpoints cannot be qualified",
+            RangeSpan::new(masked, later).map(drop),
+            "range endpoints cannot contain unspecified digits",
         ),
         (
-            SetRange::new(spring, later_spring).map(drop),
-            "set range endpoints cannot be seasons",
+            RangeSpan::new(earlier, later.qualified(uncertain)).map(drop),
+            "range endpoints cannot be qualified",
         ),
         (
-            SetRange::new(swept, later).map(drop),
-            "set range endpoints cannot carry significant digits",
+            RangeSpan::new(spring, later_spring).map(drop),
+            "range endpoints cannot be seasons",
         ),
         (
-            SetRange::new(earlier, january).map(drop),
-            "set range endpoints must share precision",
+            RangeSpan::new(swept, later).map(drop),
+            "range endpoints cannot carry significant digits",
         ),
         (
-            SetRange::new(later, earlier).map(drop),
-            "set range end precedes range start",
+            RangeSpan::new(earlier, january).map(drop),
+            "range endpoints must share precision",
+        ),
+        (
+            RangeSpan::new(later, earlier).map(drop),
+            "range end precedes range start",
         ),
     ]);
 }

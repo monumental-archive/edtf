@@ -38,14 +38,7 @@ pub struct Departure {
 }
 
 /// Every known departure.
-pub const DEPARTURES: [Departure; 3] = [
-    // A.6.5 with 6.3: a range that stands alone.
-    Departure {
-        rules: &[&grammar::RANGES],
-        instead: Instead::Refused,
-        issue: "monumental-archive/edtf#625",
-        witness: "..1984",
-    },
+pub const DEPARTURES: [Departure; 2] = [
     // 6.1 and 6.2 with 8601-1 3.1.3.1: a member that is no date.
     Departure {
         rules: &[&grammar::DATE_AND_TIME_MEMBER, &grammar::INTERVAL_MEMBER],

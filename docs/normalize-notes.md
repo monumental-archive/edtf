@@ -56,7 +56,7 @@ it does not name is a letter of a word.
 | `-` (U+002D), `‐` (U+2010), `−` (U+2212), `‑` (U+2011), `﹣` (U+FE63), `－` (U+FF0D) | the hyphen |
 | `‒` (U+2012), `–` (U+2013), `—` (U+2014), `―` (U+2015) | a typographic dash: a range sign, a word of its own (N4) |
 | Unicode white space, the non-breaking space included | a space: separates words |
-| `,` | a comma: separates words, as a space does; inside a set it is EDTF's own (N18) |
+| `,` | a comma: separates words, as a space does; inside a set or a range (`..1850,1863..`) it is EDTF's own (N18) |
 | `/` | the solidus of a numeric date (N5) or an interval |
 | `.` | the separator of a numeric date (N5); else noise at the end of a word ("jan.") and anywhere in an era phrase ("b.c.") |
 | `:` | noise at the end of a leading word ("circa: 1920") |
@@ -294,16 +294,16 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   operand's qualifier ("before circa 1917" → `[..1916~]`), and a phrase
   over a qualified century part keeps the part's edge ("no later than
   early 19th century~" → `[..1829~]`), though the part alone falls back to
-  the century's mask (N1). A span — a set of one range, of either kind, or
-  an interval with two dated ends — gives the `lo` of its start and the `hi`
-  of its end: "before 1914-1918" → `[..1913]`, "after early 19th century" →
-  `[1830..]`, "before {1984..1986}" → `[..1983]`. A
-  set of one date, of either kind, is that date: "before [1667]" and
-  "before {1667}" are `[..1666]`. The kind makes no difference here: braces
-  mean all members of the set (ISO 8601-2 6.1) and square brackets one
-  member (6.2), and before every year of 1984 to 1986 and before whichever
-  one applies are both before 1984. A month before a year range belongs to
-  the span's start ("June 1980-1984" is `1980-06/1984`), so "before June
+  the century's mask (N1). A span — one `a..b`, standing alone or in a set of
+  either kind, or an interval with two dated ends — gives the `lo` of its start
+  and the `hi` of its end: "before 1914-1918" → `[..1913]`, "after early 19th
+  century" → `[1830..]`, "before {1984..1986}" → `[..1983]`, "before 1670..1673"
+  → `[..1669]`. A set of one date, of either kind, is that date: "before [1667]"
+  and "before {1667}" are `[..1666]`. The kind makes no difference here: braces
+  mean all members of the set (ISO 8601-2 6.1) and square brackets one member
+  (6.2), and before every year of 1984 to 1986 and before whichever one applies
+  are both before 1984. A month before a year range belongs to the span's start
+  ("June 1980-1984" is `1980-06/1984`), so "before June
   1980-1984" is before that span, `[..1980-05]`. For the two period
   rows `X` is the operand itself when it is one date ("until the 1980s" →
   `../198X`) and its `hi` or `lo` when it is a span. A season has no
@@ -322,7 +322,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   1900" is `[1901..]` and "no later than 1900 to xxxx" is refused, while
   "before 1900 to xxxx" is `[..1899]`. A partly masked year still reads
   ("before 19XX" → `[..1899]`). A set of several elements of either
-  kind, a set of one open range (`[..1667]`), a datetime and an interval
+  kind, a range of several items, an open range alone or in a set (`..1667`,
+  `[..1667]`), a datetime and an interval
   with an open or unknown end are refused as operands. So is another
   before/after phrase: "before before 1900" is outside the grammar,
   and what it names is never read, so "before before 31 February 1900" is
@@ -358,10 +359,11 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   `[1914~,1985~]`). Text that is valid EDTF as it stands carries its
   own qualifiers and passes through untouched ("1984?/2004~"), except
   N13's code. Inside a phrase EDTF is tried first, then prose: where an
-  expression ends with an EDTF interval or set, mark included, it is read
-  with the mark that value's own, and only where that gives no reading is
-  the mark the expression's. So "no earlier than 1914/1918~" is `[1914..]`,
-  "1863 or 1914/1918~" is `1863` or `1914/1918~`, and "the 1985-04/1990~" is
+  expression ends with an EDTF interval, a set or a range that stands alone,
+  mark included, it is read with the mark that value's own, and only where
+  that gives no reading is the mark the expression's. So "no earlier than
+  1914/1918~" is `[1914..]`, "1863 or 1914/1918~" is `1863` or `1914/1918~`,
+  "1914 or ..1985~" is `[1914,..1985~]`, and "the 1985-04/1990~" is
   `1985-04/1990~`, while in "June 1985-04/1990~" the same word is the end of
   a prose range, `1985-06~/1990-04~`. EDTF follows ISO's rule, where a mark
   in an interval belongs to the endpoint it follows (ISO 8601-2 Annex A),
@@ -408,11 +410,13 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
 - **N14 — alternatives are one set, and dead readings poison:**
   "1863 or 1864" ("1863 или 1864") → `[1863,1864]`, ISO's one-of set
   (ISO 8601-2 6.2), which says exactly what was written: one of these.
-  python-edtf silently keeps the first. When every alternative is a date or
-  a one-of set (whose elements are taken in place), the result is one set
+  python-edtf silently keeps the first. When every alternative is a date,
+  a one-of set or a range that stands alone (whose elements are taken in
+  place), the result is one set
   in written order, `Normalized`, with `OrAlternatives`: "1863 or before
   1850" → `[1863,..1849]`, "1863 or early 19th century" →
-  `[1863,1800..1829]`, "1914 or [1667,1668]" → `[1914,1667,1668]`. Equal
+  `[1863,1800..1829]`, "1914 or [1667,1668]" → `[1914,1667,1668]`,
+  "1863 or ..1850" → `[1863,..1850]`. Equal
   elements are written once, and a set left with one plain date is that
   date ("1914 or 1914" → `1914`). An element that another element contains
   is kept as written ("no later than 1914 or 1914" → `[..1914,1914]`): ISO
@@ -511,22 +515,23 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   colliding sub-year token, which stays N13's question. Any EDTF value
   may be an alternative ("1914 or 1985/1990", "1914 or [1667,1668]"); an
   interval with two dated ends is a span, so it is a before/after operand
-  by its start or its end (N8); a set of several elements, a datetime or
-  an interval with an open or unknown end is no operand, and none of
-  these is a range end. Letters of the prose's script that look exactly
-  like EDTF letters are read as those letters, from a row of the
-  language's table (`edtf_letters`): Russian х, у, е, т in either case
-  stand for X, Y, E, T, the Cyrillic letters Unicode's confusables table
-  (18.0.0) lists for them, so "хххх" → `XXXX` and "198х" → `198X`. English
-  has no such row, so English mode refuses both. The lexer is the one
-  place text is given to core. It tries the fold only on a whole word or
-  what a range's hyphen leaves of one, and takes it only when the folded
-  text parses as EDTF, so prose is never rewritten; it records on the token
-  whether the fold was needed. The note `EdtfLettersNormalized` is attached exactly
-  when the fold (of case or script) changed the text, and
-  `AlreadyValidEdtf` only when the EDTF token is the whole input, noise
-  aside. What stands beside a token never changes its note: "until 198X,"
-  has the notes of "until 198X", and "198X," those of "198X".
+  by its start or its end (N8), and so is a range that stands alone when it
+  is one `a..b`; a set or a range of several elements, an open-sided one, a
+  datetime or an interval with an open or unknown end is no operand, and
+  none of these, nor any range that stands alone, is a range end. Letters of the
+  prose's script that look exactly like EDTF letters are read as those letters,
+  from a row of the language's table (`edtf_letters`): Russian х, у, е, т in
+  either case stand for X, Y, E, T, the Cyrillic letters Unicode's confusables
+  table (18.0.0) lists for them, so "хххх" → `XXXX` and "198х" → `198X`. English
+  has no such row, so English mode refuses both. The lexer is the one place text
+  is given to core. It tries the fold only on a whole word or what a range's
+  hyphen leaves of one, and takes it only when the folded text parses as EDTF,
+  so prose is never rewritten; it records on the token whether the fold was
+  needed. The note `EdtfLettersNormalized` is attached exactly when the fold (of
+  case or script) changed the text, and `AlreadyValidEdtf` only when the EDTF
+  token is the whole input, noise aside. What stands beside a token never
+  changes its note: "until 198X," has the notes of "until 198X", and "198X,"
+  those of "198X".
 
 - **N19 — more readings than can be listed are refused:** a construct
   built from ambiguous parts has a reading for each combination of the
