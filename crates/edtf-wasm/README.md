@@ -10,7 +10,8 @@ validator the Rust and Postgres layers run, so the stack can never diverge.
 `normalize(input, options?)` takes its options as the text of a JSON
 object, every key optional:
 `{"language": "ru", "numericOrder": "dayFirst", "defaultCentury": 1900}`.
-Any other JSON, an array or `null` included, is an option error, as an
+A key whose value is `null` is a key not given. Any JSON that is not an
+object, an array or a bare `null` included, is an option error, as an
 unknown key or value is, and the result is `undefined`.
 
 What an export returns for an input an earlier release accepted is

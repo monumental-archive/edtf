@@ -15,8 +15,9 @@
 //!   the prose is outside the grammar). `options` is the text of a JSON
 //!   object: `{"language": "en"|"ru", "numericOrder":
 //!   "dayFirst"|"monthFirst", "defaultCentury": 1900}` — all fields
-//!   optional. Any other JSON, an array or `null` included, is an option
-//!   error, and the result is `undefined`.
+//!   optional, and a key whose value is `null` is a key not given. Any
+//!   JSON that is not an object, an array or a bare `null` included, is an
+//!   option error, and the result is `undefined`.
 //!
 //! What an export returns for an input an earlier release accepted is
 //! public API: changing one is a major version ([Stability]).
@@ -167,9 +168,10 @@ pub fn normalize_summary(input: &str, options: Option<&str>) -> Option<edtf_norm
 /// `reason` when nothing can be produced); `undefined` only for invalid
 /// options. They are a JSON object: malformed JSON, JSON that is not an
 /// object (an array, a string, a number, `true`, `false`, `null`), unknown
-/// or repeated keys and out-of-domain values are option errors. An
-/// empty/whitespace options string means defaults. See
-/// [`edtf_normalize::Summary`] for the object shape.
+/// or repeated keys and out-of-domain values are option errors. A key whose
+/// value is `null` is a key not given, and an empty/whitespace options
+/// string means defaults. See [`edtf_normalize::Summary`] for the object
+/// shape.
 #[wasm_bindgen]
 #[must_use]
 #[expect(
@@ -362,12 +364,17 @@ mod tests {
         ] {
             assert_eq!(read(not_an_object), None, "{not_an_object}");
         }
-        let month_first =
-            read(" {\"numericOrder\":\"monthFirst\",\"language\":\"ru\"} ").expect("valid options");
-        assert!(
-            month_first.contains("\"edtf\":\"1985-12-04\""),
-            "{month_first}"
-        );
+        for object in [
+            " {\"numericOrder\":\"monthFirst\",\"language\":\"ru\"} ",
+            // A key whose value is null is a key not given.
+            "{\"numericOrder\":\"monthFirst\",\"defaultCentury\":null}",
+        ] {
+            let month_first = read(object).expect("valid options");
+            assert!(
+                month_first.contains("\"edtf\":\"1985-12-04\""),
+                "{object}: {month_first}"
+            );
+        }
         // Which of two equal keys is meant is not ours to guess.
         assert_eq!(read("{\"language\":\"en\",\"language\":\"ru\"}"), None);
     }
