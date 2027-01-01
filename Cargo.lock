@@ -396,6 +396,7 @@ version = "0.0.0"
 dependencies = [
  "edtf-core",
  "edtf-normalize",
+ "edtf-oracle",
  "libfuzzer-sys",
  "workspace-hack",
 ]

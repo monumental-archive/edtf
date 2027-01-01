@@ -15,6 +15,7 @@ workspace = true
 libfuzzer-sys = "0.4"
 edtf-core = { workspace = true }
 edtf-normalize = { workspace = true }
+edtf-oracle = { workspace = true }
 
 [dev-dependencies]
 # Generated: one set of features for the tests of all but edtf-postgres.

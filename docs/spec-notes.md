@@ -4,8 +4,8 @@ Working distillation for building `edtf-core`. Paraphrased from the ISO
 documents in
 `spec/` (never committed); section numbers cite ISO 8601-2:2019 unless prefixed
 "P1"
-(= ISO 8601-1:2019). This is the authority for what the parser accepts and
-rejects.
+(= ISO 8601-1:2019). It says what the parser accepts and rejects, and on what
+ground; §1 says what decides.
 
 ## 1. The single most important fact
 
@@ -26,10 +26,13 @@ feature list, not by ISO 8601-2 at large. Consequences:
   (selection rules), Clause 13 (repeat rules), Clause 14 (arithmetic). We do not
   implement them.
 - Annex A is *informative* and is the ISO codification of Library of Congress
-  EDTF
-  1.0 (2018-10-04) (Bibliography [4]). Where Annex A is ambiguous, LoC EDTF is
-  the
-  tiebreaker for interop — flagged in §9 below.
+  EDTF 1.0 (2018-10-04) (Bibliography [4]).
+
+**The authority is ISO 8601-1:2019 and ISO 8601-2:2019 as they stand in
+`spec/`, and nothing else:** no amendment, no Library of Congress text and no
+other implementation. Where a line of those texts answers a question, it
+decides. Where they are silent, a D-decision of §9 decides, and says that it
+is a decision.
 
 Conformance claims are per level, cumulative: L1 ⊃ L0, L2 ⊃ L1 (A.2).
 
@@ -567,9 +570,19 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
 
 ## 10. Test-suite sources
 
-1. Every quoted example string in Annex A (the conformance surface).
-2. Every implicit-form example in Clauses 4.5–4.8, 6, 8, 9, 10 that falls inside
-   the profile (many above are already listed).
+1. **ISO 8601's own examples**, `tests/fixtures/iso/examples.json`: every
+   example of Annex A and of each clause it cites, with its clause, its level
+   and the rule that must read it, and the examples the profile leaves out,
+   each with the ground it is refused on. Those that are EDTF are seeds of the
+   fuzz corpus.
+2. **The reference reader**, `crates/edtf-oracle`: Annex A as a grammar, one
+   rule for each clause or D-decision, in a crate with no dependency, so it
+   cannot call the parser. It reads a text and gives its level, and writes
+   texts from the same rules. `crates/edtf-core/tests/iso.rs` and the
+   `roundtrip` fuzz target compare the parser with it, on whether a text is
+   EDTF and at what level. Where the parser is known to depart from the
+   standard, `crates/edtf-core/tests/support/departures.rs` says so, with the
+   issue that removes it.
 3. Every example on the LoC EDTF specification page
    (loc.gov/standards/datetime), transcribed verbatim into
    `tests/fixtures/loc/loc-edtf-examples.json` and enforced by

@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Copyright (c) the edtf contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Spec-derived tests beyond the legacy corpus: Annex A examples, the
-//! reject list (spec-notes §5), and the D-decisions (spec-notes §9).
+//! Spec-derived tests beyond ISO's own examples, which `tests/iso.rs` holds
+//! the parser to: the edges of the calendar, the reject list (spec-notes §5)
+//! and the D-decisions (spec-notes §9).
 
 use edtf_core::{
     Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Precision, Qualifier, Set,
@@ -19,71 +20,27 @@ fn assert_invalid(input: &str) {
 
 #[test]
 fn level0_dates_and_datetimes() {
-    assert_level("1985-04-12", 0);
-    assert_level("1985-04", 0);
-    assert_level("1985", 0);
-    assert_level("0000", 0); // year zero exists
     assert_level("2000-02-29", 0); // leap day, leap year
-    assert_level("1985-04-12T23:20:30", 0);
     assert_level("1985-04-12T23:59:60Z", 0); // leap second accepted (D3)
     assert_level("1985-04-12T23:20:30+14:00", 0);
 }
 
 #[test]
 fn level1_features() {
-    assert_level("-1985", 1);
-    assert_level("-0001", 1); // year before 0000
     assert_level("Y170000002", 1);
     assert_level("Y-170000002", 1);
-    assert_level("2001-21", 1);
     assert_level("2001-24", 1);
-    assert_level("1985-04-12?", 1);
-    assert_level("1985-04?", 1);
-    assert_level("1985~", 1);
     assert_level("1985%", 1);
-    assert_level("1985-04-XX", 1);
-    assert_level("1985-XX-XX", 1);
-    assert_level("2004-XX", 1);
-    assert_level("201X", 1);
-    assert_level("20XX", 1);
-    assert_level("1985-04-12/..", 1);
-    assert_level("../1985-04-12", 1);
-    assert_level("1986-04/", 1);
-    assert_level("/1985", 1);
-    assert_level("1984?/2004%", 1);
-    assert_level("../1985-04-12?", 1);
-    assert_level("1985-04-12~/", 1);
 }
 
 #[test]
 fn level2_features() {
-    assert_level("Y-17E7", 2);
-    assert_level("Y3388E2S3", 2);
-    assert_level("1950S2", 2);
-    assert_level("Y171010000S3", 2);
-    assert_level("2001-34", 2); // quarter 2
     assert_level("2001-41", 2); // semestral 2
-    assert_level("2004-06~-11", 2);
-    assert_level("2004?-06-11", 2);
-    assert_level("?2004-06-~11", 2);
-    assert_level("2004-%06-11", 2);
-    assert_level("2004-06?-~11", 2); // mixed group + individual (8.4.6)
-    assert_level("156X-12-25", 2);
-    assert_level("XXXX-12-XX", 2);
-    assert_level("1XXX-XX", 2);
-    assert_level("1560-X2", 2);
-    assert_level("XXXX", 2);
-    assert_level("2XXX", 2);
-    assert_level("1XX3", 2);
-    assert_level("{1960,1961-12}", 2);
-    assert_level("[1667,1760-12]", 2);
     assert_level("[..1984]", 2);
     assert_level("[1984..]", 2);
     assert_level("[1670..1672]", 2);
     assert_level("{..1983-12-31,1984-10-10..1984-11-01,1984-11-05..}", 2);
-    assert_level("2004-06-~01/2004-06-~20", 2);
     assert_level("..2004-06-01/2004-06-20..", 2);
-    assert_level("2004-06-XX/2004-07-03", 2); // X in interval endpoint (D16)
 }
 
 #[test]
@@ -107,15 +64,9 @@ fn calendar_validation() {
 
 #[test]
 fn reject_list_not_edtf() {
-    assert_invalid("19850412"); // basic format
-    assert_invalid("1985-102"); // ordinal date
-    assert_invalid("1985-W15"); // week date
     assert_invalid("P1Y2M"); // duration
     assert_invalid("R12/1985/1990"); // recurring interval
     assert_invalid("1985Y4M12D"); // explicit form
-    assert_invalid("198"); // bare decade
-    assert_invalid("19"); // bare century
-    assert_invalid("2018-01-15/02-20"); // end-component elision
     assert_invalid("1985-4-12"); // single-digit month
     assert_invalid("1985-04-12T23:20"); // reduced-precision time
     assert_invalid("1985-04-12T24:00:00"); // hour 24
@@ -125,7 +76,6 @@ fn reject_list_not_edtf() {
     assert_invalid("hello");
     assert_invalid("");
     assert_invalid("1985 -04"); // whitespace
-    assert_invalid("..1984"); // bare '..' outside sets/intervals
 }
 
 #[test]

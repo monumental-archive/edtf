@@ -1,6 +1,6 @@
 {
   "source": "ISO 8601-1:2019 and ISO 8601-2:2019",
-  "note": "Every example of Annex A of ISO 8601-2, every example of each clause Annex A cites, and examples of ISO 8601-1 that the profile leaves out: the strings alone. A clause with no document named is one of ISO 8601-2. 'examples' are EDTF: 'level' is the level of the text as written, 'rule' a rule of crates/edtf-oracle that reads it, and 'decision' the D-decision of docs/spec-notes.md the reading rests on, where the standard prints the example against its own clause or is silent on its level. 'excluded' are not EDTF, each with its 'ground'. An example the standard prints with spaces 'for clarity only' (6.1, NOTE) is held without them.",
+  "note": "Every example of Annex A of ISO 8601-2, every example of each clause Annex A cites, and examples of other clauses that the profile leaves out: the strings alone. A clause with no document named is one of ISO 8601-2. 'examples' are EDTF: 'level' is the level of the text as written, 'rule' a rule of crates/edtf-oracle that reads it, and 'decision' the D-decision of docs/spec-notes.md the reading rests on, where the standard prints the example against its own clause or is silent on its level. 'excluded' are not EDTF, each with its 'ground'. An example the standard prints with spaces 'for clarity only' (6.1, NOTE) is held without them.",
   "examples": [
     {
       "edtf": "1985-04-12",
@@ -1040,6 +1040,11 @@
     {
       "edtf": "[1M2S,1M3S]",
       "clause": "6.4",
+      "ground": "A.3: explicit form"
+    },
+    {
+      "edtf": "1985Y4M12D",
+      "clause": "7.2.2",
       "ground": "A.3: explicit form"
     },
     {

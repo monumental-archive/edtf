@@ -124,6 +124,23 @@ fn a_reading_gives_the_text_of_each_use() {
     assert_eq!(parts(&grammar::DAY), [""; 0]);
 }
 
+/// An end with unspecified digits is read by 4.6, qualified or not, and one
+/// with every digit written by 4.5.
+#[test]
+fn an_interval_end_is_read_by_what_it_uses() {
+    for (text, rule) in [
+        ("2004-06-XX/2004-07-03", &grammar::UNSPECIFIED_ENDPOINT),
+        ("2004-06-XX~/2004-07-03", &grammar::UNSPECIFIED_ENDPOINT),
+        ("2004-06~/2004-07-03", &grammar::QUALIFIED_ENDPOINT),
+        (
+            "2004-~06-XX/2004-07-03",
+            &grammar::PARTLY_QUALIFIED_ENDPOINT,
+        ),
+    ] {
+        assert!(is_read_by(text, rule), "{text:?} by {}", rule.name);
+    }
+}
+
 /// ISO 8601-1 Table 1, and the leap year of 3.1.1.21.
 #[test]
 fn a_month_has_the_days_of_table_1() {

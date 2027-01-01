@@ -188,15 +188,9 @@ impl Form {
         }
     }
 
-    /// Add every form this one is made of to `found`, itself among them, each
-    /// rule's once: `rules` has the names of those already there.
+    /// Add every form this one is made of to `found`, itself among them, and
+    /// each rule once: `rules` has the names of those met already.
     fn gather(&'static self, rules: &mut BTreeSet<&'static str>, found: &mut Vec<&'static Self>) {
-        if let Self::Rule(rule) = *self {
-            if !rules.insert(rule.name) {
-                return;
-            }
-        }
-        found.push(self);
         match *self {
             Self::Text(_) | Self::One(_) | Self::Run(_) => {}
             Self::All(forms) | Self::Any(forms) => {
@@ -205,11 +199,17 @@ impl Form {
                 }
             }
             Self::List(item) => item.gather(rules, found),
-            Self::Rule(rule) => rule.form.gather(rules, found),
+            Self::Rule(rule) => {
+                if !rules.insert(rule.name) {
+                    return;
+                }
+                rule.form.gather(rules, found);
+            }
         }
+        found.push(self);
     }
 
-    /// Every form this one is made of, each rule's once.
+    /// Every form this one is made of, each rule once.
     fn parts(&'static self) -> Vec<&'static Self> {
         let mut found = Vec::new();
         self.gather(&mut BTreeSet::new(), &mut found);
@@ -431,6 +431,45 @@ pub fn write(rule: &'static Rule, choices: &[u8]) -> String {
         let used = read(&text).is_some_and(|reading| reading.read_by(rule).next().is_some());
         if used || spent {
             return text;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rule of its own name and level that reads `a`.
+    const fn letter(name: &'static str, level: u8) -> Rule {
+        Rule {
+            name,
+            ground: Ground::Clause("none"),
+            level,
+            form: Form::Text("a"),
+            conditions: &[],
+        }
+    }
+
+    static HIGH: Rule = letter("high", 2);
+    static LOW: Rule = letter("low", 1);
+    static LOW_TOO: Rule = letter("low too", 1);
+
+    /// The lower level is stated last.
+    const LOW_LAST: Form = Form::Any(&[Form::Rule(&HIGH), Form::Rule(&LOW)]);
+    /// It is stated first, and another rule has it too.
+    const LOW_FIRST: Form = Form::Any(&[Form::Rule(&LOW), Form::Rule(&LOW_TOO), Form::Rule(&HIGH)]);
+
+    /// Wherever the grammar states it, the reading of the lower level stays,
+    /// and between two of one level the one stated first.
+    #[test]
+    fn the_lower_level_stays_and_then_the_first() {
+        for form in [LOW_LAST, LOW_FIRST] {
+            let fronts = form.read("a", &mut Seen::new());
+            let names: Vec<_> = fronts
+                .iter()
+                .flat_map(|front| front.uses.iter().map(|used| used.rule.name))
+                .collect();
+            assert_eq!(names, ["low"], "wherever it is stated");
         }
     }
 }

@@ -304,13 +304,23 @@ mise run test:wasm # build that package and run it in node
 mise run test:pgrx # Postgres extension tests, every declared major
 ```
 
-The test suite includes a 63-case conformance corpus derived from every
-Annex A example plus adversarial cases, every example from the Library of
-Congress EDTF specification page as an interop cross-check
+The parser is compared with a second reading of the standard: a reference
+reader of Annex A (`crates/edtf-oracle`), one rule for each clause, in a crate
+with no dependency, so it cannot call the parser it judges. The reader is
+held to ISO's own examples (`tests/fixtures/iso`): every one in Annex A and in
+the clauses it cites, with its level, and those the profile leaves out. The
+two must agree on whether a text is EDTF and at what level, on those examples,
+on texts the reader writes from each rule, on edits of them and on any text at
+all. Where the parser is known to depart from the standard,
+`crates/edtf-core/tests/support/departures.rs` lists it, and a test is red on
+an entry that no longer departs.
+
+The test suite also includes a 63-case conformance corpus, every example
+from the Library of Congress EDTF specification page as an interop cross-check
 (`tests/fixtures/loc`), a second interop corpus harvested from the edtf.js
 and python-edtf test suites (`tests/fixtures/interop` — shared verdicts
 enforced, implementation extensions pinned as must-rejects, every
-divergence a documented decision), ~200 spec-derived assertions, bounds
+divergence a documented decision), assertions for each D-decision, bounds
 verification, a canonical-form round-trip property over all fixtures,
 model-side property tests (proptest generates random valid values as
 structured data and checks round-trip identity, level stability, bounds
@@ -319,10 +329,11 @@ qualification never moving bounds), and string-side ones (grammar
 soup, arbitrary text and mutated valid inputs; the parser must never
 panic, and everything it accepts must keep the same rules). On top of
 that, coverage-guided fuzzing (`fuzz/`, cargo-fuzz) runs nightly in CI
-against the same never-panic property and the same rules over parsed
-values and pairs of them, and the normaliser (whatever prose and options
-it is given, its output must be canonical EDTF). Each general rule is asserted once,
-in `crates/edtf-core/src/properties.rs`, and every engine drives it.
+against the same never-panic property, the same rules over parsed
+values and pairs of them, the same comparison with the reference reader,
+and the normaliser (whatever prose and options it is given, its output
+must be canonical EDTF). Each general rule is asserted once, in
+`crates/edtf-core/src/properties.rs`, and every engine drives it.
 Inside each Postgres major, a random test calls the SQL functions over
 text it draws, and holds them to `edtf-core` and to Postgres's own dates.
 Parse errors carry the byte offset of the problem:

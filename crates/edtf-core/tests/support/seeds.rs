@@ -31,7 +31,8 @@ fn listed(corpus: &Value, lists: &[&str], field: &str) -> io::Result<BTreeSet<St
     Ok(found)
 }
 
-/// Every EDTF string of the three fixture files, valid or not.
+/// Every EDTF string of the legacy and Library of Congress fixtures, valid or
+/// not.
 ///
 /// # Errors
 ///
@@ -59,6 +60,16 @@ pub fn edtf_strings() -> io::Result<BTreeSet<String>> {
     let loc = fixture("loc/loc-edtf-examples.json")?;
     found.extend(listed(&loc, &["examples", "invalid"], "edtf")?);
     Ok(found)
+}
+
+/// Every example of ISO 8601 that is EDTF. They are seeds of the fuzz corpus
+/// and no input of the outputs record.
+///
+/// # Errors
+///
+/// The examples cannot be read or do not have their known shape.
+pub fn iso_examples() -> io::Result<BTreeSet<String>> {
+    listed(&fixture("iso/examples.json")?, &["examples"], "edtf")
 }
 
 /// Every input of the natural-language corpus, read or refused.

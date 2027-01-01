@@ -2,29 +2,33 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The parser is compared with the reference reader of ISO 8601-2:2019
-//! Annex A (`edtf_oracle`) on texts drawn three ways: written by the reader
-//! from each of its rules, those after a few edits, and any text at all. The
+//! Annex A (`edtf_oracle`) on ISO's own examples, which the reader's tests
+//! hold it to, and on texts drawn three ways: written by the reader from each
+//! of its rules, those after a few edits, and any text at all. The
 //! `roundtrip` fuzz target drives the same comparison.
 
+#[path = "support/corpus.rs"]
+pub mod corpus;
 #[path = "support/departures.rs"]
 pub mod departures;
 
+use corpus::{cases, fixture, text};
 use departures::{DEPARTURES, observe};
 use edtf_oracle::{Rule, characters, compare, rules, write};
 use proptest::{collection::vec, prelude::*, sample::select, test_runner::TestCaseResult};
 
-/// The parser and the reader agree on `text`, save where the parser is
+/// The parser and the reader agree on `drawn`, save where the parser is
 /// known to depart.
 ///
 /// # Errors
 ///
 /// What they disagree on.
-fn agree(text: &str) -> TestCaseResult {
-    compare(&observe(text, &DEPARTURES)).map_err(TestCaseError::fail)
+fn agree(drawn: &str) -> TestCaseResult {
+    compare(&observe(drawn, &DEPARTURES)).map_err(TestCaseError::fail)
 }
 
 /// A rule of the reader, and the choices that write a text with it.
-fn written() -> impl Strategy<Value = (&'static Rule, Vec<u8>)> {
+fn a_rule() -> impl Strategy<Value = (&'static Rule, Vec<u8>)> {
     (
         select(rules().collect::<Vec<_>>()),
         vec(any::<u8>(), 0..256),
@@ -48,9 +52,9 @@ fn edits() -> impl Strategy<Value = Vec<Edit>> {
     vec(edit, 1..=3)
 }
 
-/// `text` after `edits`.
-fn edited(text: &str, edits: &[Edit]) -> String {
-    let mut characters: Vec<char> = text.chars().collect();
+/// `written` after `edits`.
+fn edited(written: &str, edits: &[Edit]) -> String {
+    let mut characters: Vec<char> = written.chars().collect();
     for (at, taken, put) in edits {
         let start = at.index(characters.len().saturating_add(1));
         let end = start.saturating_add(*taken).min(characters.len());
@@ -61,21 +65,33 @@ fn edited(text: &str, edits: &[Edit]) -> String {
 
 proptest! {
     #[test]
-    fn parser_and_reader_agree_on_written_texts((rule, choices) in written()) {
+    fn parser_and_reader_agree_on_written_texts((rule, choices) in a_rule()) {
         agree(&write(rule, &choices))?;
     }
 
     #[test]
     fn parser_and_reader_agree_on_edited_texts(
-        (rule, choices) in written(),
+        (rule, choices) in a_rule(),
         edits in edits(),
     ) {
         agree(&edited(&write(rule, &choices), &edits))?;
     }
 
     #[test]
-    fn parser_and_reader_agree_on_any_text(text in any::<String>()) {
-        agree(&text)?;
+    fn parser_and_reader_agree_on_any_text(drawn in any::<String>()) {
+        agree(&drawn)?;
+    }
+}
+
+/// Every example, those the profile leaves out among them.
+#[test]
+fn parser_and_reader_agree_on_every_example() {
+    let examples = fixture("iso/examples.json").expect("the examples read");
+    for list in ["examples", "excluded"] {
+        for case in cases(&examples, list).expect("the fixture has the list") {
+            let example = text(case, "edtf").expect("edtf field");
+            assert_eq!(compare(&observe(example, &DEPARTURES)), Ok(()), "{list}");
+        }
     }
 }
 
