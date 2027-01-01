@@ -259,6 +259,20 @@ fn a_time_of_day_has_its_ranges() {
     assert_refused(&["1985-04-12T23:20:30+24", "1985-04-12T23:20:30+04:60"]);
 }
 
+/// A leap second follows 23:59:59 UTC (8601-1 4.3.10, 3.1.1.24), counted
+/// round the day; with no shift it may be in any minute.
+#[test]
+fn a_leap_second_ends_a_day_of_utc() {
+    assert_read(&["1985-04-12T23:59:60Z", "1985-04-12T23:59:60+00"]);
+    assert_read(&["1985-04-12T19:59:60-04:00", "1985-04-12T05:29:60+05:30"]);
+    assert_read(&["1985-04-12T00:59:60+01", "1985-04-12T22:59:60-01"]);
+    assert_read(&["1985-04-12T23:59:60", "1985-04-12T12:00:60"]);
+    assert_refused(&["1985-04-12T12:00:60Z", "1985-04-12T23:58:60Z"]);
+    assert_refused(&["1985-04-12T12:00:60+01:00", "1985-04-12T23:59:60+01:00"]);
+    assert_refused(&["1985-04-12T23:59:60-01", "1985-04-12T00:59:60-01"]);
+    assert_read(&["1985-04-12T12:00:59Z", "1985-04-12T12:00:59+01:00"]);
+}
+
 /// A start can be as early as the end is late, and no later (D18).
 #[test]
 fn an_end_is_not_before_its_start() {

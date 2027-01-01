@@ -99,8 +99,10 @@ impl ValueError {
     pub(crate) const HOUR: &'static str = "hour must be 00-23 (24 is not allowed)";
     /// ISO 8601-1 4.3.9: a minute, of the day or of a shift, runs 00-59.
     pub(crate) const MINUTE: &'static str = "minute must be 00-59";
-    /// D3: seconds run 00-60, 60 admitting a leap second.
+    /// ISO 8601-1 4.3.10: seconds run 00-60, 60 being a leap second.
     pub(crate) const SECOND: &'static str = "second must be 00-60";
+    /// D3: a leap second is the last of a day of UTC.
+    pub(crate) const LEAP_SECOND: &'static str = "second 60 must fall at 23:59:60 UTC";
     /// An hours-only shift (`±hh`) has no minutes to spell.
     pub(crate) const SHIFT_HOURS_ONLY: &'static str = "an hours-only time shift has no minutes";
     /// A.4.3: a date-time's date is a plain, complete, unqualified date.
@@ -754,7 +756,7 @@ pub struct Time {
     hour: u8,
     /// Clock minute 00–59.
     minute: u8,
-    /// Clock second 00–60 (60 admits a leap second).
+    /// Clock second 00–60 (60 is a leap second, D3).
     second: u8,
     /// Optional UTC designator or shift.
     shift: Option<TimeShift>,
@@ -766,7 +768,7 @@ impl Time {
     /// # Errors
     ///
     /// [`ValueError`] when the hour is past 23, the minute past 59 or the
-    /// second past 60 (decision D3 admits a leap second).
+    /// second past 60, or as [`Time::with_shift`] says.
     pub const fn new(
         hour: u8,
         minute: u8,
@@ -782,18 +784,48 @@ impl Time {
         if second > 60 {
             return Err(ValueError::new(ValueError::SECOND));
         }
-        Ok(Self {
+        Self {
             hour,
             minute,
             second,
-            shift,
-        })
+            shift: None,
+        }
+        .with_shift(shift)
     }
 
     /// This time with its shift replaced by `shift`.
-    #[must_use = "this time keeps its shift: only the one returned has the new one"]
-    pub const fn with_shift(self, shift: Option<TimeShift>) -> Self {
-        Self { shift, ..self }
+    ///
+    /// # Errors
+    ///
+    /// [`ValueError`] when the second is 60 and `shift` puts it elsewhere than
+    /// at 23:59:60 UTC, where a leap second is (decision D3). With no shift
+    /// the time may be that one at any hour and minute.
+    pub const fn with_shift(self, shift: Option<TimeShift>) -> Result<Self, ValueError> {
+        if self.second == 60
+            && let Some(known) = shift
+            && !self.is_in_last_utc_minute(known)
+        {
+            return Err(ValueError::new(ValueError::LEAP_SECOND));
+        }
+        Ok(Self { shift, ..self })
+    }
+
+    /// Whether the hour and minute, at `shift` from UTC, are 23:59 in UTC.
+    #[expect(
+        clippy::as_conversions,
+        reason = "each cast widens a u8 to i16, so neither can lose a value, and `From` is not const, so a const fn cannot call it"
+    )]
+    const fn is_in_last_utc_minute(self, shift: TimeShift) -> bool {
+        let ahead = match shift.minutes {
+            Some(minutes) => minutes,
+            None => 0,
+        };
+        // A day of minutes and a shift are each under 1440, so no step here
+        // saturates.
+        let local = (self.hour as i16)
+            .saturating_mul(60)
+            .saturating_add(self.minute as i16);
+        local.saturating_sub(ahead).rem_euclid(24 * 60) == 23 * 60 + 59
     }
 
     /// Clock hour 00–23.
@@ -808,7 +840,7 @@ impl Time {
         self.minute
     }
 
-    /// Clock second 00–60 (60 admits a leap second).
+    /// Clock second 00–60 (60 is a leap second, D3).
     #[must_use = "this only reads the second, and has no other effect"]
     pub const fn second(self) -> u8 {
         self.second
