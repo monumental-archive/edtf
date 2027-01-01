@@ -776,14 +776,63 @@ fn season_collision_readings_name_the_season() {
 
 #[test]
 fn numeric_fields_are_at_most_five_digits() {
-    // A zero-padded five-digit field still reads as its value…
-    ok("1985/04/00012", "1985-04-12");
-    // …but six digits is not a date field at all.
-    no_match_because(
-        "1985/04/000012",
-        Options::default(),
-        NoMatchReason::OutOfGrammar,
-    );
+    // A field of five digits is no month and no day (N5), and one of six is
+    // no date field at all.
+    no_match("1985/04/00012");
+    no_match("1985/04/000012");
+}
+
+/// A shortened end year is two digits (N4), in every form of the range.
+#[test]
+fn a_shortened_end_year_is_two_digits() {
+    ok("1914 - 18", "1914/1918");
+    for input in [
+        "1914 - 018",
+        "1914 - 00018",
+        "from 1914 to 00018",
+        "1914-00018",
+        "June 1914 - 00018",
+    ] {
+        no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
+    }
+}
+
+/// A month and a day are one or two digits (N5), in every arm that reads
+/// one.
+#[test]
+fn a_month_or_a_day_is_one_or_two_digits() {
+    for input in [
+        // Year first: the day, then the month.
+        "1985-04-0012",
+        "1000-01-0001",
+        "1985-04-012",
+        "1985/04/0012",
+        "1985/04/00012",
+        "1985/0004/12",
+        "1985-0004-12",
+        "1985/004/12",
+        // Year last, either field.
+        "012/04/1985",
+        "12/004/1985",
+        "013/04/1985",
+        "004/004/1985",
+        // Month and year, and a day beside a month's name.
+        "004/1985",
+        "1985/004",
+        "1985/0004",
+        "012 April 1985",
+        "April 00012",
+    ] {
+        no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
+    }
+    ok("1985-4-1", "1985-04-01");
+    ok("1985-04-12", "1985-04-12");
+    ok("1985/04/12", "1985-04-12");
+    ok("9-1989", "1989-09");
+    // The four digits after a year and month are the end year of a range
+    // (N4), which an earlier start leaves readable.
+    ok("0001-04-0012", "0001-04/0012");
+    ok("0001-04 - 0012", "0001-04/0012");
 }
 
 #[test]
