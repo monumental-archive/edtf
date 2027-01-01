@@ -263,14 +263,14 @@ BEGIN
     ASSERT edtf_valid('2001-21')
         AND edtf_canonical('2001-21') = '2001-21'
         AND edtf_level('2001-21') = 1
-        AND edtf_min('2001-21')::text = '2001-03-01'
-        AND edtf_max('2001-21')::text = '2001-05-31',
+        AND edtf_min('2001-21')::text = '2001-01-01'
+        AND edtf_max('2001-21')::text = '2001-12-31',
         '2001-21';
     ASSERT edtf_valid('2001-24')
         AND edtf_canonical('2001-24') = '2001-24'
         AND edtf_level('2001-24') = 1
-        AND edtf_min('2001-24')::text = '2001-12-01'
-        AND edtf_max('2001-24')::text = '2002-02-28',
+        AND edtf_min('2001-24')::text = '2001-01-01'
+        AND edtf_max('2001-24')::text = '2001-12-31',
         '2001-24';
     ASSERT edtf_valid('2001-34')
         AND edtf_canonical('2001-34') = '2001-34'

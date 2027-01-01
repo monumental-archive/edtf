@@ -279,15 +279,19 @@ fn an_end_is_not_before_its_start() {
     assert_refused(&["[1673..1670]", "1984-10-10..1984-10-09"]);
 }
 
-/// The months of each sub-year grouping (D12): it starts no later than the
-/// last day of its first month, and ends on the last day of its last.
+/// The months of each sub-year grouping (D12), a season's being its whole
+/// year: it starts no later than the last day of its first month, and ends on
+/// the last day of its last.
 #[test]
 fn a_grouping_has_its_months() {
     let months = [
-        ("21 25 31", "2001-03", "2001-02", "2001-05-31", "2001-06-01"),
-        ("22 26 32", "2001-06", "2001-05", "2001-08-31", "2001-09-01"),
-        ("23 27 29", "2001-09", "2001-08", "2001-11-30", "2001-12-01"),
-        ("24 28 30", "2001-12", "2001-11", "2002-02-28", "2002-03-01"),
+        (
+            "21 22 23 24 25 26 27 28 29 30 31 32",
+            "2001-01",
+            "2000-12",
+            "2001-12-31",
+            "2002-01-01",
+        ),
         ("33", "2001-01", "2000-12", "2001-03-31", "2001-04-01"),
         ("34", "2001-04", "2001-03", "2001-06-30", "2001-07-01"),
         ("35", "2001-07", "2001-06", "2001-09-30", "2001-10-01"),
@@ -310,9 +314,9 @@ fn a_grouping_has_its_months() {
             ]);
         }
     }
-    // A winter ends with the February of the next year, leap or not.
-    assert_read(&["2000-02-29/1999-24"]);
-    assert_refused(&["2000-03-01/1999-24"]);
+    // Each of two seasons can be any day of its year, so only the years order.
+    assert_read(&["2012-23/2012-21", "2012-28/2012-25"]);
+    assert_refused(&["2013-21/2012-23", "2000-01-01/1999-24"]);
 }
 
 #[test]

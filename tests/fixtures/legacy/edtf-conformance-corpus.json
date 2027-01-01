@@ -151,8 +151,8 @@
       "edtf": "2001-21",
       "level": 1,
       "valid": true,
-      "earliest": "2001-03-01",
-      "latest": "2001-05-31",
+      "earliest": "2001-01-01",
+      "latest": "2001-12-31",
       "precision": "season",
       "type": "season",
       "note": "A.5.3 season 21=Spring"
@@ -161,11 +161,11 @@
       "edtf": "2001-24",
       "level": 1,
       "valid": true,
-      "earliest": "2001-12-01",
-      "latest": "2002-02-28",
+      "earliest": "2001-01-01",
+      "latest": "2001-12-31",
       "precision": "season",
       "type": "season",
-      "note": "season 24=Winter (spans year end)"
+      "note": "season 24=Winter"
     },
     {
       "edtf": "1985-04-12?",

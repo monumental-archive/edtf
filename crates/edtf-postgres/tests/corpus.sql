@@ -56,8 +56,9 @@ BEGIN
     ASSERT edtf_max('1985')::text = '1985-12-31', 'year ceiling';
     ASSERT edtf_min('156X')::text = '1560-01-01', 'unspecified-digit decade floor';
     ASSERT edtf_max('156X')::text = '1569-12-31', 'unspecified-digit decade ceiling';
-    -- Northern winter wraps into the following (leap) year.
-    ASSERT edtf_max('2003-24')::text = '2004-02-29', 'season 24 wraps across the year boundary';
+    -- A season can be any part of the calendar year it divides.
+    ASSERT edtf_min('2003-24')::text = '2003-01-01', 'season floor is its year''s';
+    ASSERT edtf_max('2003-24')::text = '2003-12-31', 'season ceiling is its year''s';
     ASSERT edtf_max('1985-04-12/..')::text = 'infinity', 'open interval end';
     ASSERT edtf_min('../1985')::text = '-infinity', 'open interval start';
     -- Bounds convert as a day count (the Julian Day Number), so EDTF's

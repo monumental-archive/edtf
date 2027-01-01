@@ -96,23 +96,21 @@ const fn length(month: i64, leap: bool) -> i64 {
     }
 }
 
-/// The first and last month of a sub-year grouping, and whether the last is
-/// in the next year (D12). `None` is a calendar month.
-const fn grouping(code: i64) -> Option<(i64, i64, bool)> {
+/// The first and last month a sub-year grouping can touch (D12): any of its
+/// year for a season (3.1.3.1), and its own for the rest (4.8.1, 5.3, 5.4.1).
+/// `None` is a calendar month.
+const fn grouping(code: i64) -> Option<(i64, i64)> {
     Some(match code {
-        21 | 25 | 31 => (3, 5, false),
-        22 | 26 | 32 => (6, 8, false),
-        23 | 27 | 29 => (9, 11, false),
-        24 | 28 | 30 => (12, 2, true),
-        33 => (1, 3, false),
-        34 => (4, 6, false),
-        35 => (7, 9, false),
-        36 => (10, 12, false),
-        37 => (1, 4, false),
-        38 => (5, 8, false),
-        39 => (9, 12, false),
-        40 => (1, 6, false),
-        41 => (7, 12, false),
+        21..=32 => (1, 12),
+        33 => (1, 3),
+        34 => (4, 6),
+        35 => (7, 9),
+        36 => (10, 12),
+        37 => (1, 4),
+        38 => (5, 8),
+        39 => (9, 12),
+        40 => (1, 6),
+        41 => (7, 12),
         _ => return None,
     })
 }
@@ -135,9 +133,8 @@ fn within(year: i64, month: Option<&str>, day: Option<&str>) -> Option<(Day, Day
     let Some(written) = month else {
         return Some(((year, 1, 1), (year, 12, 31)));
     };
-    if let Some((first, last, wraps)) = written.parse().ok().and_then(grouping) {
-        let end = year.saturating_add(i64::from(wraps));
-        return Some(((year, first, 1), (end, last, length(last, is_leap(end)))));
+    if let Some((first, last)) = written.parse().ok().and_then(grouping) {
+        return Some(((year, first, 1), (year, last, length(last, is_leap(year)))));
     }
     let mut days = (1..=12)
         .filter(|number| fits(written, *number))

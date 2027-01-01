@@ -1605,9 +1605,9 @@ fn distribute_year(dates: &mut [(&mut Expr, &mut Vec<Note>)]) -> Option<()> {
     Some(())
 }
 
-/// N17: "winter 1941-42" (and "winter 1941-1942") — EDTF's winter code 24
-/// wraps the year boundary, so the prose may name ONE winter or a
-/// winter-to-year range. Emit both readings. Each side must name one year:
+/// N17: "winter 1941-42" (and "winter 1941-1942") — prose names a winter by
+/// both years it touches, so it may mean ONE winter, written with the year it
+/// begins in, or a winter-to-year range. Emit both readings. Each side must name one year:
 /// the winter's, and the one after it.
 fn cross_year_season(
     start: Date,
