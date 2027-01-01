@@ -577,11 +577,11 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   `ParseError`, `Bounds`, the plain enums) keeps public fields, and
   `YearKind` is a description `Year::new` checks, not a value. The rules
   sit with the type that holds every field they read:
-  - a year: digits 0–9, any of them unspecified, its sign or not; not
-    `-0000`; a `Y` year lies beyond ±9999 (D1) and within D30's range,
-    with a non-zero significand; significant digits are 1–4 on a
-    four-digit year and at most the written digits on a `Y` year (D20),
-    and never on a masked one;
+  - a year: digits 0–9, any of which may be unspecified, with a minus
+    sign or without, and never `-0000`; a `Y` year lies beyond ±9999 (D1)
+    and within D30's range, with a non-zero significand; significant
+    digits are 1–4 on a four-digit year and at most the written digits on
+    a `Y` year (D20), and never on a masked one;
   - a date: only a four-digit year without significant digits carries a
     month; the month is 01–12 or a sub-year code 21–41, a masked month
     matches a calendar month (D14); a day needs a month, never sits under
