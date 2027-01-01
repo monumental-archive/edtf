@@ -321,6 +321,47 @@ fn season_code_range_collision() {
 }
 
 #[test]
+fn a_marked_colliding_code_reads_as_the_spaced_one() {
+    // N13: one symbol written straight after the code hides no reading.
+    for symbol in ["?", "~", "%"] {
+        for template in [
+            "1914-21{}",
+            "1914-21{} at the earliest",
+            "1914-21{} or earlier",
+            "1914-21{} or 1930",
+            "from 1914-21{} to 1930",
+            "no earlier than 1914-21{}",
+            "until 1914-21{}",
+        ] {
+            let attached = template.replace("{}", symbol);
+            let spaced = template.replace("{}", &format!(" {symbol}"));
+            assert_eq!(normalize(&attached), normalize(&spaced), "{attached:?}");
+        }
+    }
+    ambiguous("1914-21?", &["1914-21?", "1914?/1921?"]);
+    ambiguous("1914-21? at the earliest", &["[1914-21?..]", "[1914?..]"]);
+    ambiguous("1914-21? or earlier", &["[..1914-21?]", "[..1921?]"]);
+    ambiguous(
+        "1914-21? or 1930",
+        &["[1914-21?,1930]", "1914?/1921?", "1930"],
+    );
+    refused("from 1914-21? to 1930", NoMatchReason::OutOfGrammar);
+    ambiguous("no earlier than 1914-21?", &["[1914-21?..]", "[1914?..]"]);
+    // A symbol inside the text is EDTF's own (N10), 1921 is no end for 1985,
+    // and a whole interval is one value.
+    for (edtf, level) in [
+        ("1914?-21", 2),
+        ("1914-?21", 2),
+        ("1914-~21", 2),
+        ("1985-21?", 1),
+        ("1914-21?/1930", 1),
+        ("1914-21/1930", 1),
+    ] {
+        ok(edtf, edtf, level);
+    }
+}
+
+#[test]
 fn or_alternatives() {
     // N14: python-edtf silently keeps the first; ISO's one-of set (6.2)
     // says exactly what was written.
