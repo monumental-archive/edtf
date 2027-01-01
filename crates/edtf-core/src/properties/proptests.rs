@@ -132,19 +132,16 @@ fn qualifier() -> impl Strategy<Value = Qualifier> {
     })
 }
 
-/// The digits of a four-digit year: negative (then unmasked, and never
-/// -0000) or masked (then non-negative), as the parser's rules have it.
+/// A four-digit year, masked where `bits` says so, and negative when asked
+/// unless it is 0: -0000 is no year (D2).
 fn standard_kind(year: u16, asks_negative: bool, bits: [bool; 4]) -> YearKind {
-    let negative = asks_negative && year != 0;
-    let digits = if negative {
-        year_digits(year)
-    } else {
-        mask(year_digits(year), bits)
-    };
-    YearKind::Standard { negative, digits }
+    YearKind::Standard {
+        negative: asks_negative && year != 0,
+        digits: mask(year_digits(year), bits),
+    }
 }
 
-/// Four-digit year, possibly negative or masked.
+/// Four-digit year, possibly negative, possibly masked.
 fn standard_year() -> impl Strategy<Value = Built<Year>> {
     (any::<bool>(), 0_u16..=9999, any::<[bool; 4]>(), qualifier()).prop_map(
         |(negative, year, bits, qualifier)| {
@@ -294,14 +291,18 @@ fn shift() -> impl Strategy<Value = Option<TimeShift>> {
     ]
 }
 
-/// Date-times exist only at level 0: plain, complete, unqualified date.
+/// A date-time: a plain, complete, unqualified date, its year possibly
+/// negative, and a time of day.
 fn datetime() -> impl Strategy<Value = Built<DateTime>> {
-    (ymd(), (0_u8..=23, 0_u8..=59, 0_u8..=60, shift())).prop_map(
-        |((y, m, d), (hour, minute, second, shift))| {
-            let date = plain_date(i64::from(y), m, d, 2)?;
-            DateTime::new(date, Time::new(hour, minute, second, shift)?)
-        },
+    (
+        ymd(),
+        any::<bool>(),
+        (0_u8..=23, 0_u8..=59, 0_u8..=60, shift()),
     )
+        .prop_map(|((y, m, d), negative, (hour, minute, second, shift))| {
+            let date = plain_date(signed(y, negative), m, d, 2)?;
+            DateTime::new(date, Time::new(hour, minute, second, shift)?)
+        })
 }
 
 /// An interval with at least one dated end, its dates in order.
@@ -668,8 +669,8 @@ proptest! {
     #[test]
     fn masked_date_values_equal_brute_force(built in month_day_date()) {
         let date = built.expect("the generator builds valid values");
-        let digits = match date.year().kind() {
-            YearKind::Standard { negative: _, digits } => Some(digits),
+        let (negative, digits) = match date.year().kind() {
+            YearKind::Standard { negative, digits } => Some((negative, digits)),
             YearKind::Big { value: _ }
             | YearKind::Exponential { significand: _, exponent: _ } => None,
         }
@@ -677,10 +678,12 @@ proptest! {
         prop_assume!(digits.iter().filter(|digit| digit.is_none()).count() <= 2);
         let years: Vec<i64> = date.year().value().map_or_else(
             || {
-                (0_u16..=9999)
+                let mut matching: Vec<i64> = (u16::from(negative)..=9999)
                     .filter(|&year| completes(&digits, &year_digits(year)))
-                    .map(i64::from)
-                    .collect()
+                    .map(|year| signed(year, negative))
+                    .collect();
+                matching.sort_unstable();
+                matching
             },
             |value| vec![value],
         );
@@ -793,7 +796,7 @@ fn build_date(((built, sig, yq), month, day): DateArgs) -> Option<Date> {
 /// month and day byte, rarely a qualifier.
 fn plain_date_args() -> impl Strategy<Value = (i64, u8, u8, Qualifier)> {
     (
-        prop_oneof![9 => -10_i64..=10_000, 1 => any::<i64>()],
+        prop_oneof![9 => -10_000_i64..=10_000, 1 => any::<i64>()],
         prop_oneof![9 => 0_u8..=13, 1 => any::<u8>()],
         prop_oneof![9 => 0_u8..=32, 1 => any::<u8>()],
         prop_oneof![9 => Just(Qualifier::default()), 1 => qualifier()],

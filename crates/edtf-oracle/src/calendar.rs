@@ -58,7 +58,8 @@ pub(crate) fn has_its_significant_digits(text: &str) -> bool {
 
 /// The years the text admits, as magnitudes in order from either end: each
 /// `X` is any digit, and so is each digit that is not significant, counted
-/// from the left (4.4.3, D19).
+/// from the left (4.4.3, D19). An `X` after a sign never makes `-0000`, which
+/// is no year (D2).
 fn magnitudes(written: &Year) -> Option<impl DoubleEndedIterator<Item = i64> + Clone> {
     let kept = written.significant.unwrap_or(written.digits.len());
     let pattern: String = (0..)
@@ -67,7 +68,8 @@ fn magnitudes(written: &Year) -> Option<impl DoubleEndedIterator<Item = i64> + C
         .collect();
     let first = pattern.replace('X', "0").parse().ok()?;
     let last = pattern.replace('X', "9").parse().ok()?;
-    Some((first..=last).filter(move |value| fits(&pattern, *value)))
+    let no_zero = written.negative && written.digits.contains('X');
+    Some((first..=last).filter(move |value| fits(&pattern, *value) && !(no_zero && *value == 0)))
 }
 
 /// Whether the digits of `value` are those of `pattern`, whose `X` is any.

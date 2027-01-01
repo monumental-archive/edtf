@@ -60,9 +60,9 @@ fn centuries_are_off_by_one() {
 
 #[test]
 fn bc_centuries_are_one_of_ranges() {
-    // Negative years cannot carry X digits (core rejects them, D21), so a
-    // BC century is one year of its span, not python-edtf's invalid
-    // "-01XX" (N2, ISO 8601-2 6.2, 6.3 c).
+    // A BC century is written as one year of its span, where python-edtf
+    // writes the mask "-01XX", the same years (N2, D21, ISO 8601-2 6.2,
+    // 6.3 c).
     ok("2nd century BC", "[-0199..-0100]", 2);
     ok("2nd century BCE", "[-0199..-0100]", 2);
 }
@@ -93,7 +93,8 @@ fn a_qualified_century_part_falls_back_to_the_mask() {
         matches!(&outcome, Outcome::Normalized(n) if n.notes.contains(&Note::ModifierDropped)),
         "got {outcome:?}"
     );
-    // A BC century has no mask (D21), so a qualified one is refused.
+    // A BC century is written without a mask (N2), so a qualified one is
+    // refused.
     no_match("circa 2nd century BC");
     no_match("circa early 2nd century BC");
     ok("19th century", "18XX", 1);
@@ -102,7 +103,7 @@ fn a_qualified_century_part_falls_back_to_the_mask() {
 
 #[test]
 fn first_century_bc_has_no_mask() {
-    // -00XX would need year -0000; the span is -0099..0000 (N2).
+    // The span is -0099..0000, and -00XX does not hold year 0000 (N2).
     ok("1st century BC", "[-0099..0000]", 2);
 }
 
@@ -252,6 +253,33 @@ fn before_after_take_iso_forms() {
     ok("no later than spring 1920", "[..1920-21]", 2);
     // One reading with no form refuses the input (N13, N14).
     no_match("before 1914-21");
+}
+
+/// `-XXXX` states a year before year zero, so nothing of it is missing (N9):
+/// it takes no year from the date beside it (N16), and it is an operand of
+/// before and after (N8).
+#[test]
+fn a_signed_masked_year_is_a_stated_year() {
+    for (input, edtf) in [
+        ("-XXXX-06 or 1985", "[-XXXX-06,1985]"),
+        ("-XXXX-06 to 1985", "-XXXX-06/1985"),
+        ("before -XXXX-06", "[..-9999-05]"),
+        ("after -XXXX-06", "[-0001-07..]"),
+    ] {
+        let outcome = normalize(input);
+        assert!(
+            matches!(
+                &outcome,
+                Outcome::Normalized(n)
+                    if n.edtf == edtf && !n.notes.contains(&Note::EndpointYearDistributed)
+            ),
+            "{input:?} is {edtf}: got {outcome:?}"
+        );
+    }
+    // A date that states no year takes none that is not fully specified.
+    no_match("June or -XXXX");
+    ok("XXXX-06 or 1985", "[1985-06,1985]", 2);
+    no_match("before XXXX-06");
 }
 
 #[test]
