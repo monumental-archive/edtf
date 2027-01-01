@@ -230,7 +230,8 @@ fn phrase() -> impl Strategy<Value = (Options, String)> {
 /// Options and two lists of dates in their language.
 ///
 /// Most dates state one of two years or none, so stated years agree in some
-/// lists and disagree in others.
+/// lists and disagree in others. Some state theirs with significant digits:
+/// all four, which is that year, or fewer, which is not one year (N16).
 fn lists() -> impl Strategy<Value = (Options, String, String)> {
     (any_options(), YEARS, YEARS).prop_flat_map(|(options, one, other)| {
         let lang: &'static Lang = lang_for(options.language);
@@ -241,6 +242,7 @@ fn lists() -> impl Strategy<Value = (Options, String, String)> {
             3 => (1_u8..=31, months()).prop_map(|(day, month)| format!("{day} {month}")),
             1 => (1_u8..=12).prop_map(|month| format!("XXXX-{month:02}")),
             3 => years().prop_map(|year| format!("{year}")),
+            1 => (years(), 1_u8..=4).prop_map(|(year, digits)| format!("{year}S{digits}")),
             3 => (months(), years()).prop_map(|(month, year)| format!("{month} {year}")),
             1 => atom_or_edtf(options),
         ];
@@ -570,7 +572,7 @@ fn one_of_range(outcome: &Outcome) -> Option<(i64, i64)> {
     };
     match (set.kind(), set.elements()) {
         (SetKind::OneMember, &[SetElement::Range(range)]) => {
-            Some((range.start().year().value()?, range.end().year().value()?))
+            Some((range.start().year().exact()?, range.end().year().exact()?))
         }
         _ => None,
     }

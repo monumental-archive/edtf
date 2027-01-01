@@ -362,9 +362,27 @@ impl Year {
 
     /// The numeric year value, when every digit is specified. `None` for a
     /// masked year; every other year's value fits `i64` (decision D30).
+    ///
+    /// For a year with significant digits this is the estimate: 1950 for
+    /// `1950S2`, "some year between 1900 and 1999, estimated to be 1950"
+    /// (ISO 8601-2 §4.7.4). [`Year::exact`] says whether it is the one year
+    /// meant.
     #[must_use = "this only reads the number: that the year is masked is told by the `None` alone"]
     pub const fn value(&self) -> Option<i64> {
         self.value
+    }
+
+    /// The one year this names, or `None` when it may be any of several.
+    ///
+    /// A year names several when a digit is unspecified (`195X`), or when it
+    /// has fewer significant digits than its form writes (`1950S2`). With as
+    /// many as it writes, it names one (`1950S4` is 1950).
+    #[must_use = "this only reads the one year: that it may be several is told by the `None` alone"]
+    pub const fn exact(&self) -> Option<i64> {
+        match self.significant_digits {
+            Some(count) if count < self.width() => None,
+            Some(_) | None => self.value,
+        }
     }
 
     /// True if any digit is unspecified (`X`).
@@ -1296,6 +1314,42 @@ mod tests {
             None,
             None,
         )
+    }
+
+    /// The year `text` is, by its value and by the one year it names.
+    fn value_and_exact(text: &str) -> Option<(Option<i64>, Option<i64>)> {
+        match Edtf::parse(text) {
+            Ok(Edtf::Date(date)) => Some((date.year().value(), date.year().exact())),
+            _ => None,
+        }
+    }
+
+    /// A year names one year when every digit is specified and significant;
+    /// `value` gives the estimate of one that does not.
+    #[test]
+    fn a_year_is_exact_when_every_digit_is_significant() {
+        for (text, value, exact) in [
+            ("1950", Some(1950), Some(1950)),
+            ("-1950", Some(-1950), Some(-1950)),
+            ("195X", None, None),
+            ("XXXX", None, None),
+            ("1950S1", Some(1950), None),
+            ("1950S2", Some(1950), None),
+            ("1950S3", Some(1950), None),
+            ("1950S4", Some(1950), Some(1950)),
+            ("-1950S2", Some(-1950), None),
+            // A zero is a digit its form writes.
+            ("0050S3", Some(50), None),
+            ("0050S4", Some(50), Some(50)),
+            ("Y17E7", Some(170_000_000), Some(170_000_000)),
+            ("Y171010000S3", Some(171_010_000), None),
+            ("Y171010000S9", Some(171_010_000), Some(171_010_000)),
+            // The digits of an exponential year are those of its value.
+            ("Y3388E2S3", Some(338_800), None),
+            ("Y3388E2S6", Some(338_800), Some(338_800)),
+        ] {
+            assert_eq!(value_and_exact(text), Some((value, exact)), "{text}");
+        }
     }
 
     /// A qualifier on the year alone is enough: it is the first of the

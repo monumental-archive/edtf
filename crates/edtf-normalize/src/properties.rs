@@ -1600,7 +1600,7 @@ pub fn observe_shared_year(
     let stated: Vec<Option<i64>> = dates
         .iter()
         .filter(|date| !month_without_year(date))
-        .map(|date| date.year().value())
+        .map(|date| date.year().exact())
         .collect();
     if stated.len() == dates.len() {
         return None;
