@@ -94,8 +94,8 @@ gets a documented note.
   values an expression denotes — `{1667,1668,1670..1672}` expands exactly
   as ISO 8601-2 §6.4 does, `156X` yields its ten years, `1985-0X-31` its
   five valid months, `XXXX-XX-XX` streams ~3.65M days without allocating.
-  Intervals and `..`-open elements are honestly `Unenumerable`
-  (semantics: D24–D29 in the spec notes).
+  Intervals, alone or in a set, and `..`-open elements are honestly
+  `Unenumerable` (semantics: D24–D29 in the spec notes).
 - **Canonical formatting**: `Display` renders the spec-preferred form
   (ISO 8601-2 §8.2.4) — `?2004-?06-?11` normalizes to `2004-06-11?`.
 - **Strict profile boundaries**: everything Annex A excludes is rejected —

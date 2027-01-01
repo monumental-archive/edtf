@@ -946,6 +946,17 @@ impl Interval {
     pub const fn end(&self) -> IntervalEndpoint {
         self.end
     }
+
+    /// Whether the date of either endpoint satisfies `f`.
+    fn any_date<F>(&self, f: F) -> bool
+    where
+        F: Fn(&Date) -> bool,
+    {
+        [self.start, self.end]
+            .iter()
+            .filter_map(IntervalEndpoint::date)
+            .any(f)
+    }
 }
 
 /// D18: `a` cannot precede-or-touch `b` — its earliest possible day is later
@@ -1066,12 +1077,17 @@ impl RangeItem {
     }
 }
 
-/// An element of a set (ISO 8601-2 §6.1, §6.2, §6.4).
+/// An element of a set: a date and time expression (ISO 8601-2 §6.1, §6.2;
+/// decision D9), or range notation (§6.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SetElement {
     /// A single date.
     Date(Date),
+    /// A date with time of day (A.4.3).
+    DateTime(DateTime),
+    /// A time interval (A.4.4). A `..` in it belongs to its endpoint (§10.6).
+    Interval(Interval),
     /// Range notation: `..date`, `date..` or `a..b`.
     Range(RangeItem),
 }
@@ -1160,7 +1176,7 @@ pub enum Edtf {
     DateTime(DateTime),
     /// A time interval.
     Interval(Interval),
-    /// A set of dates (level 2).
+    /// A set of dates, date-times and intervals (level 2).
     Set(Set),
     /// Range notation with no bracket around it (level 2).
     Range(Range),
@@ -1219,9 +1235,11 @@ impl Edtf {
         match self {
             Self::Date(d) => f(d),
             Self::DateTime(dt) => f(&dt.date),
-            Self::Interval(iv) => iv.start.date().is_some_and(&f) || iv.end.date().is_some_and(&f),
+            Self::Interval(iv) => iv.any_date(&f),
             Self::Set(s) => s.elements.iter().any(|e| match e {
                 SetElement::Date(d) => f(d),
+                SetElement::DateTime(dt) => f(&dt.date),
+                SetElement::Interval(iv) => iv.any_date(&f),
                 SetElement::Range(item) => item.open_date().is_some_and(&f),
             }),
             Self::Range(r) => r.items.iter().any(|i| i.open_date().is_some_and(&f)),

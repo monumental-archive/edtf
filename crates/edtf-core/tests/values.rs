@@ -112,6 +112,14 @@ fn one_member_sets_enumerate_their_candidates() {
 }
 
 #[test]
+fn a_date_time_member_yields_itself() {
+    assert_values(
+        "[1985-04-12T23:20:30,1990]",
+        &["1985-04-12T23:20:30", "1990"],
+    );
+}
+
+#[test]
 fn elements_enumerate_in_written_order_without_cross_element_dedup() {
     // 6.1: sets carry "no specified order" — written order is preserved,
     // and a value written twice is yielded twice (D29).
@@ -270,6 +278,9 @@ fn intervals_are_not_enumerable() {
         "1985-04-12/..",
         "/1985",
         "2004-06-01/2004-06-20",
+        "{1985/1990,2000}",
+        // The first element that cannot be enumerated names the reason.
+        "[1985/1990,2000..]",
     ] {
         assert_eq!(
             unenumerable(input),
@@ -298,6 +309,7 @@ fn unbounded_set_elements_are_not_enumerable() {
         "..1984",
         "1984..",
         "1670..1673,1984..",
+        "[2000..,1985/1990]",
     ] {
         assert_eq!(
             unenumerable(input),

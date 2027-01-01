@@ -13,24 +13,13 @@
 use edtf_core::{Edtf, level};
 use edtf_oracle::{Accepted, Observation, Reading, Rule, grammar, read};
 
-/// What the parser answers for a text a departure marks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Instead {
-    /// The parser refuses the text.
-    Refused,
-    /// The parser's level of the text is the level of its value.
-    LevelOfTheValue,
-}
-
-/// A place where the parser departs from the standard.
+/// A place where the parser departs from the standard: its level of a text is
+/// the level of the text's value.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct Departure {
     /// The rules whose use marks a text.
     pub rules: &'static [&'static Rule],
-    /// What the parser answers for a marked text.
-    pub instead: Instead,
     /// The issue that removes the departure.
     pub issue: &'static str,
     /// A text the parser and the reader disagree on.
@@ -38,14 +27,7 @@ pub struct Departure {
 }
 
 /// Every known departure.
-pub const DEPARTURES: [Departure; 2] = [
-    // 6.1 and 6.2 with 8601-1 3.1.3.1: a member that is no date.
-    Departure {
-        rules: &[&grammar::DATE_AND_TIME_MEMBER, &grammar::INTERVAL_MEMBER],
-        instead: Instead::Refused,
-        issue: "monumental-archive/edtf#626",
-        witness: "{1985/1990,2000}",
-    },
+pub const DEPARTURES: [Departure; 1] = [
     // A.6.6 with 8.4.4 and 8.4.5: a text qualified in parts whose value is
     // qualified as a whole.
     Departure {
@@ -54,7 +36,6 @@ pub const DEPARTURES: [Departure; 2] = [
             &grammar::YEAR_GROUP,
             &grammar::MONTH_GROUP,
         ],
-        instead: Instead::LevelOfTheValue,
         issue: "monumental-archive/edtf#629",
         witness: "?1985",
     },
@@ -72,15 +53,14 @@ fn is_marked(reading: &Reading<'_>, departure: &Departure) -> bool {
 /// refusal. `value_level` is that of its value, where the parser accepts it.
 fn expected(text: &str, departures: &[Departure], value_level: Option<u8>) -> Option<u8> {
     let reading = read(text)?;
-    departures
+    let departs = departures
         .iter()
-        .filter(|departure| is_marked(&reading, departure))
-        .try_fold(reading.level(), |level, departure| {
-            match departure.instead {
-                Instead::Refused => None,
-                Instead::LevelOfTheValue => Some(value_level.unwrap_or(level)),
-            }
-        })
+        .any(|departure| is_marked(&reading, departure));
+    Some(
+        value_level
+            .filter(|_| departs)
+            .unwrap_or_else(|| reading.level()),
+    )
 }
 
 /// What `edtf-core` answers for `text`, and what the reader answers for it

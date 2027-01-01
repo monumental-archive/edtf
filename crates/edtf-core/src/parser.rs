@@ -33,9 +33,9 @@ pub(crate) fn parse(input: &str) -> Result<Edtf, ParseError> {
     if matches!(input.as_bytes(), [b'{' | b'[', ..]) {
         parse_set(input)
     } else if let Some((start, end)) = input.split_once('/') {
-        parse_interval(input, start, end)
+        parse_interval(input, start, end).map(Edtf::Interval)
     } else if let Some((date, time)) = input.split_once('T') {
-        parse_datetime(input, date, time)
+        parse_datetime(input, date, time).map(Edtf::DateTime)
     } else if input.contains("..") {
         parse_range(input)
     } else {
@@ -370,25 +370,24 @@ fn parse_prefixed_year(mut c: Cur<'_>) -> Result<Date, ParseError> {
 
 // ---------------------------------------------------------------- datetime
 
-/// Parse the date-time `s` from the parts beside its first `T`.
-fn parse_datetime(s: &str, date_part: &str, time_part: &str) -> Result<Edtf, ParseError> {
-    let date = parse_plain_complete_date(date_part)?;
-    let time = parse_time(time_part, offset_in(s, time_part))?;
-    DateTime::new(date, time)
-        .map(Edtf::DateTime)
-        .map_err(|e| at(e, 0))
+/// Parse a date-time of `whole` from the parts beside its first `T`.
+fn parse_datetime(whole: &str, date_part: &str, time_part: &str) -> Result<DateTime, ParseError> {
+    let base = offset_in(whole, date_part);
+    let date = parse_plain_complete_date(date_part, base)?;
+    let time = parse_time(time_part, offset_in(whole, time_part))?;
+    DateTime::new(date, time).map_err(|e| at(e, base))
 }
 
 /// A date-time's date: a plain, complete, unqualified YYYY-MM-DD (Annex
 /// A.4.3), whose year may be negative as any four-digit year may (D17).
-fn parse_plain_complete_date(s: &str) -> Result<Date, ParseError> {
+fn parse_plain_complete_date(s: &str, base: usize) -> Result<Date, ParseError> {
     let (negative, unsigned) = s
         .strip_prefix('-')
         .map_or((false, s), |unsigned| (true, unsigned));
     let [y1, y2, y3, y4, b'-', m1, m2, b'-', d1, d2] = *unsigned.as_bytes() else {
-        return Err(err(0, "date-times require a complete YYYY-MM-DD date"));
+        return Err(err(base, "date-times require a complete YYYY-MM-DD date"));
     };
-    let year_off = offset_in(s, unsigned);
+    let year_off = base.saturating_add(offset_in(s, unsigned));
     let month_off = year_off.saturating_add(5);
     let day_off = year_off.saturating_add(8);
     // `None` would be an unspecified digit, so no other byte may pass as one.
@@ -399,7 +398,7 @@ fn parse_plain_complete_date(s: &str) -> Result<Date, ParseError> {
         })
     };
     let digits = [digit(0, y1)?, digit(1, y2)?, digit(2, y3)?, digit(3, y4)?];
-    let year = Year::new(YearKind::Standard { negative, digits }).map_err(|e| at(e, 0))?;
+    let year = Year::new(YearKind::Standard { negative, digits }).map_err(|e| at(e, base))?;
     let month = field(
         [digit(5, m1)?, digit(6, m2)?],
         Qualifier::default(),
@@ -486,20 +485,20 @@ fn parse_shift(mut c: Cur<'_>) -> Result<TimeShift, ParseError> {
 
 // ---------------------------------------------------------------- intervals
 
-/// Parse the interval `s` from the parts beside its first `/`.
-fn parse_interval(s: &str, start_str: &str, end_str: &str) -> Result<Edtf, ParseError> {
+/// Parse an interval of `whole` from the parts beside its first `/`.
+fn parse_interval(whole: &str, start_str: &str, end_str: &str) -> Result<Interval, ParseError> {
     if let Some(extra) = end_str.matches('/').next() {
         return Err(err(
-            offset_in(s, extra),
+            offset_in(whole, extra),
             "interval must contain exactly one '/'",
         ));
     }
-    let end_off = offset_in(s, end_str);
-    let start = parse_endpoint(s, start_str, true)?;
-    let end = parse_endpoint(s, end_str, false)?;
-    Interval::new(start, end).map(Edtf::Interval).map_err(|e| {
+    let start = parse_endpoint(whole, start_str, true)?;
+    let end = parse_endpoint(whole, end_str, false)?;
+    Interval::new(start, end).map_err(|e| {
         let misordered = e.message() == ValueError::INTERVAL_ORDER;
-        at(e, if misordered { end_off } else { 0 })
+        let refused = if misordered { end_str } else { start_str };
+        at(e, offset_in(whole, refused))
     })
 }
 
@@ -519,11 +518,12 @@ fn parse_endpoint(whole: &str, s: &str, is_start: bool) -> Result<IntervalEndpoi
         return parse_date_at(date, offset_in(whole, date)).map(IntervalEndpoint::OnOrBefore);
     }
     if let Some(date) = s.strip_suffix("..") {
+        let base = offset_in(whole, date);
         if is_start {
-            // A start opens the interval, so its length is an offset in it.
-            return Err(err(date.len(), ValueError::START_ON_OR_AFTER));
+            let dots = base.saturating_add(date.len());
+            return Err(err(dots, ValueError::START_ON_OR_AFTER));
         }
-        return parse_date_at(date, offset_in(whole, date)).map(IntervalEndpoint::OnOrAfter);
+        return parse_date_at(date, base).map(IntervalEndpoint::OnOrAfter);
     }
     parse_date_at(s, offset_in(whole, s)).map(IntervalEndpoint::Date)
 }
@@ -584,12 +584,22 @@ fn parse_list<T>(
         .collect()
 }
 
-/// Parse one element of the set `whole`: a date, or range notation.
+/// Parse one element of the set `whole`: a date, a date-time or an interval,
+/// each as it is read on its own (D9), or range notation.
+///
+/// An element that holds a solidus is an interval, so a `..` in it belongs
+/// to its endpoint (ISO 8601-2 §10.6). The dates of range notation are dates
+/// alone.
 fn parse_set_element(whole: &str, element: &str) -> Result<SetElement, ParseError> {
-    if let Some(item) = parse_range_item(whole, element)? {
-        return Ok(SetElement::Range(item));
+    if let Some((start, end)) = element.split_once('/') {
+        parse_interval(whole, start, end).map(SetElement::Interval)
+    } else if let Some(item) = parse_range_item(whole, element)? {
+        Ok(SetElement::Range(item))
+    } else if let Some((date, time)) = element.split_once('T') {
+        parse_datetime(whole, date, time).map(SetElement::DateTime)
+    } else {
+        parse_date_at(element, offset_in(whole, element)).map(SetElement::Date)
     }
-    parse_date_at(element, offset_in(whole, element)).map(SetElement::Date)
 }
 
 /// Parse one element of `whole` as range notation (ISO 8601-2 §6.3), or
@@ -876,5 +886,37 @@ mod tests {
             12,
         );
         assert_err("{1980,1986..1985}", "range end precedes range start", 12);
+    }
+
+    /// An interval and a date-time are read inside a set as they are on
+    /// their own (D9), and each of their errors is counted from the start of
+    /// the whole input.
+    #[test]
+    fn errors_in_a_member_are_positioned_in_the_whole_input() {
+        let month = ValueError::MONTH_RANGE;
+        assert_err("{1980,1985-13/1990}", month, 11);
+        assert_err("{1980,1985/1990-13}", month, 16);
+        assert_err("{1980,1990/1985}", ValueError::INTERVAL_ORDER, 11);
+        assert_err("{1980,../..}", ValueError::INTERVAL_UNDATED, 6);
+        assert_err("{1980,1985../1990}", ValueError::START_ON_OR_AFTER, 10);
+        assert_err("{1980,1985/..1990}", ValueError::END_ON_OR_BEFORE, 11);
+        assert_err(
+            "{1980,1985/1990/1995}",
+            "interval must contain exactly one '/'",
+            15,
+        );
+        let plain = "date-times require a plain all-digit date";
+        assert_err(
+            "{1980,1985-04T10:00:00}",
+            "date-times require a complete YYYY-MM-DD date",
+            6,
+        );
+        assert_err("{1980,19X5-04-12T10:00:00}", plain, 8);
+        assert_err("{1980,1985-13-12T10:00:00}", month, 11);
+        assert_err("{1980,1985-04-31T10:00:00}", ValueError::DAY_RANGE, 14);
+        // A sign moves every component after it, and is where `-0000` sits.
+        assert_err("{1980,-1985-13-12T10:00:00}", month, 12);
+        assert_err("{1980,-0000-04-12T10:00:00}", ValueError::NEGATIVE_ZERO, 6);
+        assert_err("{1980,1985-04-12T24:00:00}", ValueError::HOUR, 17);
     }
 }

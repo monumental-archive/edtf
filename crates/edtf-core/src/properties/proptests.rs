@@ -394,8 +394,10 @@ fn range_item() -> impl Strategy<Value = Built<RangeItem>> {
 
 fn set_element() -> impl Strategy<Value = Built<SetElement>> {
     prop_oneof![
-        1 => date().prop_map(|built| built.map(SetElement::Date)),
-        1 => range_item().prop_map(|built| built.map(SetElement::Range)),
+        5 => date().prop_map(|built| built.map(SetElement::Date)),
+        1 => datetime().prop_map(|built| built.map(SetElement::DateTime)),
+        2 => interval().prop_map(|built| built.map(SetElement::Interval)),
+        5 => range_item().prop_map(|built| built.map(SetElement::Range)),
     ]
 }
 
@@ -577,6 +579,8 @@ fn mutated_valid_input() -> impl Strategy<Value = String> {
         "{..1983-12-31,1984-10-10..1984-11-01,1984-11-05..}",
         "..1983-12-31,1984-10-10..1984-11-01,1984-11-05..",
         "[1667,1760-12]",
+        "{..1985/1990~,2000}",
+        "[1985-04-12T23:20:30,1990]",
         "1985-04-12~/",
         "2001-24",
         "X*", // near-miss of explicit-form syntax
@@ -820,7 +824,7 @@ fn build_values(
     dates: &[DateArgs; 4],
     (year, month, day, qualifier): (i64, u8, u8, Qualifier),
     (hour, minute, second, shift_form, minutes, hours_only): (u8, u8, u8, u8, i16, bool),
-    (start_form, end_form, all, members): (u8, u8, bool, [bool; 4]),
+    (start_form, end_form, all, members): (u8, u8, bool, [bool; 6]),
 ) -> Vec<Edtf> {
     let [d0, d1, d2, d3] = dates.map(build_date);
     let mut out: Vec<Edtf> = [d0, d1, d2, d3]
@@ -843,12 +847,11 @@ fn build_values(
         1 => Ok(Some(TimeShift::UTC)),
         _ => TimeShift::offset(minutes, hours_only).map(Some),
     };
-    if let (Some(date), Ok(shift)) = (plain, built_shift) {
-        if let Ok(dt) = Time::new(hour, minute, second, shift).and_then(|t| DateTime::new(date, t))
-        {
-            out.push(Edtf::DateTime(dt));
-        }
-    }
+    let datetime = plain.zip(built_shift.ok()).and_then(|(date, shift)| {
+        let time = Time::new(hour, minute, second, shift).ok()?;
+        DateTime::new(date, time).ok()
+    });
+    out.extend(datetime.map(Edtf::DateTime));
 
     let endpoint = |form: u8, date: Option<Date>| match (form, date) {
         (0, Some(x)) => IntervalEndpoint::Date(x),
@@ -857,12 +860,11 @@ fn build_values(
         (3, _) => IntervalEndpoint::Unknown,
         _ => IntervalEndpoint::Open,
     };
-    if let Ok(iv) = Interval::new(endpoint(start_form, d0), endpoint(end_form, d1)) {
-        out.push(Edtf::Interval(iv));
-    }
+    let interval = Interval::new(endpoint(start_form, d0), endpoint(end_form, d1)).ok();
+    out.extend(interval.map(Edtf::Interval));
 
     let span = d2.zip(d3).and_then(|(a, b)| RangeSpan::new(a, b).ok());
-    let [keep_date, keep_items @ ..] = members;
+    let [keep_date, keep_datetime, keep_interval, keep_items @ ..] = members;
     let items: Vec<RangeItem> = [
         d1.map(RangeItem::OnOrBefore),
         d2.map(RangeItem::OnOrAfter),
@@ -872,12 +874,15 @@ fn build_values(
     .zip(keep_items)
     .filter_map(|(item, keep)| item.filter(|_| keep))
     .collect();
-    let elements: Vec<SetElement> = d0
-        .filter(|_| keep_date)
-        .map(SetElement::Date)
-        .into_iter()
-        .chain(items.iter().copied().map(SetElement::Range))
-        .collect();
+    let elements: Vec<SetElement> = [
+        d0.filter(|_| keep_date).map(SetElement::Date),
+        datetime.filter(|_| keep_datetime).map(SetElement::DateTime),
+        interval.filter(|_| keep_interval).map(SetElement::Interval),
+    ]
+    .into_iter()
+    .flatten()
+    .chain(items.iter().copied().map(SetElement::Range))
+    .collect();
     if let Ok(range) = Range::new(items) {
         out.push(Edtf::Range(range));
     }
@@ -901,7 +906,7 @@ proptest! {
         dates in [date_args(), date_args(), date_args(), date_args()],
         plain in plain_date_args(),
         time in time_args(),
-        shape in (0_u8..=4, 0_u8..=4, any::<bool>(), any::<[bool; 4]>()),
+        shape in (0_u8..=4, 0_u8..=4, any::<bool>(), any::<[bool; 6]>()),
         day in (prop_oneof![any::<i64>(), -10_000_i64..=10_000], any::<u8>(), any::<u8>()),
     ) {
         let values = build_values(&dates, plain, time, shape);

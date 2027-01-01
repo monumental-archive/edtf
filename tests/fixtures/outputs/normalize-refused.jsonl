@@ -25,6 +25,7 @@
 {"lang":"en","input":"attic. 1802","reason":"outOfGrammar"}
 {"lang":"en","input":"attica 1802","reason":"outOfGrammar"}
 {"lang":"en","input":"before ..1850","reason":"outOfGrammar"}
+{"lang":"en","input":"before [1914/..]","reason":"outOfGrammar"}
 {"lang":"en","input":"before {1667,1668}","reason":"outOfGrammar"}
 {"lang":"en","input":"birthday in 1872","reason":"outOfGrammar"}
 {"lang":"en","input":"day in 1872","reason":"outOfGrammar"}

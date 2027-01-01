@@ -169,6 +169,16 @@ fn interval_and_set_bounds() {
         "infinity",
     );
     assert_bounds("{1961-12,1960}", "1960-01-01", "1961-12-31"); // order-independent
+    assert_bounds("{1985/1990,2000}", "1985-01-01", "2000-12-31");
+    assert_bounds("[1985-04-12T23:20:30,1984]", "1984-01-01", "1985-04-12");
+    // An open end is an infinity, and an unknown one leaves its side of the
+    // whole set unknown, whatever stands beside it (D30).
+    assert_bounds("{1985/..,2000}", "1985-01-01", "infinity");
+    assert_bounds("{2000,../1985}", "-infinity", "2000-12-31");
+    assert_bounds("{1985/,2000}", "1985-01-01", "unknown");
+    assert_bounds("{2000,/1985}", "unknown", "2000-12-31");
+    assert_bounds("{1985/,2000..}", "1985-01-01", "unknown");
+    assert_bounds("{..2000,/1985}", "unknown", "2000-12-31");
 }
 
 #[test]

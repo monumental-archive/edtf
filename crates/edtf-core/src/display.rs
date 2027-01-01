@@ -186,6 +186,8 @@ impl Display for SetElement {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Date(d) => d.fmt(f),
+            Self::DateTime(dt) => dt.fmt(f),
+            Self::Interval(iv) => iv.fmt(f),
             Self::Range(item) => item.fmt(f),
         }
     }
