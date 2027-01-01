@@ -75,6 +75,8 @@
 {"lang":"en","input":"1914-18","out":[{"edtf":"1914/1918","level":0,"notes":[{"name":"elidedEndYear","decision":"N4"}]}]}
 {"lang":"en","input":"1914-1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"en","input":"1914-21","out":[{"edtf":"1914-21","level":1,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1914/1921","level":0,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
+{"lang":"en","input":"1914-21? at the earliest","out":[{"edtf":"[1914-21?..]","level":2,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"},{"name":"beforeAfter","decision":"N8"}]},{"edtf":"[1914?..]","level":2,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"},{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"1914-21?","out":[{"edtf":"1914-21?","level":1,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1914?/1921?","level":1,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"},{"name":"qualifierDistributed","decision":"N10"}]}]}
 {"lang":"en","input":"1914‐1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"en","input":"1914‑1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"en","input":"1914‒1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
@@ -393,6 +395,7 @@
 {"lang":"ru","input":"1914 － 1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"ru","input":"1914-1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"ru","input":"1914-21","out":[{"edtf":"1914-21","level":1,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1914/1921","level":0,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
+{"lang":"ru","input":"1914-21?","out":[{"edtf":"1914-21?","level":1,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1914?/1921?","level":1,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"},{"name":"qualifierDistributed","decision":"N10"}]}]}
 {"lang":"ru","input":"1914‐1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"ru","input":"1914‑1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"ru","input":"1914‒1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}

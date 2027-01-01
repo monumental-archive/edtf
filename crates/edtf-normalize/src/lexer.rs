@@ -445,13 +445,14 @@ fn read_edtf(text: &str, lang: &Lang) -> Option<(Edtf, bool)> {
     Some((Edtf::parse(&folded).ok()?, true))
 }
 
-/// Whether `text` is `NNNN-NN` with a sub-year code 21 to 41 that is also
-/// an elided end year ("1914-21").
+/// Whether `text`, without one trailing symbol, is `NNNN-NN` with a sub-year
+/// code 21 to 41 that is also an elided end year ("1914-21", "1914-21?").
 ///
 /// It is no EDTF token: the range grammar reads its hyphen, and gives both
 /// readings where a span may stand (N13).
 fn collides(text: &str) -> bool {
-    let (year, rest) = cut_while(text, |c| !is_hyphen(c));
+    let code = text.strip_suffix(is_symbol).unwrap_or(text);
+    let (year, rest) = cut_while(code, |c| !is_hyphen(c));
     let Some((start, end)) = digits(year).zip(rest.strip_prefix(is_hyphen).and_then(digits)) else {
         return false;
     };
@@ -757,9 +758,8 @@ impl<'text> Lexer<'text, '_> {
 ///
 /// A text ends where an arm may cut: before a hyphen or at the word's end,
 /// with its trailing symbols or without them. A date that is no unit holds
-/// one hyphen token at most, its sign ("-0044") or the one before a
-/// colliding code ("1914-21?"), so two ends are enough; a `whole` word may
-/// be an interval, which holds more.
+/// one hyphen token at most, its sign ("-0044", "Y-17000"), so two ends are
+/// enough; a `whole` word may be an interval, which holds more.
 fn written(text: &str, tokens: &[Token<'_>], whole: bool, lang: &Lang) -> Vec<Written> {
     let len = tokens.len();
     let hyphens = tokens
@@ -1201,9 +1201,11 @@ mod tests {
                 vec![(1, text("1984"), false), (2, text("1984?"), false)],
             ),
             ("y-17000", vec![(3, text("Y-17000"), true)]),
+            // A colliding code is no EDTF token, marked or not (N13).
+            ("1914-21?", vec![(1, text("1914"), false)]),
             (
-                "1914-21?",
-                vec![(1, text("1914"), false), (4, text("1914-21?"), false)],
+                "1985-21?",
+                vec![(1, text("1985-21"), false), (2, text("1985-21?"), false)],
             ),
             // An interval's own hyphens may still separate a range.
             (
