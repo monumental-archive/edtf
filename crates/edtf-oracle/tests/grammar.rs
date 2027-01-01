@@ -195,6 +195,8 @@ fn a_negative_year_has_unspecified_digits() {
     // No completion is -0000, so the last is -0001 (D2).
     assert_read(&["-0001/-000X", "-000X/-0009", "-000X/0000", "-01XX/-0199"]);
     assert_refused(&["0000/-000X", "-000X/-0010", "-0099/-01XX"]);
+    // Without the sign, 0000 is one (8601-1 4.3.2).
+    assert_read(&["000X/0000", "XXXX/0000"]);
 }
 
 #[test]
