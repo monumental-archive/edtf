@@ -6,17 +6,24 @@
 //!
 //! SQL surface:
 //! - `edtf_valid(text) → boolean`
-//! - `edtf_level(text) → integer` (0/1/2, NULL if invalid)
-//! - `edtf_canonical(text) → text` (spec-preferred form, NULL if invalid)
+//! - `edtf_level(text) → integer` (0/1/2)
+//! - `edtf_canonical(text) → text` (spec-preferred form)
 //! - `edtf_min(text) → date` / `edtf_max(text) → date` — earliest/latest
 //!   calendar day, converted as a day count (the bound's Julian Day Number),
 //!   so astronomical year 0 is 1 BC. Open ends map to `-infinity`/`infinity`;
 //!   a day before Postgres's floor (4714-11-24 BC) saturates to `-infinity`
-//!   and one past its ceiling (5874897-12-31) to `infinity`; only an unknown
-//!   end is NULL.
+//!   and one past its ceiling (5874897-12-31) to `infinity`; an unknown end
+//!   is NULL.
 //! - `edtf_relation(text, text) → text[]` — three-valued temporal relation: one
 //!   entry per non-impossible relation, `definitely_<r>` when it holds for
 //!   every completion, `possibly_<r>` otherwise.
+//!
+//! For invalid input `edtf_valid` returns false and every other function
+//! NULL.
+//!
+//! The extension needs a database whose encoding is UTF-8, because its
+//! functions read text as UTF-8. `CREATE EXTENSION` and
+//! `ALTER EXTENSION … UPDATE` refuse a database in any other encoding.
 //!
 //! What a function returns for an input an earlier release accepted is
 //! public API: changing one is a major version ([Stability]).

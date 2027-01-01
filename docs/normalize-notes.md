@@ -194,7 +194,15 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   equal fields make it irrelevant; `Options::numeric_order` (the form's
   locale) resolves it; the *language's* convention resolves it (Russian
   `12.04.1985` is day-first by national convention). Year-first
-  (`1985/04/12`) is inherently unambiguous. Bare two-digit years
+  (`1985/04/12`) is inherently unambiguous. A month and a day are one or
+  two digits, in every order and beside a month's name: ISO 8601-1 4.3.5
+  writes the day of the month as "a two-digit ordinal number", and one
+  digit is read because prose writes it ("1985-4-1" is `1985-04-01`). A
+  field of three digits or more is neither, whatever its value, so
+  "1985/04/0012" and "1985/0004/12" are refused. After a year and month
+  it can be the end year of a range (N4): "0001-04-0012" is
+  `0001-04/0012`, and "1985-04-0012", a reversed range, is refused as
+  "1985-04 - 0012" is. Bare two-digit years
   ("12/04/85", "90") are not adopted: the century is unknowable. A month
   number and a four-digit year joined by a hyphen read as they do with a
   solidus, in either order: "9-1989", "09-1989" and "1989-9" are
