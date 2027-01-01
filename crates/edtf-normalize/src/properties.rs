@@ -126,9 +126,10 @@ pub type Forms = Vec<(String, Answer)>;
 /// the first year of a default century, as the wasm binding takes them.
 ///
 /// `None` where one of them is no such name; a test holds that the fuzz
-/// target draws none. The target's options come from here, since outside this crate [`Options`] has no struct literal to
-/// name every field in: an option added there does not compile here until it
-/// is a parameter, nor in the target until it is drawn.
+/// target draws none. The target's options come from here, since outside this
+/// crate [`Options`] has no struct literal to name every field in: an option
+/// added there does not compile here until it is a parameter, nor in the
+/// target until it is drawn.
 #[must_use]
 pub fn named_options(
     language: &str,
