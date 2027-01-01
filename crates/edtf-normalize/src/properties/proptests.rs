@@ -198,8 +198,10 @@ fn optioned() -> impl Strategy<Value = (Options, String)> {
     })
 }
 
-/// A language and two lists of dates in it, most of which state one of two
-/// years or none: stated years agree in some lists and disagree in others.
+/// A language and two lists of dates in it.
+///
+/// Most dates state one of two years or none, so stated years agree in some
+/// lists and disagree in others.
 fn lists() -> impl Strategy<Value = (Language, String, String)> {
     (language(), YEARS, YEARS).prop_flat_map(|(language, one, other)| {
         let lang: &'static Lang = lang_for(language);

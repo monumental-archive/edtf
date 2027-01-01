@@ -747,8 +747,10 @@ fn combinations(left: &str, right: &str, language: Language) -> usize {
 }
 
 /// Every "or" form of `left` and `right`, read, with the set they should
-/// give, when each reads alone as one reading a one-of set can hold and every
-/// alternative of both, as written, states its year; `None` otherwise.
+/// give.
+///
+/// `None` unless each reads alone as one reading a one-of set can hold, and
+/// every alternative of both, as written, states its year.
 ///
 /// A side can read as a set of dated dates and still hold an alternative
 /// without a year: "12 January or 0957" is `[0957-01-12,0957]`. What such an
@@ -1526,8 +1528,9 @@ pub struct SharedYearObservation {
     pub forms: Forms,
 }
 
-/// What a list of `dates` gives with `year` written on each that has none. A
-/// year can make one of them impossible: 29 February in a common year.
+/// What a list of `dates` gives with `year` written on each that has none.
+///
+/// A year can make one of them impossible: 29 February in a common year.
 fn with_year(dates: &[Date], year: i64) -> Answer {
     let written: Option<Vec<SetElement>> = dates
         .iter()
