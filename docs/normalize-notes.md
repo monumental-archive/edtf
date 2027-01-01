@@ -530,20 +530,23 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   readings are too many to list (N19);
   before and after compose, a qualifier at the operand's edge carried
   through (N8); case and whitespace never change an answer (N18); every
-  emitted string re-reads as itself (N13); an option changes only what
-  it resolves (N5, N6); no `XXXX` beside a stated year (N9); every
-  reading is canonical, reparses to its value and is reported once;
-  letters beside a century word are a century exactly when they are a
-  Roman numeral by its form (N15); and alternatives without a year take
-  the one the others state, or the list is refused when those do not state
-  one year (N16). The proptest engine
-  (`src/properties/proptests.rs`) builds its atoms from every row of
-  every language's tables and its compositions from every range pair,
-  "or" word and before/after phrase, so a new row or language is covered
-  without a new test; the `normalize` fuzz target drives the same checks
-  over arbitrary input. The constructive tests live there too: for every
-  century 2 to 20, century parts partition ISO's century exactly as
-  one-of ranges, and BC arithmetic.
+  emitted string re-reads as itself (N13); an option changes only what it
+  resolves, whatever the other options are (N5, N6); no `XXXX` beside a
+  stated year (N9); every reading is canonical, reparses to its value and
+  is reported once; letters beside a century word are a century exactly
+  when they are a Roman numeral by its form (N15); and alternatives
+  without a year take the one the others state, or the list is refused
+  when those do not state one year (N16). The proptest engine
+  (`src/properties/proptests.rs`) builds its atoms from every row of every
+  language's tables and its compositions from every range pair, "or" word
+  and before/after phrase, so a new row or language is covered without a
+  new test. No rule has options of its own: each takes those it runs
+  under, and the engine draws them whole, any language, any numeric order
+  or none, and any of the hundred default centuries or none. The
+  `normalize` fuzz target takes the same options from its input, with the
+  text, and drives the same checks over them. The constructive tests live
+  there too: for every century 2 to 20, century parts partition ISO's
+  century exactly as one-of ranges, and BC arithmetic.
 - `src/outputs.rs` — the outputs record (`tests/fixtures/outputs/`): what
   every row of every language's tables reads as, with the inputs no row
   yields from `tests/fixtures/natlang/normalize-inputs.json`. Every note,

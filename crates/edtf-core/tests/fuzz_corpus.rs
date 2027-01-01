@@ -6,12 +6,15 @@
 //! The EDTF seed set is every `edtf` string in the legacy conformance
 //! corpus, every key of the golden snapshot, and every example and invalid
 //! case of the `LoC` interop corpus: the inputs the rest of this suite
-//! already knows are interesting. The prose seed set adds every `input` of
-//! the normaliser's outputs record, read or refused, in every language
-//! (#525), so the record and the corpus hold the same prose. Each target in
-//! [`TARGETS`] must carry each seed of its set as the exact content of some
-//! file in `fuzz/corpus/<target>/`; files beyond the seed set (crash
-//! regressions and inputs the fuzzer found) are allowed.
+//! already knows are interesting. A seed of the normaliser's target is a
+//! text and the options it is read under, in the form `normalize_input`
+//! defines (#558): each EDTF string under the defaults of each language, and
+//! every `input` of the normaliser's outputs record, read or refused, under
+//! the language and options of its line (#525), so the record and the corpus
+//! hold the same prose. Each target in [`TARGETS`] must carry each seed of
+//! its set as the exact content of some file in `fuzz/corpus/<target>/`;
+//! files beyond the seed set (crash regressions and inputs the fuzzer found)
+//! are allowed.
 //!
 //! Run with `EDTF_WRITE_FUZZ_CORPUS=1` and this test is also the writer:
 //! it adds each missing seed, named by the FNV-1a 64 hash of its bytes, and
@@ -22,6 +25,8 @@ extern crate alloc;
 
 #[path = "support/corpus.rs"]
 pub mod corpus;
+#[path = "support/normalize_input.rs"]
+pub mod normalize_input;
 #[path = "support/seeds.rs"]
 pub mod seeds;
 
@@ -32,16 +37,19 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use corpus::{at, text};
+use arbitrary::{self, Arbitrary as _, Unstructured};
+use corpus::at;
+use normalize_input::{Input, LANGUAGES, Language, NUMERIC_ORDERS, NumericOrder, centuries};
 use seeds::edtf_strings;
-use serde_json::Value;
+use serde::Deserialize;
 
 /// Which seed set a fuzz target's corpus must hold.
 #[derive(Clone, Copy)]
 enum Seeds {
     /// EDTF strings: the targets that drive the parser.
     Edtf,
-    /// EDTF strings and natural-language prose: the normaliser's target.
+    /// EDTF strings and natural-language prose, each with the options it is
+    /// read under: the normaliser's target.
     Prose,
 }
 
@@ -67,23 +75,83 @@ fn committed_corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus")
 }
 
-/// The prose seed set: the EDTF seeds plus every input of the normaliser's
-/// outputs record.
+/// A line of the normaliser's outputs record: what was read, and not what it
+/// gave.
+#[derive(Deserialize)]
+struct RecordLine {
+    /// The language's tag.
+    lang: String,
+    /// The prose.
+    input: String,
+    /// The options, where they are not the defaults.
+    #[serde(default)]
+    options: Choices,
+}
+
+/// The options of a line, by the wasm binding's names.
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Choices {
+    /// The name of the numeric order.
+    numeric_order: Option<String>,
+    /// The first year of the default century.
+    default_century: Option<u16>,
+}
+
+/// The seed a line of the outputs record holds.
 ///
 /// # Errors
 ///
-/// A file of the record cannot be read, or one of its lines is not JSON or
-/// has no input; the error names the file.
-fn prose_seeds(edtf: &BTreeSet<String>) -> io::Result<BTreeSet<String>> {
+/// The line is not JSON, or it names a language or an option that
+/// [`Input`] does not have; the error quotes the line.
+fn record_seed(line: &str) -> io::Result<Vec<u8>> {
+    let unknown = |what: &str| io::Error::other(format!("no such {what}: {line}"));
+    let case: RecordLine =
+        serde_json::from_str(line).map_err(|err| io::Error::other(format!("{err}: {line}")))?;
+    Input {
+        language: match case.lang.as_str() {
+            "en" => Language::English,
+            "ru" => Language::Russian,
+            _ => return Err(unknown("language")),
+        },
+        numeric_order: match case.options.numeric_order.as_deref() {
+            None => None,
+            Some("dayFirst") => Some(NumericOrder::DayFirst),
+            Some("monthFirst") => Some(NumericOrder::MonthFirst),
+            Some(_) => return Err(unknown("numeric order")),
+        },
+        default_century: case.options.default_century,
+        text: &case.input,
+    }
+    .bytes()
+    .ok_or_else(|| unknown("century"))
+}
+
+/// The prose seed set: each EDTF seed under the defaults of each language,
+/// and every line of the normaliser's outputs record.
+///
+/// # Errors
+///
+/// A file of the record cannot be read, or one of its lines gives no seed
+/// ([`record_seed`]); the error names the file.
+fn prose_seeds(edtf: &BTreeSet<String>) -> io::Result<BTreeSet<Vec<u8>>> {
     let outputs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/outputs");
-    let mut seeds = edtf.clone();
+    let mut seeds = BTreeSet::new();
+    for language in LANGUAGES {
+        for text in edtf {
+            let input = Input {
+                language,
+                numeric_order: None,
+                default_century: None,
+                text,
+            };
+            seeds.extend(input.bytes());
+        }
+    }
     for name in ["normalize.snapshot.jsonl", "normalize-refused.jsonl"] {
         let path = outputs.join(name);
         for line in fs::read_to_string(&path).map_err(at(&path))?.lines() {
-            let case: Value = serde_json::from_str(line).map_err(|err| at(&path)(err.into()))?;
-            let input = text(&case, "input")
-                .ok_or_else(|| at(&path)(io::Error::other(format!("no input: {line}"))))?;
-            seeds.insert(input.to_owned());
+            seeds.insert(record_seed(line).map_err(at(&path))?);
         }
     }
     Ok(seeds)
@@ -99,8 +167,8 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
 }
 
 /// The file in `dir` that the writer gives `seed`.
-fn seed_path(dir: &Path, seed: &str) -> PathBuf {
-    dir.join(format!("{:016x}", fnv1a64(seed.as_bytes())))
+fn seed_path(dir: &Path, seed: &[u8]) -> PathBuf {
+    dir.join(format!("{:016x}", fnv1a64(seed)))
 }
 
 /// The contents of every file in `dir`; empty when `dir` does not exist.
@@ -134,26 +202,25 @@ fn contents(dir: &Path) -> io::Result<BTreeSet<Vec<u8>>> {
 /// which is a broken test environment and no verdict on the corpus.
 fn check(corpus: &Path, seeds: &BTreeSet<String>, write: bool) -> io::Result<Result<(), String>> {
     let prose = prose_seeds(seeds)?;
+    let edtf: BTreeSet<Vec<u8>> = seeds.iter().map(|seed| seed.clone().into_bytes()).collect();
     let mut errors = Vec::new();
     for (target, set) in TARGETS {
         let wanted = match set {
-            Seeds::Edtf => seeds,
+            Seeds::Edtf => &edtf,
             Seeds::Prose => &prose,
         };
         let dir = corpus.join(target);
         let present = contents(&dir)?;
-        for seed in wanted
-            .iter()
-            .filter(|seed| !present.contains(seed.as_bytes()))
-        {
+        for seed in wanted.difference(&present) {
+            let shown = String::from_utf8_lossy(seed);
             if !write {
-                errors.push(format!("seed {seed:?} is missing from {}", dir.display()));
+                errors.push(format!("seed {shown:?} is missing from {}", dir.display()));
                 continue;
             }
             let path = seed_path(&dir, seed);
             if let Ok(held) = fs::read(&path) {
                 errors.push(format!(
-                    "{} holds {:?}, not seed {seed:?}; refusing to overwrite",
+                    "{} holds {:?}, not seed {shown:?}; refusing to overwrite",
                     path.display(),
                     String::from_utf8_lossy(&held),
                 ));
@@ -210,7 +277,7 @@ fn a_deleted_seed_is_named_then_rewritten() {
     let seed = seeds.first().expect("the fixtures define seeds");
     let [(target, _), ..] = TARGETS;
     let dir = corpus.join(target);
-    let path = seed_path(&dir, seed);
+    let path = seed_path(&dir, seed.as_bytes());
     fs::remove_file(&path).expect("delete one seed file");
 
     let report = check(&corpus, &seeds, false)
@@ -235,7 +302,7 @@ fn a_taken_name_is_never_overwritten() {
     let corpus = scratch_copy("fuzz-corpus-taken").expect("the corpus copies");
     let seed = seeds.first().expect("the fixtures define seeds");
     let [(target, _), ..] = TARGETS;
-    let path = seed_path(&corpus.join(target), seed);
+    let path = seed_path(&corpus.join(target), seed.as_bytes());
     fs::write(&path, "not the seed").expect("plant other bytes");
 
     let report = check(&corpus, &seeds, true)
@@ -245,6 +312,84 @@ fn a_taken_name_is_never_overwritten() {
     assert!(report.contains("not the seed"), "{report}");
     assert!(report.contains(&format!("{seed:?}")), "{report}");
     assert_eq!(fs::read(&path).expect("planted file"), b"not the seed");
+}
+
+#[test]
+fn every_option_is_read_as_it_is_written() {
+    for language in LANGUAGES {
+        for numeric_order in NUMERIC_ORDERS {
+            for default_century in centuries() {
+                let input = Input {
+                    language,
+                    numeric_order,
+                    default_century,
+                    text: "circa 1920\n\u{437}\u{438}\u{43c}\u{430}",
+                };
+                let bytes = input.bytes().expect("the century is one");
+                assert_eq!(Input::arbitrary(&mut Unstructured::new(&bytes)), Ok(input));
+            }
+        }
+    }
+    assert_eq!(centuries().len(), 101, "none, and a hundred");
+    assert_eq!(centuries().last(), Some(Some(9900)));
+}
+
+#[test]
+fn a_text_that_is_not_utf8_is_no_input() {
+    assert_eq!(
+        Input::arbitrary(&mut Unstructured::new(b"\0\0\x001985\xff")),
+        Err(arbitrary::Error::IncorrectFormat)
+    );
+}
+
+#[test]
+fn a_line_of_the_record_is_a_seed_under_its_options() {
+    for (line, seed) in [
+        (r#"{"lang":"en","input":"1985","out":[]}"#, "\0\0\x001985"),
+        (
+            r#"{"lang":"ru","input":"x","reason":"outOfGrammar"}"#,
+            "\u{1}\0\0x",
+        ),
+        (
+            r#"{"lang":"en","input":"x","options":{"numericOrder":"dayFirst"}}"#,
+            "\0\u{1}\0x",
+        ),
+        (
+            r#"{"lang":"en","input":"x","options":{"numericOrder":"monthFirst","defaultCentury":1900}}"#,
+            "\0\u{2}\u{14}x",
+        ),
+    ] {
+        assert_eq!(
+            record_seed(line).expect("the line is known"),
+            seed.as_bytes()
+        );
+    }
+}
+
+#[test]
+fn a_line_the_corpus_cannot_write_is_an_error() {
+    for (line, finding) in [
+        (r#"{"lang":"fr","input":"x"}"#, "no such language"),
+        (
+            r#"{"lang":"en","input":"x","options":{"numericOrder":"yearFirst"}}"#,
+            "no such numeric order",
+        ),
+        (
+            r#"{"lang":"en","input":"x","options":{"defaultCentury":1950}}"#,
+            "no such century",
+        ),
+        (
+            r#"{"lang":"en","input":"x","options":{"calendar":"julian"}}"#,
+            "unknown field `calendar`",
+        ),
+        (r#"{"lang":"en"}"#, "missing field `input`"),
+    ] {
+        let report = record_seed(line).expect_err("no seed").to_string();
+        assert!(
+            report.contains(finding) && report.contains(line),
+            "{report}"
+        );
+    }
 }
 
 #[test]
