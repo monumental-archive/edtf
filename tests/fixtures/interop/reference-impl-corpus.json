@@ -3,7 +3,7 @@
     "edtf.js": "https://github.com/inukshuk/edtf.js — test/parser.js and companion test files at commit 042e298a (2026-03-28), BSD-2-Clause. Levels in 'their_level' are edtf.js's own claims.",
     "python-edtf": "https://github.com/ixc/python-edtf — tests/test_parser.py at commit cd67a9d6 (2026-03-12), MIT. python-edtf does not classify levels."
   },
-  "note": "Interop corpus drawn from the test suites of the reference implementations the ecosystem runs (issue #12). Rules: ISO 8601-2:2019 Annex A wins on any disagreement; every divergence is a D-decision in docs/spec-notes.md; implementation-specific extensions are recorded in must_reject, not adopted. 'accepts' = both they and we accept ('our_level' is the ISO-derived level, 'their_level' recorded when edtf.js claims differently — D5 covers the mask-shape level splits). 'rejects' = agreement on invalid input. 'must_reject' = they accept, ISO rejects (the ism named per case). 'we_accept_they_reject' = we accept with ISO backing where a reference implementation refuses (the direct-evidence divergences).",
+  "note": "Interop corpus drawn from the test suites of the reference implementations the ecosystem runs (issue #12). Rules: ISO 8601-2:2019 Annex A wins on any disagreement; every divergence is a D-decision in docs/spec-notes.md or cites the clause that decides it; implementation-specific extensions are recorded in must_reject, not adopted. 'accepts' = both they and we accept ('our_level' is the ISO-derived level, 'their_level' recorded when edtf.js claims differently — D5 covers the mask-shape level splits). 'rejects' = agreement on invalid input. 'must_reject' = they accept, ISO rejects (the ism named per case). 'we_accept_they_reject' = we accept with ISO backing where a reference implementation refuses (the direct-evidence divergences).",
   "accepts": [
     { "edtf": "0409", "sources": ["edtf.js"], "our_level": 0 },
     { "edtf": "0023", "sources": ["edtf.js"], "our_level": 0 },
@@ -333,7 +333,7 @@
     {
       "edtf": "2004-06-XX/2004-07-03",
       "sources": ["edtf.js", "python-edtf"],
-      "our_level": 2
+      "our_level": 1
     },
     { "edtf": "1800/1X01", "sources": ["edtf.js"], "our_level": 2 },
 
@@ -509,16 +509,6 @@
       "edtf": "2016-05-02T12:00:00-00",
       "sources": ["edtf.js"],
       "reason": "D4: negative zero shift"
-    },
-    {
-      "edtf": "2016-05-02T12:00:00+14:01",
-      "sources": ["edtf.js"],
-      "reason": "D15: shift beyond +14:00"
-    },
-    {
-      "edtf": "2016-05-02T12:00:00+15",
-      "sources": ["edtf.js"],
-      "reason": "D15: shift beyond +14:00"
     },
     {
       "edtf": "Y9999",
@@ -751,20 +741,32 @@
       "edtf": "2016-05-02T12:00:00-12:01",
       "sources": ["edtf.js"],
       "our_level": 0,
-      "decision": "D15",
-      "note": "shift bound is symmetric |shift| <= 14:00 here; edtf.js bounds shifts to [-12:00, +14:00]"
+      "decision": "ISO 8601-1 4.3.13",
+      "note": "a shift is an hour of 00 to 23 and a minute of 00 to 59 with its sign; edtf.js bounds shifts to [-12:00, +14:00]"
     },
     {
       "edtf": "2016-05-02T12:00:00-13:00",
       "sources": ["edtf.js"],
       "our_level": 0,
-      "decision": "D15"
+      "decision": "ISO 8601-1 4.3.13"
     },
     {
       "edtf": "2016-05-02T12:00:00-14:00",
       "sources": ["edtf.js"],
       "our_level": 0,
-      "decision": "D15"
+      "decision": "ISO 8601-1 4.3.13"
+    },
+    {
+      "edtf": "2016-05-02T12:00:00+14:01",
+      "sources": ["edtf.js"],
+      "our_level": 0,
+      "decision": "ISO 8601-1 4.3.13"
+    },
+    {
+      "edtf": "2016-05-02T12:00:00+15",
+      "sources": ["edtf.js"],
+      "our_level": 0,
+      "decision": "ISO 8601-1 4.3.13"
     },
     {
       "edtf": "2012-21/2012-22",

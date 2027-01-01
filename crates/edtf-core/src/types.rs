@@ -95,14 +95,12 @@ impl ValueError {
     pub(crate) const SUB_YEAR_DAY: &'static str = "sub-year groupings cannot carry a day";
     /// D11: a day has at least one valid calendar completion.
     pub(crate) const DAY_RANGE: &'static str = "day is out of range for the month";
-    /// ISO 8601-1 5.3.1: hours run 00-23.
+    /// ISO 8601-1 4.3.8: an hour, of the day or of a shift, runs 00-23.
     pub(crate) const HOUR: &'static str = "hour must be 00-23 (24 is not allowed)";
-    /// Minutes run 00-59.
+    /// ISO 8601-1 4.3.9: a minute, of the day or of a shift, runs 00-59.
     pub(crate) const MINUTE: &'static str = "minute must be 00-59";
     /// D3: seconds run 00-60, 60 admitting a leap second.
     pub(crate) const SECOND: &'static str = "second must be 00-60";
-    /// ISO 8601-1 4.3.13: a shift from UTC is at most fourteen hours.
-    pub(crate) const SHIFT_RANGE: &'static str = "time shift exceeds \u{b1}14:00";
     /// An hours-only shift (`±hh`) has no minutes to spell.
     pub(crate) const SHIFT_HOURS_ONLY: &'static str = "an hours-only time shift has no minutes";
     /// A.4.3: a date-time's date is a plain, complete, unqualified date.
@@ -712,11 +710,12 @@ impl TimeShift {
     ///
     /// # Errors
     ///
-    /// [`ValueError`] when the shift is beyond ±14:00, or is hours-only and
-    /// not a whole number of hours.
+    /// [`ValueError`] when the shift's hour is past 23 (ISO 8601-1 4.3.13,
+    /// 4.3.8), so beyond ±23:59, or the shift is hours-only and not a whole
+    /// number of hours.
     pub const fn offset(minutes: i16, hours_only: bool) -> Result<Self, ValueError> {
-        if minutes.unsigned_abs() > 14 * 60 {
-            return Err(ValueError::new(ValueError::SHIFT_RANGE));
+        if minutes.unsigned_abs() >= 24 * 60 {
+            return Err(ValueError::new(ValueError::HOUR));
         }
         if hours_only && minutes.rem_euclid(60) != 0 {
             return Err(ValueError::new(ValueError::SHIFT_HOURS_ONLY));
@@ -1145,8 +1144,8 @@ impl Edtf {
     #[must_use = "this only works out the level, and has no other effect"]
     pub fn level(&self) -> u8 {
         match self {
-            Self::Date(d) => date_level(d, false),
-            Self::DateTime(dt) => date_level(&dt.date, false),
+            Self::Date(d) => date_level(d),
+            Self::DateTime(dt) => date_level(&dt.date),
             Self::Interval(iv) => interval_level(iv),
             Self::Set(_) => 2,
         }
@@ -1197,56 +1196,53 @@ impl FromStr for Edtf {
     }
 }
 
-/// The conformance level an interval requires.
+/// The conformance level an interval requires: the higher of its two ends'.
 fn interval_level(iv: &Interval) -> u8 {
-    let mut level = 0;
-    for endpoint in [&iv.start, &iv.end] {
-        level = level.max(match endpoint {
-            IntervalEndpoint::Open | IntervalEndpoint::Unknown => 1,
-            IntervalEndpoint::OnOrBefore(d) | IntervalEndpoint::OnOrAfter(d) => {
-                2_u8.max(date_level(d, true))
-            }
-            IntervalEndpoint::Date(d) => date_level(d, true),
-        });
-    }
-    level
+    endpoint_level(&iv.start).max(endpoint_level(&iv.end))
 }
 
-/// The conformance level a date requires.
-fn date_level(d: &Date, in_interval: bool) -> u8 {
-    let mut level = 0_u8;
-    match d.year.kind {
+/// The conformance level one end of an interval requires.
+///
+/// A date is at its own level in an interval as it is alone: clause 10.3.2,
+/// which Annex A.5.6 lists at level 1, lets an end use what clauses 4.5
+/// (qualification) and 4.6 (unspecified digits) specify.
+fn endpoint_level(endpoint: &IntervalEndpoint) -> u8 {
+    match endpoint {
+        IntervalEndpoint::Date(d) => date_level(d),
+        // Clause 10.2, listed in Annex A.5.6.
+        IntervalEndpoint::Open | IntervalEndpoint::Unknown => 1,
+        // Clause 10.6, listed in Annex A.6.6.
+        IntervalEndpoint::OnOrBefore(_) | IntervalEndpoint::OnOrAfter(_) => 2,
+    }
+}
+
+/// The conformance level a date requires: the highest among its features'.
+fn date_level(d: &Date) -> u8 {
+    let year = match d.year.kind {
         YearKind::Standard {
             negative,
             digits: _,
-        } => {
-            if negative {
-                level = level.max(1);
-            }
-        }
-        YearKind::Big { value: _ } => level = level.max(1),
+        } => u8::from(negative),
+        YearKind::Big { value: _ } => 1,
         YearKind::Exponential {
             significand: _,
             exponent: _,
-        } => level = level.max(2),
-    }
-    if d.year.significant_digits.is_some() {
-        level = level.max(2);
-    }
-    if let Some(v) = d.month.and_then(DateField::value) {
-        if (21..=24).contains(&v) {
-            level = level.max(1);
-        } else if (25..=41).contains(&v) {
-            level = level.max(2);
-        }
-    }
-    let masks = mask_level(d);
-    if masks > 0 {
-        // Unspecified digits inside interval endpoints are a level 2 feature
-        // (ISO 8601-2 §10.4 is absent from the level 1 half of Annex A).
-        level = level.max(if in_interval { 2 } else { masks });
-    }
-    level.max(qualification_level(d))
+        } => 2,
+    };
+    let significant_digits = if d.year.significant_digits.is_some() {
+        2
+    } else {
+        0
+    };
+    let season = match d.month.and_then(DateField::value) {
+        Some(21..=24) => 1,
+        Some(25..=41) => 2,
+        _ => 0,
+    };
+    year.max(significant_digits)
+        .max(season)
+        .max(mask_level(d))
+        .max(qualification_level(d))
 }
 
 /// 0 = unqualified; 1 = uniform ("complete") qualification; 2 = mixed.

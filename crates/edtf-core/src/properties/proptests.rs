@@ -279,14 +279,14 @@ fn date() -> impl Strategy<Value = Built<Date>> {
 /// requires a whole-hour offset.
 #[expect(
     clippy::arithmetic_side_effects,
-    reason = "14 hours of minutes fit i16"
+    reason = "23 hours of minutes fit i16"
 )]
 fn shift() -> impl Strategy<Value = Option<TimeShift>> {
     prop_oneof![
         1 => Just(None),
         1 => Just(Some(TimeShift::UTC)),
-        1 => (-14_i16..=14).prop_map(|hours| TimeShift::offset(hours * 60, true).ok()),
-        1 => (-840_i16..=840).prop_map(|minutes| TimeShift::offset(minutes, false).ok()),
+        1 => (-23_i16..=23).prop_map(|hours| TimeShift::offset(hours * 60, true).ok()),
+        1 => (-1439_i16..=1439).prop_map(|minutes| TimeShift::offset(minutes, false).ok()),
     ]
 }
 
@@ -795,7 +795,7 @@ fn time_args() -> impl Strategy<Value = (u8, u8, u8, u8, i16, bool)> {
         prop_oneof![0_u8..=61, any::<u8>()],
         prop_oneof![0_u8..=61, any::<u8>()],
         0_u8..=2,
-        prop_oneof![-900_i16..=900, any::<i16>()],
+        prop_oneof![-1500_i16..=1500, any::<i16>()],
         any::<bool>(),
     )
 }
