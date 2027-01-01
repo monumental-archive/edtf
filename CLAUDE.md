@@ -49,11 +49,11 @@ Consequences worth knowing before you reach for a knob:
   header (`#MISE mise_env="rust"`).
 - The workflows, `renovate.json`, `CODEOWNERS`, `lefthook.yml`,
   `.miserc.toml`, `mise.linux.toml`, `.config/mise/conf.d/canon.toml`,
-  `SECURITY-INSIGHTS.yml` and the "Code standard" section below are written by
-  `mise run fix` from the canon and `.github/canon.toml`. Change a workflow's
-  inputs there, never in the workflow. `.editorconfig`, `mise.toml` and each
-  `mise.<env>.toml` are the canon's down to the marker line and this
-  repository's below it.
+  `.claude/settings.json`, `SECURITY-INSIGHTS.yml` and the "Code standard"
+  section below are written by `mise run fix` from the canon and
+  `.github/canon.toml`. Change a workflow's inputs there, never in the
+  workflow. `.editorconfig`, `mise.toml` and each `mise.<env>.toml` are the
+  canon's down to the marker line and this repository's below it.
 - `THIRD-PARTY-LICENSES/<crate>@<version>/` holds the licence text of each
   crate compiled into the extension that ships none. `lint:notices` and the
   release refuse such a crate without one, so a bump of `pgrx` or `seahash`
