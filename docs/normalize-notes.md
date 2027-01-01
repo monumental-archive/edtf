@@ -126,7 +126,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
 
 - **N4 — elided end years:** in a hyphen range whose right side is two
   digits, the end year inherits the start's century: "1914-18" → `1914/1918`,
-  "1851-52" → `1851/1852`. The elided value must exceed the start year;
+  "1851-52" → `1851/1852`. The start is one year: a masked one ("195X - 60")
+  or one with fewer significant digits than its digits ("1950S2 - 60") names
+  several, so nothing can be elided after it, while "1950S4 - 60" is
+  `1950S4/1960`. The elided value must exceed the start year;
   otherwise no range reading exists. Two-digit ends 01–12 are never ranges
   (they read as EDTF months) and 21–41 collide with sub-year codes (N13) —
   and these limits apply identically to the spaced and range-word forms
@@ -138,7 +141,11 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   form: the unspaced token, the spaced hyphen and the range words all go
   through the same endpoint pairing, so they cannot disagree. A range may
   start and end in the same year (`1914-1914` → `1914/1914`); only a
-  reversed range is refused. Year 0 is 1 BC, so it refuses elision too.
+  reversed range is refused. Core's rule says which range is reversed, by
+  the days each side can be (D18), and the normaliser has none of its own:
+  "from 1950 to 1940" is refused as an impossible date (N14), and "from
+  1950S2 to 1940" is `1950S2/1940`, since the start may be 1900. Year 0 is
+  1 BC, so it refuses elision too.
   The months rule is one case of a wider one: **a date is one unit**. In
   ISO 8601 extended format the hyphen separates a date's own components
   (ISO 8601-1 §3.2.6), so a hyphen inside a run that core reads as one
@@ -417,9 +424,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   N8's table, where no date follows the "or". It never binds inside a
   range, and any number of alternatives is read. When any reading of an
   input dies at the calendar check ("31 June 1940 or 1 July 1940", a
-  reversed masked range like "1910s to 1900s"), or has no form, the whole
-  input fails closed — promoting the survivor would fake certainty the
-  prose never had.
+  reversed range like "1918-1914" or "1910s to 1900s"), or has no form, the
+  whole input fails closed — promoting the survivor would fake certainty
+  the prose never had.
   Recorded so it is not re-proposed: the set was first rejected here as "a
   different claim" from two plain readings; ISO 8601-2 6.2 and 6.3 make it
   the claim.
@@ -463,8 +470,11 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   `1985-01/1985`, as "from January to 1985"). A bare `XXXX` is not
   year-less: it is a year that is unknown, with nothing for a stated year
   to scope, so "from XXXX to 1985" stays `XXXX/1985`. A partly masked
-  year (`XX85`) is a stated year that is not fully specified, so it
-  refuses as above.
+  year (`XX85`), and a year with fewer significant digits than its digits
+  (`1950S2`, some year from 1900 to 1999), is a stated year that is not
+  fully specified, so it refuses as above: "June or 1950S2" has no answer.
+  `1950S4` is 1950 and no other year, so "June or 1950S4" is
+  `[1950-06,1950S4]`.
   Recorded so it is not re-proposed: refusing "june or 1940" would need an
   exception for a bare year that this decision has no reason for, and
   leaving the month year-less (`[XXXX-06,1940]`) would say its year is
@@ -474,9 +484,12 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   "-1942", "зима 1941-1942 гг.") names either ONE winter spanning the year
   boundary — EDTF's code 24 wraps, so `1941-24` already covers Dec 1941 –
   Feb 1942 — or winter 1941 through the whole of 1942. Both readings are
-  reported (`CrossYearSeason`), N13-style. A non-adjacent end year
-  ("winter 1941-45") has only the range reading. Winter is the only emitted
-  season that wraps; the others compose as plain ranges.
+  reported (`CrossYearSeason`), N13-style. The one-winter reading needs the
+  end to be the one year after the winter's: a non-adjacent end year
+  ("winter 1941-45"), or one with fewer significant digits than its digits
+  ("winter 1941 - 1942S2" → `1941-24/1942S2`), has only the range reading.
+  Winter is the only emitted season that wraps; the others compose as plain
+  ranges.
 
 - **N18 — EDTF letters in either case or script:** EDTF notation is read
   in either letter case, as a whole input and as a token inside a phrase

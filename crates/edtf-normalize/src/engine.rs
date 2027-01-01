@@ -1407,10 +1407,6 @@ fn join_readings(left: &str, right: &str) -> String {
 /// with the other side's; a range ambiguous on both sides reports every
 /// combination. `None` is a pair of texts that is no range, so another
 /// split of the input may still be one.
-#[expect(
-    clippy::too_many_lines,
-    reason = "endpoint pairing is one decision table"
-)]
 fn endpoint_pair(
     left: &[Token<'_>],
     right: &[Token<'_>],
@@ -1470,7 +1466,7 @@ fn endpoint_pair(
             };
             let [last] = rs else { return None };
             let end = plain(last)?;
-            let start = ld.year().value()?;
+            let start = ld.year().exact()?;
             let elided = elided_end(start, end)?;
             let digits = u8::try_from(end.value).ok()?;
             // No grammar arm builds a day without a month, so a month-less
@@ -1498,13 +1494,6 @@ fn endpoint_pair(
         (None, None) => return None,
     };
 
-    let build = |start: &Date, end: &Date| -> Option<Expr> {
-        let years = start.year().value().zip(end.year().value());
-        if years.is_some_and(|(first, last)| first > last) {
-            return None; // reversed ranges are prose errors, not dates
-        }
-        Some(interval(start.qualified(lq), end.qualified(rq)))
-    };
     // "June-July 1940": an endpoint without a year inherits the other
     // endpoint's stated year — the year is elided, not missing (N16);
     // `combine` applies that before this step.
@@ -1512,8 +1501,8 @@ fn endpoint_pair(
         let [l, r] = <[Candidate; 2]>::try_from(parts).ok()?;
         // A range endpoint is a date: an interval, a set or a datetime
         // cannot stand as one (N1, N18).
-        let (ld, rd) = match (&l.expr, &r.expr) {
-            (Expr::Date(ld), Expr::Date(rd)) => (ld, rd),
+        let (start, end) = match (&l.expr, &r.expr) {
+            (Expr::Date(ld), Expr::Date(rd)) => (ld.qualified(lq), rd.qualified(rq)),
             // An impossible endpoint makes the range impossible (N14).
             (Expr::Impossible, Expr::Date(_) | Expr::Impossible)
             | (Expr::Date(_), Expr::Impossible) => {
@@ -1523,15 +1512,14 @@ fn endpoint_pair(
         };
         // "winter 1941-42": one boundary-spanning winter, or winter 1941
         // through the whole of 1942? Both readings, honestly (N17).
-        if let Some(both) = cross_year_season(ld, &l.notes, rd, &r.notes, lq, &build) {
+        if let Some(both) = cross_year_season(start, &l.notes, end, &r.notes) {
             return Some(both);
         }
-        let expr = build(ld, rd)?;
         let reading = join_readings(&l.reading, &r.reading);
         let mut notes = l.notes;
         notes.extend(r.notes);
         Some(vec![Candidate {
-            expr,
+            expr: interval(start, end),
             reading,
             notes,
         }])
@@ -1565,10 +1553,10 @@ const fn year_less(d: &Date) -> bool {
 /// `XXXX` year leak beside a stated one.
 ///
 /// When some but not all dates are year-less, every date that states a year
-/// must state the same fully specified one; each year-less date takes it
-/// and is noted as such. Fails (→ `NoMatch`) when the stated years disagree
-/// or are not fully specified: pairing a masked month with a masked decade
-/// would compound the guessing.
+/// must state the same fully specified one (`Year::exact`); each year-less
+/// date takes it and is noted as such. Fails (→ `NoMatch`) when the stated
+/// years disagree or are not fully specified: pairing a masked month with a
+/// masked decade would compound the guessing.
 fn distribute_year(dates: &mut [(&mut Expr, &mut Vec<Note>)]) -> Option<()> {
     let masked = |e: &Expr| matches!(e, Expr::Date(d) if year_less(d));
     let n_masked = dates.iter().filter(|(e, _)| masked(e)).count();
@@ -1581,7 +1569,7 @@ fn distribute_year(dates: &mut [(&mut Expr, &mut Vec<Note>)]) -> Option<()> {
             continue;
         }
         let Expr::Date(d) = e else { continue };
-        let v = d.year().value()?;
+        let v = d.year().exact()?;
         match stated {
             None => stated = Some((v, d.year().kind())),
             Some((s, _)) if s == v => {}
@@ -1605,40 +1593,37 @@ fn distribute_year(dates: &mut [(&mut Expr, &mut Vec<Note>)]) -> Option<()> {
 
 /// N17: "winter 1941-42" (and "winter 1941-1942") — EDTF's winter code 24
 /// wraps the year boundary, so the prose may name ONE winter or a
-/// winter-to-year range. Emit both readings.
+/// winter-to-year range. Emit both readings. Each side must name one year:
+/// the winter's, and the one after it.
 fn cross_year_season(
-    ld: &Date,
-    ln: &[Note],
-    rd: &Date,
-    rn: &[Note],
-    lq: Qualifier,
-    build: &impl Fn(&Date, &Date) -> Option<Expr>,
+    start: Date,
+    start_notes: &[Note],
+    end: Date,
+    end_notes: &[Note],
 ) -> Option<Reading> {
     const WINTER: u8 = 24;
     // No grammar arm builds a day without a month, so a month-less right
     // endpoint is a bare year — no day check needed.
-    if ld.month().and_then(DateField::value) != Some(WINTER) || rd.month().is_some() {
+    if start.month().and_then(DateField::value) != Some(WINTER) || end.month().is_some() {
         return None;
     }
-    let (a, b) = (ld.year().value()?, rd.year().value()?);
+    let (a, b) = (start.year().exact()?, end.year().exact()?);
     if a.checked_add(1) != Some(b) {
         return None;
     }
-    let season = ld.qualified(lq);
-    let mut season_notes = ln.to_vec();
+    let mut season_notes = start_notes.to_vec();
     season_notes.push(Note::CrossYearSeason);
-    let range = build(ld, rd)?;
-    let mut range_notes = ln.to_vec();
-    range_notes.extend(rn.iter().copied());
+    let mut range_notes = start_notes.to_vec();
+    range_notes.extend(end_notes.iter().copied());
     range_notes.push(Note::CrossYearSeason);
     Some(vec![
         Candidate {
-            expr: Expr::Date(season),
+            expr: Expr::Date(start),
             reading: String::from("one winter spanning the year boundary"),
             notes: season_notes,
         },
         Candidate {
-            expr: range,
+            expr: interval(start, end),
             reading: format!("winter {a} through the whole of {b}"),
             notes: range_notes,
         },
@@ -1766,7 +1751,7 @@ const fn no_match(reason: NoMatchReason) -> Outcome {
 /// Build the public outcome from a reading.
 fn outcome_from(reading: Reading) -> Outcome {
     // Fail closed: a reading that dies at the calendar check (February 30,
-    // a reversed masked range) is a prose error, and silently promoting the
+    // a reversed range) is a prose error, and silently promoting the
     // survivor would fake certainty the input never had (N14).
     let interpretations: Option<Vec<Interpretation>> = distinct(reading)
         .into_iter()

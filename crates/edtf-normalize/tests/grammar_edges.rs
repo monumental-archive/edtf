@@ -411,9 +411,14 @@ fn open_ranges_take_a_span_by_its_near_edge() {
     // N17's one-winter reading has no predecessor (4.8.1), so strictly
     // before refuses the input (N14).
     no_match("before winter 1941-42");
-    for input in ["before after 1900", "before before 1900", "after 1918-1914"] {
+    for input in ["before after 1900", "before before 1900"] {
         no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
     }
+    no_match_because(
+        "after 1918-1914",
+        Options::default(),
+        NoMatchReason::ImpossibleDate,
+    );
     // Both readings of "1900s" start in 1900: one answer.
     ok("before 1900s", "[..1899]");
     ambiguous("after 1900s", &["[1910..]", "[2000..]"]);
@@ -787,7 +792,6 @@ fn numeric_fields_are_at_most_five_digits() {
 fn a_shortened_end_year_is_two_digits() {
     ok("1914 - 18", "1914/1918");
     for input in [
-        "1914 - 018",
         "1914 - 00018",
         "from 1914 to 00018",
         "1914-00018",
@@ -795,6 +799,12 @@ fn a_shortened_end_year_is_two_digits() {
     ] {
         no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
     }
+    // Three digits are a year of their own, and this one is before 1914.
+    no_match_because(
+        "1914 - 018",
+        Options::default(),
+        NoMatchReason::ImpossibleDate,
+    );
 }
 
 /// A month and a day are one or two digits (N5), in every arm that reads
@@ -803,13 +813,9 @@ fn a_shortened_end_year_is_two_digits() {
 fn a_month_or_a_day_is_one_or_two_digits() {
     for input in [
         // Year first: the day, then the month.
-        "1985-04-0012",
-        "1000-01-0001",
-        "1985-04-012",
         "1985/04/0012",
         "1985/04/00012",
         "1985/0004/12",
-        "1985-0004-12",
         "1985/004/12",
         // Year last, either field.
         "012/04/1985",
@@ -829,10 +835,19 @@ fn a_month_or_a_day_is_one_or_two_digits() {
     ok("1985-04-12", "1985-04-12");
     ok("1985/04/12", "1985-04-12");
     ok("9-1989", "1989-09");
-    // The four digits after a year and month are the end year of a range
+    // A field of three or four digits is a year, so these are ranges
     // (N4), which an earlier start leaves readable.
     ok("0001-04-0012", "0001-04/0012");
     ok("0001-04 - 0012", "0001-04/0012");
+    // With a later start it is a reversed range, an impossible date (N14).
+    for reversed in [
+        "1985-04-0012",
+        "1985-04-012",
+        "1000-01-0001",
+        "1985-0004-12",
+    ] {
+        no_match_because(reversed, Options::default(), NoMatchReason::ImpossibleDate);
+    }
 }
 
 #[test]
@@ -958,9 +973,17 @@ fn or_sides_are_whole_readings() {
     ambiguous("1914-1918 or 1920", &["1914/1918", "1920"]);
     // A qualified century part falls back to its mask inside the set (N1).
     ok("1863 or circa early 19th century", "[1863,18XX~]");
-    for input in ["1918-1914 or 1920", "1914-14 or 1920"] {
-        no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
-    }
+    no_match_because(
+        "1914-14 or 1920",
+        Options::default(),
+        NoMatchReason::OutOfGrammar,
+    );
+    // One impossible alternative refuses the list (N14).
+    no_match_because(
+        "1918-1914 or 1920",
+        Options::default(),
+        NoMatchReason::ImpossibleDate,
+    );
 }
 
 #[test]
@@ -990,6 +1013,48 @@ fn alternatives_share_a_stated_year() {
     }
     ok("May or June", "[XXXX-05,XXXX-06]");
     ambiguous("June or 1914-1918", &["XXXX-06", "1914/1918"]);
+}
+
+/// A year with fewer significant digits than its digits names a span of
+/// years, so nothing that needs one year reads it as its estimate: a stated
+/// year (N16), the start of a shortened range (N4) or the year after a
+/// winter's (N17).
+#[test]
+fn a_year_of_fewer_significant_digits_is_no_one_year() {
+    for input in [
+        "June or 1950S2",
+        "June or 1950S1",
+        "from June to 1950S2",
+        "from 1950S2 to June",
+        "1950S2 - 60",
+        "1950S1 - 60",
+    ] {
+        no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
+    }
+    ok("winter 1941 - 1942S2", "1941-24/1942S2");
+    // With every digit significant it is that year and no other.
+    ok("June or 1950S4", "[1950-06,1950S4]");
+    ok("1950S4 - 60", "1950S4/1960");
+    ambiguous("winter 1941 - 1942S4", &["1941-24", "1941-24/1942S4"]);
+}
+
+/// A range is reversed by the days each side can be (D18), and refused as an
+/// impossible date (N14), in every form.
+#[test]
+fn a_reversed_range_is_an_impossible_date() {
+    for input in [
+        "from 1950 to 1940",
+        "1950-1940",
+        "from 1950S2 to 1890",
+        "from 195X to 1940",
+        "1943 - winter 1941",
+    ] {
+        no_match_because(input, Options::default(), NoMatchReason::ImpossibleDate);
+    }
+    // Some year from 1900 to 1999 does not come after 1940.
+    ok("from 1950S2 to 1940", "1950S2/1940");
+    // The winter of 1941 ends in 1942 (D12).
+    ok("1942 - winter 1941", "1942/1941-24");
 }
 
 #[test]
