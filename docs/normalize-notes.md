@@ -346,10 +346,11 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   here or typed as EDTF. A bare `XXXX` year is not a year-less date: it
   has no month for a stated year to scope. Nor is a date under `-XXXX`:
   a year is missing only where nothing of it is stated, and the sign states
-  that this one is before year zero. A year-less date is no operand for before, after, on or before, or on or after (N8): only
-  "until" and "since" take it. python-edtf's broader masked-precision
-  prose ("day in Spring 1849" → `1849-21-XX`) is not
-  adopted: "a day in" is annotation, not a date.
+  that this one is before year zero. A year-less date is no operand for
+  before, after, on or before, or on or after (N8): only "until" and "since"
+  take it. python-edtf's broader masked-precision prose ("day in Spring
+  1849" → `1849-21-XX`) is not adopted: "a day in" is annotation, not a
+  date.
 
 - **N10 — whole-expression qualifiers distribute:** a qualifier scoping the
   whole input applies to every component ("circa June 1940" → `1940-06~`,
