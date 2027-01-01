@@ -305,6 +305,7 @@ dependencies = [
  "edtf-core",
  "proptest",
  "serde",
+ "serde_json",
  "workspace-hack",
 ]
 
@@ -325,6 +326,7 @@ dependencies = [
 name = "edtf-core"
 version = "2.0.4"
 dependencies = [
+ "arbitrary",
  "criterion",
  "proptest",
  "serde",
@@ -368,6 +370,7 @@ version = "2.0.4"
 dependencies = [
  "edtf-core",
  "edtf-normalize",
+ "proptest",
  "serde",
  "serde_json",
  "wasm-bindgen",

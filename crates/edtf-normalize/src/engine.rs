@@ -254,19 +254,24 @@ fn century_ordinal(t: &Token<'_>, lang: &Lang) -> Option<(u8, bool)> {
     Some((hundreds_of(lang.roman_numeral(&t.folded)?)?, true))
 }
 
-/// A number that can be a month: 1 to 12.
-fn month_of(n: u32) -> Option<u8> {
-    u8::try_from(n).ok().filter(|m| (1..=12).contains(m))
+/// A written field that can be a month: one or two digits, 1 to 12 (N5).
+fn month_of(field: Digits) -> Option<u8> {
+    u8::try_from(field.value)
+        .ok()
+        .filter(|month| field.width <= 2 && (1..=12).contains(month))
 }
 
-/// A number that can be a day of a month: 1 to 31.
-fn day_of(n: u32) -> Option<u8> {
-    u8::try_from(n).ok().filter(|d| (1..=31).contains(d))
+/// A written field that can be a day of a month: one or two digits, 1 to
+/// 31 (N5).
+fn day_of(field: Digits) -> Option<u8> {
+    u8::try_from(field.value)
+        .ok()
+        .filter(|day| field.width <= 2 && (1..=31).contains(day))
 }
 
-/// Day-of-month token: 1–2 digits with optional ordinal suffix.
+/// Day-of-month token: a day's digits with an optional ordinal suffix.
 fn day_num(t: &Token<'_>) -> Option<u8> {
-    day_of(ordinal_digits(t).filter(|digits| digits.width <= 2)?.value)
+    day_of(ordinal_digits(t)?)
 }
 
 /// Year token: 3–4 digits, nonzero.
@@ -648,8 +653,8 @@ fn century_part_expr(span: Span, hundreds: u8, bc: bool) -> Option<(Expr, Vec<No
 // Numeric tokens ("12/04/1985", "7/2008", "1985/4")
 
 /// A day-month-year triple as an expression, if the parts are a real date.
-fn dmy(day: u32, month: u32, year: i64) -> Option<Expr> {
-    date_ymd(year, month_of(month)?, day_of(day)?)
+fn dmy(day: Digits, month: Digits, year: Digits) -> Option<Expr> {
+    date_ymd(i64::from(year.value), month_of(month)?, day_of(day)?)
 }
 
 /// The numbers of an all-numeric date: a numeric token's fields, or the
@@ -676,20 +681,18 @@ fn numeric_fields(word: &[Token<'_>]) -> Option<Vec<Digits>> {
 fn numeric_date(word: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Reading> {
     match *numeric_fields(word)?.as_slice() {
         // Year first is order-unambiguous: 1985/04/12.
-        [year, month, day] if year.width == 4 => Some(one(
-            dmy(day.value, month.value, i64::from(year.value))?,
-            vec![Note::NumericUnambiguous],
-        )),
-        // Two small fields then a 4-digit year: the DMY/MDY minefield (N5).
-        [first, second, last] if last.width == 4 && first.width <= 2 && second.width <= 2 => {
-            let (a, b, year) = (first.value, second.value, last.value);
-            let day_first = dmy(a, b, i64::from(year));
-            let month_first = dmy(b, a, i64::from(year));
-            match (a > 12, b > 12) {
+        [year, month, day] if year.width == 4 => {
+            Some(one(dmy(day, month, year)?, vec![Note::NumericUnambiguous]))
+        }
+        // Two fields then a 4-digit year: the DMY/MDY minefield (N5).
+        [first, second, year] if year.width == 4 => {
+            let day_first = dmy(first, second, year);
+            let month_first = dmy(second, first, year);
+            match (first.value > 12, second.value > 12) {
                 (true, false) => Some(one(day_first?, vec![Note::NumericUnambiguous])),
                 (false, true) => Some(one(month_first?, vec![Note::NumericUnambiguous])),
                 (true, true) => None,
-                (false, false) if a == b => {
+                (false, false) if first.value == second.value => {
                     Some(one(day_first?, vec![Note::NumericOrderIrrelevant]))
                 }
                 (false, false) => {
@@ -724,8 +727,8 @@ fn numeric_date(word: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Readin
         }
         // Month and year, either way round: 7/2008, 04.1985, 1985/4, 1985-4
         // (a full "1985-04" is an EDTF token, read before the prose arms).
-        [month, year] | [year, month] if month.width <= 2 && year.width == 4 => Some(one(
-            date_ym(i64::from(year.value), month_of(month.value)?)?,
+        [month, year] | [year, month] if year.width == 4 => Some(one(
+            date_ym(i64::from(year.value), month_of(month)?)?,
             Vec::new(),
         )),
         _ => None,
@@ -1374,19 +1377,17 @@ fn parse_range(
     Ok((!splits.is_empty()).then(|| splits.concat()))
 }
 
-/// The year a two-digit range end names after the year `start` (N4).
+/// The year a written range end of two digits names after the year `start`
+/// (N4).
 ///
 /// It takes `start`'s century, and must come after it. A BC start (year 0
 /// is 1 BC, N3) has no deterministic elided reading: truncating arithmetic
 /// would fabricate one. 01 to 12 read as months and are never an end.
-pub(crate) fn elided_end(start: i64, digits: u8) -> Option<i64> {
-    if start < 1 || digits <= 12 {
-        return None;
-    }
+pub(crate) fn elided_end(start: i64, end: Digits) -> Option<i64> {
     (start / 100)
         .checked_mul(100)?
-        .checked_add(i64::from(digits))
-        .filter(|&elided| elided > start)
+        .checked_add(i64::from(end.value))
+        .filter(|&elided| start >= 1 && end.width <= 2 && end.value > 12 && elided > start)
 }
 
 /// Two readings' descriptions, joined for a range built from them.
@@ -1468,10 +1469,10 @@ fn endpoint_pair(
                 return None;
             };
             let [last] = rs else { return None };
-            let end = plain(last).filter(|end| end.width <= 2)?;
-            let digits = u8::try_from(end.value).ok()?;
+            let end = plain(last)?;
             let start = ld.year().value()?;
-            let elided = elided_end(start, digits)?;
+            let elided = elided_end(start, end)?;
+            let digits = u8::try_from(end.value).ok()?;
             // No grammar arm builds a day without a month, so a month-less
             // left endpoint is a bare year — no day check needed.
             if (21..=41).contains(&digits) && ld.month().is_none() {
@@ -1904,13 +1905,18 @@ mod tests {
 
     #[test]
     fn an_elided_end_follows_a_start_of_the_common_era() {
-        assert_eq!(elided_end(1914, 18), Some(1918));
-        assert_eq!(elided_end(1, 13), Some(13));
-        assert_eq!(elided_end(0, 13), None);
-        assert_eq!(elided_end(-43, 13), None);
+        let two = |value| Digits { value, width: 2 };
+        assert_eq!(elided_end(1914, two(18)), Some(1918));
+        assert_eq!(elided_end(1, two(13)), Some(13));
+        assert_eq!(elided_end(0, two(13)), None);
+        assert_eq!(elided_end(-43, two(13)), None);
         // 01 to 12 are months, and an end comes after its start.
-        assert_eq!(elided_end(1900, 12), None);
-        assert_eq!(elided_end(1918, 18), None);
-        assert_eq!(elided_end(1918, 14), None);
+        assert_eq!(elided_end(1900, two(12)), None);
+        assert_eq!(elided_end(1918, two(18)), None);
+        assert_eq!(elided_end(1918, two(14)), None);
+        // An end of three digits or more is no shortened year.
+        for width in 3..=5 {
+            assert_eq!(elided_end(1914, Digits { value: 18, width }), None);
+        }
     }
 }

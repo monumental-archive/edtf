@@ -33,7 +33,7 @@ that is valid in your application is valid in your database — always:
 | **`edtf-normalize`** | Deterministic prose-date → EDTF normalizer at the human input boundary: `"1980s"` → `198X`, `"circa 1920"` → `1920~`, `"около 1920 г."` → `1920~`. Honest ambiguity (`"12/04/1985"` returns both readings, never a guess), every output valid canonical EDTF by construction. English and Russian pattern tables; `no_std` + `alloc`, no third-party dependencies (only `edtf-core`). Optional `serde` feature (a result's summary as JSON). |
 | **`edtf-calendars`** | Proleptic Julian (Old Style) → Gregorian conversion at the ingest boundary: day precision converts exactly, year/month precision returns an honest EDTF interval, and a result EDTF cannot spell is refused. `#![no_std]`, no third-party dependencies (only `edtf-core`). |
 | **`edtf-wasm`** | WebAssembly bindings for JavaScript: `isValid`, `level`, `canonical`, `parse` (JSON summary), `relation`, and `normalize` (prose → EDTF via `edtf-normalize`). |
-| **`edtf-postgres`** | Postgres extension (via [pgrx], Postgres 15–19): `edtf_valid()`, `edtf_level()`, `edtf_canonical()`, `edtf_min()`, `edtf_max()`, `edtf_relation()` as SQL functions. |
+| **`edtf-postgres`** | Postgres extension (via [pgrx], Postgres 15–19): `edtf_valid()`, `edtf_level()`, `edtf_canonical()`, `edtf_min()`, `edtf_max()`, `edtf_relation()` as SQL functions. Invalid input answers false from `edtf_valid()` and NULL from the rest. It needs a database whose encoding is UTF-8, because the functions read text as UTF-8: `CREATE EXTENSION` and `ALTER EXTENSION … UPDATE` refuse any other. |
 | **`edtf-cli`** | The `edtf` command-line tool: `validate` / `canonical` / `level` / `info` over arguments, stdin or both, `normalize` (prose → EDTF via `edtf-normalize`, as JSON), plus `relation` (three-valued comparison of two expressions) and `from-julian` (Old Style → Gregorian EDTF). Installable anywhere via `cargo install edtf-cli` (or pin it with mise: `"cargo:edtf-cli"`). |
 
 [pgrx]: https://github.com/pgcentralfoundation/pgrx
@@ -319,8 +319,8 @@ soup, arbitrary text and mutated valid inputs; the parser must never
 panic, and everything it accepts must keep the same rules). On top of
 that, coverage-guided fuzzing (`fuzz/`, cargo-fuzz) runs nightly in CI
 against the same never-panic property and the same rules over parsed
-values and pairs of them, and the normaliser (whatever prose it is given,
-its output must be canonical EDTF). Each general rule is asserted once,
+values and pairs of them, and the normaliser (whatever prose and options
+it is given, its output must be canonical EDTF). Each general rule is asserted once,
 in `crates/edtf-core/src/properties.rs`, and every engine drives it.
 Parse errors carry the byte offset of the problem:
 `1985-02-30` → `invalid EDTF at offset 8: day is out of range for the month`.

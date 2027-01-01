@@ -10,6 +10,15 @@ SQL surface: `edtf_valid(text)`, `edtf_level(text)`,
 date bounds), and `edtf_relation(text, text)` (three-valued temporal
 relations).
 
+For invalid input `edtf_valid` returns false and every other function
+NULL.
+
+**The extension needs a database whose encoding is UTF-8**, because its
+functions read text as UTF-8. `CREATE EXTENSION edtf_postgres` and
+`ALTER EXTENSION edtf_postgres UPDATE` refuse a database in any other
+encoding, `SQL_ASCII` included. `SHOW server_encoding` names the encoding
+of the one you are connected to.
+
 What a function returns for an input an earlier release accepted is
 public API: changing one is a major version
 ([Stability](https://github.com/monumental-archive/edtf#stability)).

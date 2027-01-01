@@ -2,4 +2,4 @@
 #MISE description="Build the npm-ready package (JS glue + .d.ts) via wasm-pack"
 #MISE mise_env="rust"
 set -euo pipefail
-wasm-pack build crates/edtf-wasm --target web --out-dir pkg
+wasm-pack build --release crates/edtf-wasm

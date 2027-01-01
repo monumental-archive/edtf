@@ -14,16 +14,14 @@
 //! `BoundDate::julian_day_number`, so a bug in the crate's Julian
 //! arithmetic cannot cancel itself out.
 
-#[path = "support/julian.rs"]
-pub mod julian;
-
 use edtf_calendars::{
     CalendarError, JulianDate, convert, gregorian_to_julian, is_julian_leap, julian_to_gregorian,
     parse_julian,
 };
 use edtf_core::{Bound, BoundDate, Edtf, ValueError};
-use julian::j;
 use proptest::prelude::*;
+#[cfg(feature = "serde")]
+use serde_json::{Value, json};
 
 /// The last day of a month; 0 for a month no calendar has, so that no day
 /// is within it.
@@ -42,22 +40,11 @@ const fn last_day(month: u8, leap: bool) -> u8 {
 ///
 /// `None` when the fields are not a day in both calendars.
 fn offset(year: i64, month: u8, day: u8) -> Option<i128> {
-    let converted = julian_to_gregorian(j(year, month, day)).ok()?;
+    let converted = julian_to_gregorian(JulianDate::new(year, month, day).ok()?).ok()?;
     let nominal = BoundDate::new(year, month, day).ok()?;
     converted
         .julian_day_number()
         .checked_sub(nominal.julian_day_number())
-}
-
-/// A valid proleptic Julian date across a wide year range.
-fn julian_date() -> impl Strategy<Value = JulianDate> {
-    (-1_000_000_i64..=1_000_000, 1_u8..=12).prop_flat_map(|(year, month)| {
-        (1_u8..=last_day(month, is_julian_leap(year))).prop_map(move |day| JulianDate {
-            year,
-            month,
-            day,
-        })
-    })
 }
 
 /// The earliest and latest Gregorian days of `value`; `None` when an end is
@@ -110,12 +97,14 @@ fn julian_shape(text: &str) -> Option<(bool, &str, Vec<u8>)> {
 }
 
 /// A string near the three forms (signs, letters, short and long fields,
-/// extra groups), mixed with arbitrary text.
+/// extra groups), mixed with arbitrary text. In the last, most are a real
+/// day, or one just past its month.
 fn julian_text() -> impl Strategy<Value = String> {
     prop_oneof![
         any::<String>(),
         "[-+]?[0-9]{0,25}(-[0-9a+]{0,3}){0,3}",
         "-?[0-9]{1,6}(-[0-9]{2}){0,2}",
+        "-?[0-9]{1,6}-(0[1-9]|1[0-2])-[0-3][0-9]",
     ]
 }
 
@@ -138,13 +127,6 @@ fn ordered_years() -> impl Strategy<Value = (i64, i64)> {
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(2048))]
-
-    /// Julian to Gregorian and back is the identity.
-    #[test]
-    fn round_trips_from_julian(julian in julian_date()) {
-        let gregorian = julian_to_gregorian(julian).expect("valid Julian date converts");
-        prop_assert_eq!(gregorian_to_julian(gregorian), Ok(julian), "via {}", gregorian);
-    }
 
     /// Gregorian to Julian and back is the identity.
     #[test]
@@ -210,16 +192,18 @@ proptest! {
         day in prop_oneof![any::<Option<u8>>(), (1_u8..=31).prop_map(Some), Just(None)],
     ) {
         let result = convert(year, month, day);
-        let span = match (month, day) {
-            (Some(named), Some(only)) => Some((j(year, named, only), j(year, named, only))),
-            (Some(named @ 1..=12), None) => {
-                let last = last_day(named, is_julian_leap(year));
-                Some((j(year, named, 1), j(year, named, last)))
-            }
-            (None, None) => Some((j(year, 1, 1), j(year, 12, 31))),
-            _ => None,
+        let days_of_year = |first: (u8, u8), last: (u8, u8)| {
+            Ok((JulianDate::new(year, first.0, first.1)?, JulianDate::new(year, last.0, last.1)?))
         };
-        let Some((first, last)) = span else {
+        let span = match (month, day) {
+            (Some(named), Some(only)) => days_of_year((named, only), (named, only)),
+            (Some(named), None) => {
+                days_of_year((named, 1), (named, last_day(named, is_julian_leap(year))))
+            }
+            (None, None) => days_of_year((1, 1), (12, 31)),
+            (None, Some(_)) => Err(CalendarError::InvalidDate),
+        };
+        let Ok((first, last)) = span else {
             prop_assert_eq!(result, Err(CalendarError::InvalidDate));
             return Ok(());
         };
@@ -325,7 +309,7 @@ fn any_year() -> Option<impl Strategy<Value = i64>> {
     // the properties judge the result by the oracles above.
     let edge = |year, month, day| {
         let limit = BoundDate::new(year, month, day).ok()?;
-        Some(gregorian_to_julian(limit).ok()?.year)
+        Some(gregorian_to_julian(limit).ok()?.year())
     };
     let low = edge(i64::MIN, 1, 1)?;
     let high = edge(i64::MAX, 12, 31)?;
@@ -355,22 +339,37 @@ fn any_fields() -> impl Strategy<Value = (u8, u8)> {
     (month, day)
 }
 
+/// Any Julian day, over the years of [`any_year`] and weighted as
+/// [`any_fields`] is.
+///
+/// `None` as for [`any_year`].
+fn any_julian_date() -> Option<impl Strategy<Value = JulianDate>> {
+    Some(
+        (any_year()?, any_fields())
+            .prop_filter_map("no such Julian day", |(year, (month, day))| {
+                JulianDate::new(year, month, day).ok()
+            }),
+    )
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(8192))]
 
-    /// `julian_to_gregorian` returns for any `i64` year and any `u8`
-    /// month and day, and refuses with `InvalidDate` exactly when the
-    /// fields name no Julian calendar date.
+    /// `JulianDate::new` returns for any `i64` year and any `u8` month and
+    /// day: the day of those fields when they name one, and `InvalidDate`
+    /// when they do not.
     #[test]
-    fn julian_to_gregorian_is_total_and_refuses_exactly_non_dates(
+    fn a_julian_date_is_built_exactly_from_a_real_day(
         year in any_year().expect("both limits convert"), (month, day) in any_fields()
     ) {
-        let result = julian_to_gregorian(j(year, month, day));
-        prop_assert_eq!(
-            result == Err(CalendarError::InvalidDate),
-            !names_julian_date(year, month, day),
-            "Julian {}-{}-{} gave {:?}", year, month, day, result
-        );
+        let built = JulianDate::new(year, month, day)
+            .map(|date| (date.year(), date.month(), date.day()));
+        let expected = if names_julian_date(year, month, day) {
+            Ok((year, month, day))
+        } else {
+            Err(CalendarError::InvalidDate)
+        };
+        prop_assert_eq!(built, expected);
     }
 
     /// Every day `julian_to_gregorian` returns is the Julian date's own
@@ -378,35 +377,71 @@ proptest! {
     /// over the whole `i64` year range.
     #[test]
     fn every_converted_day_round_trips_over_all_years(
-        year in any_year().expect("both limits convert"), (month, day) in any_fields()
+        date in any_julian_date().expect("both limits convert")
     ) {
-        let date = j(year, month, day);
         if let Ok(converted) = julian_to_gregorian(date) {
             prop_assert_eq!(
-                converted.julian_day_number(), julian_day_count(year, month, day),
+                converted.julian_day_number(),
+                julian_day_count(date.year(), date.month(), date.day()),
                 "Julian {} gave {}", date, converted
             );
             prop_assert_eq!(gregorian_to_julian(converted), Ok(date), "via {}", converted);
         }
     }
 
-    /// The only other refusal is `OutOfRange`, and it comes exactly when
-    /// the Julian date's Gregorian year leaves `i64`.
+    /// The only refusal is `OutOfRange`, and it comes exactly when the
+    /// Julian date's Gregorian year leaves `i64`.
     #[test]
     fn out_of_range_only_past_the_i64_years(
-        year in any_year().expect("both limits convert"), (month, day) in any_fields()
+        date in any_julian_date().expect("both limits convert")
     ) {
         let (first, last) = gregorian_jdn_limits().expect("every year has both days");
-        let named = names_julian_date(year, month, day);
-        let past = named && !(first..=last).contains(&julian_day_count(year, month, day));
-        let result = julian_to_gregorian(j(year, month, day));
+        let day_number = julian_day_count(date.year(), date.month(), date.day());
+        let past = !(first..=last).contains(&day_number);
         prop_assert_eq!(
-            result == Err(CalendarError::OutOfRange), past,
-            "Julian {}-{}-{} gave {:?}", year, month, day, result
+            julian_to_gregorian(date).err(),
+            past.then_some(CalendarError::OutOfRange),
+            "Julian {}", date
         );
-        prop_assert!(
-            matches!(result, Ok(_) | Err(CalendarError::OutOfRange)) || !named,
-            "Julian {}-{}-{} gave {:?}", year, month, day, result
-        );
+    }
+}
+
+/// A stored document (decision D31): a text near the three forms, or the
+/// object of three numbers a `JulianDate` once was.
+#[cfg(feature = "serde")]
+fn document() -> impl Strategy<Value = Value> {
+    prop_oneof![
+        3 => julian_text().prop_map(Value::String),
+        1 => (any::<i64>(), any_fields())
+            .prop_map(|(year, (month, day))| json!({"year": year, "month": month, "day": day})),
+    ]
+}
+
+#[cfg(feature = "serde")]
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(8192))]
+
+    /// Every `JulianDate` serialises to its printed text, and that
+    /// text deserialises to it.
+    #[test]
+    fn a_julian_date_is_stored_as_its_text(
+        date in any_julian_date().expect("both limits convert")
+    ) {
+        let stored = serde_json::to_string(&date).expect("a Julian day serialises");
+        prop_assert_eq!(&stored, &format!("\"{date}\""));
+        prop_assert_eq!(serde_json::from_str::<JulianDate>(&stored).ok(), Some(date));
+    }
+
+    /// A document deserialises if and only if it is a text
+    /// `parse_julian` gives three parts for, and `JulianDate::new`
+    /// takes them.
+    #[test]
+    fn only_the_text_of_a_real_day_deserialises(stored in document()) {
+        let named = stored.as_str().and_then(|text| match parse_julian(text) {
+            Ok((year, Some(month), Some(day))) => JulianDate::new(year, month, day).ok(),
+            _ => None,
+        });
+        let read = serde_json::from_str::<JulianDate>(&stored.to_string()).ok();
+        prop_assert_eq!(read, named, "{}", stored);
     }
 }

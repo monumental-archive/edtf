@@ -134,19 +134,25 @@ on each under AddressSanitizer on the dated nightly declared as
 any string, canonical form, bounds, enumeration, upper-case letters, no
 whitespace, qualification never moving bounds), `relate` (the relation
 algebra, and for two dates order and interval, over two parsed values)
-and `normalize` (the normaliser's readings are honest under every
-option; split at a newline into A and B, ranges, "or" lists and
-before/after compose, and every emitted string re-reads as itself). No
-target holds an assertion of its own: `roundtrip` and `relate` feed
-parsed values to the checks in `crates/edtf-core/src/properties.rs`, and
-`normalize` feeds prose to those in
-`crates/edtf-normalize/src/properties.rs`; each crate's proptest engine
-drives the same checks, so each general rule is asserted once. The seed
-corpus is committed under
-`fuzz/corpus/<target>/`, and `crates/edtf-core/tests/fuzz_corpus.rs` holds
-it to the fixtures: every EDTF string they define must be a file there,
-and the `normalize` corpus holds every input of the normaliser's outputs
-record too.
+and `normalize` (its input is the options a caller gives, which are the
+language, the numeric order and the default century, and a text; under
+those options the normaliser's readings are honest, and with the text
+split at a newline into A and B, ranges, "or" lists and before/after
+compose, alternatives share a stated year, and every emitted string
+re-reads as itself). No target holds an assertion of its own:
+`roundtrip` and `relate` feed parsed values to the checks in
+`crates/edtf-core/src/properties.rs`, and `normalize` feeds prose to
+those in `crates/edtf-normalize/src/properties.rs`; each crate's
+proptest engine drives the same checks, so each general rule is asserted
+once. The seed corpus is committed under `fuzz/corpus/<target>/`, and
+`crates/edtf-core/tests/fuzz_corpus.rs` holds it to the fixtures: every
+EDTF string they define must be a file there, and the `normalize` corpus
+holds every input of the normaliser's outputs record too. A file of the
+`normalize` corpus is one byte for each option, then the text:
+`crates/edtf-core/tests/support/normalize_input.rs` defines that form
+for the target and the writer both. An EDTF string is there under the
+defaults of each language, and an input of the record under its line's
+language and options.
 `EDTF_WRITE_FUZZ_CORPUS=1 cargo test -p edtf-core --test fuzz_corpus`
 writes any missing seed; a crash the fuzzer finds is committed beside them.
 

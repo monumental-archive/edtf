@@ -2,10 +2,14 @@
 
 Proleptic **Julian (Old Style) ↔ Gregorian** conversion at the EDTF ingest
 boundary. Deterministic day-number arithmetic, `#![no_std]`, no third-party
-dependencies (only `edtf-core`).
+dependencies (only `edtf-core`) unless you turn on the optional `serde`
+feature.
 
+- `JulianDate` — a real day of the Julian calendar. `JulianDate::new` is
+  the one way to build one, and refuses any other: `1900-02-29` is built,
+  `1901-02-29` is `CalendarError::InvalidDate`.
 - `julian_to_gregorian` / `gregorian_to_julian` — complete dates, both
-  directions, each validated under its own calendar's leap rule (Julian
+  directions, each already valid under its own calendar's leap rule (Julian
   `1900-02-29` exists and converts; Gregorian `1900-02-29` never existed).
 - `convert` — year / year-month / complete-date parts as they arrive from
   archival records, producing an EDTF value built through `edtf-core`'s
@@ -15,6 +19,9 @@ dependencies (only `edtf-core`).
   `CalendarError::OutOfRange`.
 - `parse_julian` — the text forms `Y`, `Y-MM` and `Y-MM-DD` (astronomical
   year, optional `-`) read into the parts `convert` takes.
+- Optional `serde` feature: a `JulianDate` serialises as the text it prints
+  (`1700-02-29`, `-0044-03-15`) and deserialises by reading that text. One
+  that names no day is refused.
 
 ```rust
 use edtf_calendars::{convert, parse_julian};

@@ -5,23 +5,20 @@
 //! to get right, pinned. Historically attested O.S./N.S. pairs live in
 //! `tests/oracle.rs`; generative invariants in `tests/props.rs`.
 
-#[path = "support/julian.rs"]
-pub mod julian;
-
 use edtf_calendars::{
     CalendarError, JulianDate, convert, gregorian_to_julian, is_julian_leap, julian_to_gregorian,
     parse_julian,
 };
 use edtf_core::{BoundDate, Edtf};
-use julian::j;
 
-/// The Gregorian year, month and day of a Julian date.
+/// The Gregorian year, month and day of the Julian `year`-`month`-`day`.
 ///
 /// # Errors
 ///
-/// The refusal of `julian_to_gregorian`.
-fn gregorian(julian: JulianDate) -> Result<(i64, u8, u8), CalendarError> {
-    julian_to_gregorian(julian).map(|date| (date.year(), date.month(), date.day()))
+/// The refusal of `JulianDate::new` or of `julian_to_gregorian`.
+fn gregorian(year: i64, month: u8, day: u8) -> Result<(i64, u8, u8), CalendarError> {
+    julian_to_gregorian(JulianDate::new(year, month, day)?)
+        .map(|date| (date.year(), date.month(), date.day()))
 }
 
 /// Assert that `convert` gives exactly the value `expected` names.
@@ -33,18 +30,27 @@ fn assert_converts(year: i64, month: Option<u8>, day: Option<u8>, expected: &str
     );
 }
 
+/// Assert that the Julian `year`-`month`-`day` prints as `expected`.
+fn assert_prints(year: i64, month: u8, day: u8, expected: &str) {
+    assert_eq!(
+        JulianDate::new(year, month, day).map(|date| date.to_string()),
+        Ok(expected.to_owned()),
+        "Julian {year} {month} {day} must print as {expected}"
+    );
+}
+
 /// The offset is not constant: 10 days at the 1582 reform, 11 from 1700,
 /// 12 from 1800, 13 from 1900.
 #[test]
 fn offset_steps() {
-    assert_eq!(gregorian(j(1582, 10, 5)), Ok((1582, 10, 15)));
-    assert_eq!(gregorian(j(1700, 3, 1)), Ok((1700, 3, 12)));
-    assert_eq!(gregorian(j(1800, 3, 1)), Ok((1800, 3, 13)));
-    assert_eq!(gregorian(j(1900, 3, 1)), Ok((1900, 3, 14)));
+    assert_eq!(gregorian(1582, 10, 5), Ok((1582, 10, 15)));
+    assert_eq!(gregorian(1700, 3, 1), Ok((1700, 3, 12)));
+    assert_eq!(gregorian(1800, 3, 1), Ok((1800, 3, 13)));
+    assert_eq!(gregorian(1900, 3, 1), Ok((1900, 3, 14)));
     // The issue's own example: 1 March 1917 O.S. = 14 March 1917 N.S.
-    assert_eq!(gregorian(j(1917, 3, 1)), Ok((1917, 3, 14)));
+    assert_eq!(gregorian(1917, 3, 1), Ok((1917, 3, 14)));
     // And the next step, after Gregorian 2100 skips its leap day.
-    assert_eq!(gregorian(j(2100, 3, 1)), Ok((2100, 3, 15)));
+    assert_eq!(gregorian(2100, 3, 1), Ok((2100, 3, 15)));
 }
 
 /// Julian leap rule is every-4-years, no century exception: Julian
@@ -52,19 +58,19 @@ fn offset_steps() {
 /// day at all: `BoundDate` refuses it before any conversion can be asked.
 #[test]
 fn julian_centuries_are_leap_years() {
-    assert_eq!(gregorian(j(1900, 2, 29)), Ok((1900, 3, 13)));
-    assert_eq!(gregorian(j(1700, 2, 29)), Ok((1700, 3, 11)));
-    assert_eq!(gregorian(j(2100, 2, 29)), Ok((2100, 3, 14)));
+    assert_eq!(gregorian(1900, 2, 29), Ok((1900, 3, 13)));
+    assert_eq!(gregorian(1700, 2, 29), Ok((1700, 3, 11)));
+    assert_eq!(gregorian(2100, 2, 29), Ok((2100, 3, 14)));
     assert_eq!(BoundDate::new(1900, 2, 29).ok(), None);
     // 2000 is leap in both calendars.
-    assert_eq!(gregorian(j(2000, 2, 29)), Ok((2000, 3, 13)));
+    assert_eq!(gregorian(2000, 2, 29), Ok((2000, 3, 13)));
     assert_eq!(
         gregorian_to_julian(BoundDate::new(2000, 2, 29).expect("a Gregorian day")),
-        Ok(j(2000, 2, 16))
+        JulianDate::new(2000, 2, 16)
     );
     // Julian 1900-02-30 is invalid in any calendar.
     assert_eq!(
-        julian_to_gregorian(j(1900, 2, 30)),
+        JulianDate::new(1900, 2, 30),
         Err(CalendarError::InvalidDate)
     );
 }
@@ -74,14 +80,14 @@ fn julian_centuries_are_leap_years() {
 #[test]
 fn proleptic_before_the_reform() {
     // Offset zero: Gregorian 200-03-01 .. 300-02-28 aligns exactly.
-    assert_eq!(gregorian(j(200, 3, 1)), Ok((200, 3, 1)));
-    assert_eq!(gregorian(j(250, 6, 15)), Ok((250, 6, 15)));
-    assert_eq!(gregorian(j(300, 2, 28)), Ok((300, 2, 28)));
+    assert_eq!(gregorian(200, 3, 1), Ok((200, 3, 1)));
+    assert_eq!(gregorian(250, 6, 15), Ok((250, 6, 15)));
+    assert_eq!(gregorian(300, 2, 28), Ok((300, 2, 28)));
     // Julian ahead: 1 January 1 AD (O.S.) is 30 December 1 BC (N.S.).
-    assert_eq!(gregorian(j(1, 1, 1)), Ok((0, 12, 30)));
+    assert_eq!(gregorian(1, 1, 1), Ok((0, 12, 30)));
     assert_eq!(
         gregorian_to_julian(BoundDate::new(0, 1, 1).expect("a Gregorian day")),
-        Ok(j(0, 1, 3))
+        JulianDate::new(0, 1, 3)
     );
 }
 
@@ -90,9 +96,9 @@ fn proleptic_before_the_reform() {
 #[test]
 fn year_boundary_shifts() {
     // The classic Orthodox-Christmas off-by-one-year error.
-    assert_eq!(gregorian(j(1917, 12, 25)), Ok((1918, 1, 7)));
+    assert_eq!(gregorian(1917, 12, 25), Ok((1918, 1, 7)));
     // And a date that lands exactly on the Gregorian New Year.
-    assert_eq!(gregorian(j(1899, 12, 20)), Ok((1900, 1, 1)));
+    assert_eq!(gregorian(1899, 12, 20), Ok((1900, 1, 1)));
 }
 
 /// Astronomical year numbering throughout: year 0 exists and is a Julian
@@ -102,10 +108,10 @@ fn astronomical_numbering() {
     assert!(is_julian_leap(0));
     assert!(is_julian_leap(-4));
     assert!(!is_julian_leap(-1));
-    assert_eq!(gregorian(j(0, 2, 29)), Ok((0, 2, 27)));
+    assert_eq!(gregorian(0, 2, 29), Ok((0, 2, 27)));
     // Julian day zero: 1 January 4713 BC (O.S.) = 24 November 4714 BC
     // (proleptic Gregorian) — astronomical -4712 and -4713.
-    assert_eq!(gregorian(j(-4712, 1, 1)), Ok((-4713, 11, 24)));
+    assert_eq!(gregorian(-4712, 1, 1), Ok((-4713, 11, 24)));
 }
 
 /// Precision honesty: a Julian year or month never converts to a single
@@ -180,7 +186,7 @@ fn parse_julian_reads_the_three_forms() {
     assert_eq!(parse_julian("1917-10"), Ok((1917, Some(10), None)));
     assert_eq!(parse_julian("1917-10-25"), Ok((1917, Some(10), Some(25))));
     assert_eq!(parse_julian("-0044-03-15"), Ok((-44, Some(3), Some(15))));
-    // Shape only: the calendar check is `convert`'s.
+    // Shape only: the calendar check is `JulianDate::new`'s.
     assert_eq!(parse_julian("1917-13-99"), Ok((1917, Some(13), Some(99))));
     for bad in [
         "",
@@ -229,10 +235,10 @@ fn display_forms() {
         CalendarError::OutOfRange.to_string(),
         "converted year out of range"
     );
-    assert_eq!(j(1917, 10, 25).to_string(), "1917-10-25");
-    assert_eq!(j(-44, 3, 15).to_string(), "-0044-03-15");
+    assert_prints(1917, 10, 25, "1917-10-25");
+    assert_prints(-44, 3, 15, "-0044-03-15");
     // Year 0 is the sign boundary: it is unsigned, never "-0000".
-    assert_eq!(j(0, 1, 1).to_string(), "0000-01-01");
+    assert_prints(0, 1, 1, "0000-01-01");
 }
 
 /// Every rejection clause of the calendar-day check, separately.
@@ -246,9 +252,9 @@ fn calendar_check_rejects_each_clause() {
         convert(1917, Some(1), Some(0)),
         Err(CalendarError::InvalidDate)
     );
-    // Straight through the day-precision entry point too.
+    // Straight through the constructor too.
     assert_eq!(
-        julian_to_gregorian(j(1917, 13, 1)),
+        JulianDate::new(1917, 13, 1),
         Err(CalendarError::InvalidDate)
     );
 }
@@ -257,7 +263,33 @@ fn calendar_check_rejects_each_clause() {
 /// unsigned, so the most negative year prints with one minus sign.
 #[test]
 fn julian_dates_print_every_year() {
-    assert_eq!(j(i64::MIN, 1, 1).to_string(), "-9223372036854775808-01-01");
-    assert_eq!(j(-5, 1, 1).to_string(), "-0005-01-01");
-    assert_eq!(j(5, 1, 1).to_string(), "0005-01-01");
+    assert_prints(i64::MIN, 1, 1, "-9223372036854775808-01-01");
+    assert_prints(-5, 1, 1, "-0005-01-01");
+    assert_prints(5, 1, 1, "0005-01-01");
+}
+
+/// Under the `serde` feature a Julian day is its text (decision D31), and
+/// a document that names no day is refused in the words of the rule it
+/// breaks.
+#[cfg(feature = "serde")]
+#[test]
+fn serde_is_the_printed_text() {
+    let read = |document: &str| {
+        serde_json::from_str::<JulianDate>(document).map_err(|refusal| refusal.to_string())
+    };
+    let leap_day = JulianDate::new(1700, 2, 29).expect("a Julian leap day");
+    assert_eq!(
+        serde_json::to_string(&leap_day).expect("a Julian day serialises"),
+        "\"1700-02-29\""
+    );
+    assert_eq!(read("\"1700-02-29\""), Ok(leap_day));
+    for (document, rule) in [
+        ("\"1700-99-01\"", CalendarError::InvalidDate),
+        ("\"1700\"", CalendarError::InvalidDate),
+        ("\"1700-02\"", CalendarError::InvalidDate),
+        ("\"1700-2-29\"", CalendarError::Malformed),
+        ("\"9223372036854775808-01-01\"", CalendarError::OutOfRange),
+    ] {
+        assert_eq!(read(document), Err(rule.to_string()), "{document}");
+    }
 }

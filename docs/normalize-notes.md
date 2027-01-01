@@ -194,7 +194,15 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   equal fields make it irrelevant; `Options::numeric_order` (the form's
   locale) resolves it; the *language's* convention resolves it (Russian
   `12.04.1985` is day-first by national convention). Year-first
-  (`1985/04/12`) is inherently unambiguous. Bare two-digit years
+  (`1985/04/12`) is inherently unambiguous. A month and a day are one or
+  two digits, in every order and beside a month's name: ISO 8601-1 4.3.5
+  writes the day of the month as "a two-digit ordinal number", and one
+  digit is read because prose writes it ("1985-4-1" is `1985-04-01`). A
+  field of three digits or more is neither, whatever its value, so
+  "1985/04/0012" and "1985/0004/12" are refused. After a year and month
+  it can be the end year of a range (N4): "0001-04-0012" is
+  `0001-04/0012`, and "1985-04-0012", a reversed range, is refused as
+  "1985-04 - 0012" is. Bare two-digit years
   ("12/04/85", "90") are not adopted: the century is unknowable. A month
   number and a four-digit year joined by a hyphen read as they do with a
   solidus, in either order: "9-1989", "09-1989" and "1989-9" are
@@ -445,8 +453,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   closed at the calendar check. Both-endpoints-year-less ranges
   ("May-June") keep their masks: no year exists anywhere in the input. The
   same holds between alternatives: "June or July 1940" is
-  `[1940-06,1940-07]`. When the alternatives that state a year disagree,
-  or state one that is not fully specified, the input is refused.
+  `[1940-06,1940-07]`. A bare year lends its year like any other stated
+  year: "june or 1940" is `[1940-06,1940]`. When the alternatives that
+  state a year disagree, or state one that is not fully specified, the
+  input is refused.
   Year-less is a property of the value, not of how it was read: a month
   or day whose year is the fully masked `XXXX` inherits alike whether N9
   masked it or the input typed it ("from XXXX-01 to 1985" →
@@ -455,6 +465,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   to scope, so "from XXXX to 1985" stays `XXXX/1985`. A partly masked
   year (`XX85`) is a stated year that is not fully specified, so it
   refuses as above.
+  Recorded so it is not re-proposed: refusing "june or 1940" would need an
+  exception for a bare year that this decision has no reason for, and
+  leaving the month year-less (`[XXXX-06,1940]`) would say its year is
+  unknown beside a stated one, which this decision exists to prevent.
 
 - **N17 — cross-year winters are ambiguous:** "winter 1941-42" (also
   "-1942", "зима 1941-1942 гг.") names either ONE winter spanning the year
@@ -525,22 +539,28 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
 - `tests/traps.rs` / `tests/traps_ru.rs` — the acceptance trap lists; every
   expected output is re-parsed in core and its level asserted.
 - `src/properties.rs` — the composition rules, each asserted once
-  (#368): range forms agree; "A or B" is the one-of set of A and B (N14), or
-  is refused exactly when its readings are too many to list (N19);
+  (#368): range forms agree; "A or B", where every alternative states its
+  year, is the one-of set of A and B (N14), or is refused exactly when its
+  readings are too many to list (N19);
   before and after compose, a qualifier at the operand's edge carried
   through (N8); case and whitespace never change an answer (N18); every
-  emitted string re-reads as itself (N13); an option changes only what
-  it resolves (N5, N6); no `XXXX` beside a stated year (N9); and every
-  reading is canonical, reparses to its value and is reported once; and
-  letters beside a century word are a century exactly when they are a
-  Roman numeral by its form (N15). The proptest engine
-  (`src/properties/proptests.rs`) builds its atoms from every row of
-  every language's tables and its compositions from every range pair,
-  "or" word and before/after phrase, so a new row or language is covered
-  without a new test; the `normalize` fuzz target drives the same checks
-  over arbitrary input. The constructive tests live there too: for every
-  century 2 to 20, century parts partition ISO's century exactly as
-  one-of ranges, and BC arithmetic.
+  emitted string re-reads as itself (N13); an option changes only what it
+  resolves, whatever the other options are (N5, N6); no `XXXX` beside a
+  stated year (N9); every reading is canonical, reparses to its value and
+  is reported once; letters beside a century word are a century exactly
+  when they are a Roman numeral by its form (N15); and alternatives
+  without a year take the one the others state, or the list is refused
+  when those do not state one year (N16). The proptest engine
+  (`src/properties/proptests.rs`) builds its atoms from every row of every
+  language's tables and its compositions from every range pair, "or" word
+  and before/after phrase, so a new row or language is covered without a
+  new test. No rule has options of its own: each takes those it runs
+  under, and the engine draws them whole, any language, any numeric order
+  or none, and any of the hundred default centuries or none. The
+  `normalize` fuzz target takes the same options from its input, with the
+  text, and drives the same checks over them. The constructive tests live
+  there too: for every century 2 to 20, century parts partition ISO's
+  century exactly as one-of ranges, and BC arithmetic.
 - `src/outputs.rs` — the outputs record (`tests/fixtures/outputs/`): what
   every row of every language's tables reads as, with the inputs no row
   yields from `tests/fixtures/natlang/normalize-inputs.json`. Every note,
