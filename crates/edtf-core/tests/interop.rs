@@ -5,8 +5,9 @@
 //! implementations the ecosystem runs: edtf.js (`LoC`'s de facto reference)
 //! and python-edtf. Rules, same as the `LoC` corpus: ISO 8601-2:2019 Annex A
 //! wins on any disagreement; every divergence is a D-decision in
-//! docs/spec-notes.md (D3, D5, D6, D15, D17, D21, D22); implementation
-//! extensions are recorded as must-rejects, not adopted.
+//! docs/spec-notes.md (D3, D5, D6, D17, D21, D22) or cites the clause that
+//! decides it (ISO 8601-1 4.3.13, a time shift); implementation extensions
+//! are recorded as must-rejects, not adopted.
 
 #[path = "support/corpus.rs"]
 pub mod corpus;
@@ -86,7 +87,8 @@ fn implementation_isms_must_reject() {
 }
 
 /// Rejected by a reference implementation but accepted here with ISO
-/// backing: the direct-evidence divergences, each tied to a D-decision.
+/// backing: the direct-evidence divergences, each tied to a D-decision or to
+/// the clause that decides it.
 #[test]
 fn documented_divergences_parse_at_their_level() {
     let corpus = fixture(CORPUS).expect("the interop corpus reads");

@@ -241,6 +241,15 @@
 {"a":"1985-04-12T23:20:30+04:30","b":"1985~","out":{"before":"possible","after":"possible","overlaps":"impossible","contains":"impossible","within":"possible","equal":"possible"}}
 {"a":"1985-04-12T23:20:30+04:30","b":"198X","out":{"before":"possible","after":"possible","overlaps":"impossible","contains":"impossible","within":"possible","equal":"possible"}}
 {"a":"1985-04-12T23:20:30+04:30","b":"[1984,1986]","out":{"before":"possible","after":"possible","overlaps":"impossible","contains":"impossible","within":"possible","equal":"possible"}}
+{"a":"1985-04-12T23:20:30+15:00","b":"-0500","out":{"before":"impossible","after":"definite","overlaps":"impossible","contains":"impossible","within":"impossible","equal":"impossible"}}
+{"a":"1985-04-12T23:20:30+15:00","b":"1984/1986","out":{"before":"possible","after":"possible","overlaps":"impossible","contains":"impossible","within":"possible","equal":"possible"}}
+{"a":"1985-04-12T23:20:30+15:00","b":"1985","out":{"before":"possible","after":"possible","overlaps":"impossible","contains":"impossible","within":"possible","equal":"possible"}}
+{"a":"1985-04-12T23:20:30+15:00","b":"1985-04","out":{"before":"possible","after":"possible","overlaps":"impossible","contains":"impossible","within":"possible","equal":"possible"}}
+{"a":"1985-04-12T23:20:30+15:00","b":"1985-04-12","out":{"before":"impossible","after":"impossible","overlaps":"impossible","contains":"impossible","within":"impossible","equal":"definite"}}
+{"a":"1985-04-12T23:20:30+15:00","b":"1985/..","out":{"before":"possible","after":"possible","overlaps":"impossible","contains":"impossible","within":"possible","equal":"possible"}}
+{"a":"1985-04-12T23:20:30+15:00","b":"1985~","out":{"before":"possible","after":"possible","overlaps":"impossible","contains":"impossible","within":"possible","equal":"possible"}}
+{"a":"1985-04-12T23:20:30+15:00","b":"198X","out":{"before":"possible","after":"possible","overlaps":"impossible","contains":"impossible","within":"possible","equal":"possible"}}
+{"a":"1985-04-12T23:20:30+15:00","b":"[1984,1986]","out":{"before":"possible","after":"possible","overlaps":"impossible","contains":"impossible","within":"possible","equal":"possible"}}
 {"a":"1985-04-12T23:20:30-04","b":"-0500","out":{"before":"impossible","after":"definite","overlaps":"impossible","contains":"impossible","within":"impossible","equal":"impossible"}}
 {"a":"1985-04-12T23:20:30-04","b":"1984/1986","out":{"before":"possible","after":"possible","overlaps":"impossible","contains":"impossible","within":"possible","equal":"possible"}}
 {"a":"1985-04-12T23:20:30-04","b":"1985","out":{"before":"possible","after":"possible","overlaps":"impossible","contains":"impossible","within":"possible","equal":"possible"}}

@@ -74,8 +74,10 @@ Rules:
   [timeI]); reduced-precision times (`T23:20`) and decimal fractions are not
   listed
   in Annex A → reject. (LoC EDTF agrees: complete time only.)
-- Shift sign: `+` for ahead-of/equal-to UTC, `-` behind (P1 4.3.13). `-00:00` is
-  not given meaning by the spec — see D4.
+- Shift: an hour `00`–`23` and a minute `00`–`59` with a sign, so `-23:59` to
+  `+23:59`, and `-23` to `+23` hours-only (P1 4.3.13, 4.3.8, 4.3.9).
+- Shift sign: `+` for ahead-of/equal-to UTC, `-` behind (P1 4.3.13), so
+  `-00:00` and `-00` are refused (D4).
 
 ### 2.3 Time interval (A.4.4)
 
@@ -266,7 +268,9 @@ week/day-of-month/day-of-year; `X*` (explicit-form-only construct, 4.6.2).
 3. Month/day range + calendar validity incl. leap rule (P1 4.2.1, 3.1.1.21).
 4. Season codes 21–24 (L1) / 21–41 (L2) valid only in the month slot with no
 day.
-5. Hour ≤ 23 (never 24), minute ≤ 59, second ≤ 60 (leap-second policy D3).
+5. Hour ≤ 23 (never 24), minute ≤ 59, second ≤ 60 (leap-second policy D3);
+   a time shift's hour ≤ 23 and minute ≤ 59 (P1 4.3.13), never a negative
+   zero (D4).
 6. Qualifiers only `?` `~` `%`; at L1 trailing only; at L2 per 8.2 placements;
    at most one qualifier per position.
 7. `X` placement per level (L1 restricted shapes; L2 anywhere in date
@@ -303,9 +307,9 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   inherits 8601-1. Proposal: accept `ss=60` syntactically, don't verify against
   the leap-second table; document. Interop: edtf.js rejects `:60` outright;
   recorded as a documented divergence in the interop corpus.
-- **D4 — `-00`/`-00:00` shift:** P1 4.3.13 defines `+` for "ahead or equal";
-  RFC 3339 gives `-00:00` special meaning but ISO doesn't. Proposal: reject
-  negative zero shifts.
+- **D4 — `-00`/`-00:00` shift:** refused. P1 4.3.13: a shift "shall be
+  expressed as positive" when it is ahead of or equal to UTC, and a shift of
+  zero is equal to it.
 - **D5 — `XXXX` and `2XXX` level:** 9.2.1.2 c 3–4 define them; Annex A L1 lists
   only c 1–2; L2 "unspecified digit anywhere" (9.2.2) covers them via examples
   (`XXXX-12-XX`). Proposal: valid at L2, not L1 (matches LoC). Interop:
@@ -346,11 +350,16 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   candidates are drawn from 01–12 (9.2.2 Example 6 reads `X2` as Feb/Dec, not
   22/32); sub-year codes 21–41 must be written explicitly. So `2X` as a month
   is invalid (no calendar month matches).
-- **D15 — time-shift bound:** |shift| ≤ 14:00, minutes ≤ 59 (adopted from the
-  legacy conformance corpus, which rejects `+15:00`; ISO gives no bound).
-  Interop: edtf.js bounds shifts to the real-world range [-12:00, +14:00];
-  we keep the symmetric documented bound (ISO is silent), so `-13:00` and
-  `-14:00` are documented divergences in the interop corpus.
+- **D15 — time-shift bound:** withdrawn (#627). It limited a shift to
+  ±14:00, from the legacy conformance corpus, on the ground that ISO gives no
+  bound. ISO 8601-1 gives one: a shift is an hour and a minute with a sign
+  (P1 4.3.13), the hour `00`–`23` (P1 4.3.8) and the minute `00`–`59` (P1
+  4.3.9), so it runs from `-23:59` to `+23:59`. Interop: edtf.js bounds
+  shifts to the real-world range [-12:00, +14:00]; `-12:01`, `-13:00`,
+  `-14:00`, `+14:01` and `+15` are documented divergences in the interop
+  corpus. Rejected: ±14:00 as the real-world range (which offsets are in use
+  is a fact about today's time zones); no bound, as in the explicit form's
+  `Z28H` (7.4 Example 3), which the profile does not use (A.3).
 - **D16 — unspecified digits inside interval endpoints are Level 2:** §10.4
   is listed in neither A.5 nor A.6; LoC EDTF places interval-with-unspecified
   at L2, so `2004-06-XX/2004-07-03` classifies as L2.
@@ -525,7 +534,7 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
     a sub-year code, and has at least one valid calendar completion
     (D11);
   - a time and its shift: hour 00–23, minute 00–59, second 00–60 (D3); a
-    shift within ±14:00, an hours-only shift a whole number of hours;
+    shift within ±23:59, an hours-only shift a whole number of hours;
   - a date-time: its date is a plain, complete, unqualified, non-negative
     `YYYY-MM-DD` (A.4.3);
   - an interval: `date..` only at the end and `..date` only at the start
@@ -583,5 +592,5 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
    `tests/fixtures/interop/reference-impl-corpus.json` and enforced by
    `crates/edtf-core/tests/interop.rs`. Four buckets: shared accepts (with
    ISO-derived levels), shared rejects, implementation-isms (must-reject),
-   and documented divergences where we accept with ISO backing (D3, D15,
-   D22). ISO Annex A wins every disagreement.
+   and documented divergences where we accept with ISO backing (D3,
+   D22, and P1 4.3.13 for a time shift). ISO Annex A wins every disagreement.
