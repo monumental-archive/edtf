@@ -22,7 +22,7 @@ pub mod normalize_input;
 use edtf_normalize::{
     Century, Language, NumericOrder, Options,
     properties::{
-        check_honest, check_idempotent, check_open_composes, check_or_composes,
+        caller_options, check_honest, check_idempotent, check_open_composes, check_or_composes,
         check_range_forms_agree, check_shared_year, observe_honest, observe_open, observe_or,
         observe_range_forms, observe_reread, observe_shared_year,
     },
@@ -32,17 +32,16 @@ use normalize_input::Input;
 
 /// The options of an input, as the normaliser takes them.
 fn options(input: &Input<'_>) -> Options {
-    let mut options = Options::default();
-    options.language = match input.language {
+    let language = match input.language {
         normalize_input::Language::English => Language::English,
         normalize_input::Language::Russian => Language::Russian,
     };
-    options.numeric_order = input.numeric_order.map(|order| match order {
+    let numeric_order = input.numeric_order.map(|order| match order {
         normalize_input::NumericOrder::DayFirst => NumericOrder::DayFirst,
         normalize_input::NumericOrder::MonthFirst => NumericOrder::MonthFirst,
     });
-    options.default_century = input.default_century.and_then(Century::new);
-    options
+    let default_century = input.default_century.and_then(Century::new);
+    caller_options(language, numeric_order, default_century)
 }
 
 libfuzzer_sys::fuzz_target!(|input: Input<'_>| {

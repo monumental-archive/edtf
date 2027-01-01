@@ -8,7 +8,9 @@
 -- Deliberately not a second, weaker set of assertions written for the smoke
 -- test, and not mirrored by Rust tests in src/lib.rs: a copy would drift and
 -- rot within two releases; this is the one source of truth for "does this
--- extension work". A new SQL assertion is a row here, never a new pgrx test.
+-- extension work". A fixed SQL assertion is a row here, never a pgrx test of
+-- its own. The random test, `any_text` in src/lib.rs, is the one pgrx test
+-- beside this corpus, and runs against the source build alone.
 --
 -- Every check is a plpgsql ASSERT, so the first failure aborts with the
 -- message and a non-zero exit under `psql -v ON_ERROR_STOP=1`.

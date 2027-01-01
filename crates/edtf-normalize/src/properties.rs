@@ -119,6 +119,25 @@ impl Answer {
 /// Inputs that were read, each with the answer it gave.
 pub type Forms = Vec<(String, Answer)>;
 
+/// The options a caller gives, as both engines draw them.
+///
+/// It takes every field of [`Options`], so an option added there does not
+/// compile here until it is a parameter, nor in an engine until it is drawn.
+/// The fuzz target cannot name the fields itself: outside this crate
+/// [`Options`] has no struct literal.
+#[must_use]
+pub const fn caller_options(
+    language: Language,
+    numeric_order: Option<NumericOrder>,
+    default_century: Option<Century>,
+) -> Options {
+    Options {
+        language,
+        numeric_order,
+        default_century,
+    }
+}
+
 /// Each reading of an outcome: its value and its notes.
 fn readings(outcome: &Outcome) -> Vec<(Edtf, Vec<Note>)> {
     match outcome.clone() {
