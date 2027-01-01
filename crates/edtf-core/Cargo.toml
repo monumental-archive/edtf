@@ -19,6 +19,9 @@ serde = { workspace = true, features = ["alloc"], optional = true }
 [dev-dependencies]
 # Generated: one set of features for the tests of all but edtf-postgres.
 workspace-hack = { path = "../workspace-hack" }
+# The reference reader of Annex A the parser is compared with. By path alone,
+# as it is never published.
+edtf-oracle = { path = "../edtf-oracle" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 proptest = { workspace = true }
