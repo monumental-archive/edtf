@@ -234,6 +234,23 @@ pub static SIGNIFICANT_EXPONENTIAL_YEAR: Rule = Rule {
     conditions: &[&WITHIN_ITS_DIGITS],
 };
 
+/// `[year(p)]`, `[year(e)]`, `[year(p, s)]` or `[year(p, e, s)]` as a date.
+///
+/// A qualifier stands at its right only: `Y17000?` is read by 8.4.2 b, and no
+/// rule puts `[Q]` at its left, so `?Y17000` is refused.
+pub static PREFIXED_YEAR_ALONE: Rule = Rule {
+    name: "prefixed-year-alone",
+    ground: Ground::Decision("D1"),
+    level: 1,
+    form: Form::Any(&[
+        Form::Rule(&PREFIXED_YEAR),
+        Form::Rule(&EXPONENTIAL_YEAR),
+        Form::Rule(&SIGNIFICANT_PREFIXED_YEAR),
+        Form::Rule(&SIGNIFICANT_EXPONENTIAL_YEAR),
+    ]),
+    conditions: &[],
+};
+
 /// `[precision] = [i]`. Any zeros may lead it (D20 is of the significand)
 /// and above 18 it is more than any year has (D30).
 pub static PRECISION: Rule = Rule {
@@ -639,11 +656,8 @@ const MONTH_MASKED: Form = Form::Any(&[
 /// A year with every digit written.
 const YEAR_SPECIFIED: Form = Form::Any(&[
     Form::Rule(&YEAR_ALONE),
-    Form::Rule(&PREFIXED_YEAR),
-    Form::Rule(&EXPONENTIAL_YEAR),
     Form::Rule(&SIGNIFICANT_YEAR),
-    Form::Rule(&SIGNIFICANT_PREFIXED_YEAR),
-    Form::Rule(&SIGNIFICANT_EXPONENTIAL_YEAR),
+    Form::Rule(&PREFIXED_YEAR_ALONE),
 ]);
 
 /// A year with digits unspecified.

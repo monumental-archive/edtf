@@ -189,6 +189,15 @@ fn a_year_is_in_range() {
     assert_refused(&["Y017E7"]);
 }
 
+/// D1: a letter-prefixed year is qualified at its right, and not at its left.
+#[test]
+fn a_prefixed_year_is_qualified_at_its_right() {
+    for text in ["Y17000?", "Y17E7?", "Y17000S2?", "Y17E7S2?", "Y17000"] {
+        assert!(is_read_by(text, &grammar::PREFIXED_YEAR_ALONE), "{text:?}");
+    }
+    assert_refused(&["?Y17000", "~Y17000?", "?Y17E7", "?Y17000S2", "?Y17E7S2"]);
+}
+
 #[test]
 fn significant_digits_are_within_the_year() {
     assert_read(&["1950S1", "1950S4", "1950S04", "-1985S2", "Y12345S5"]);
