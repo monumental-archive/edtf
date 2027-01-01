@@ -138,7 +138,9 @@ their committed corpus; the nightly `deep-tests` workflow runs `audit:fuzz`
 on each under AddressSanitizer on the dated nightly declared as
 `FUZZ_TOOLCHAIN`. There are three targets: `roundtrip` (never panics on
 any string, canonical form, bounds, enumeration, upper-case letters, no
-whitespace, qualification never moving bounds), `relate` (the relation
+whitespace, qualification never moving bounds, and the parser agreeing
+with the reference reader on whether the string is EDTF and at what
+level), `relate` (the relation
 algebra, and for two dates order and interval, over two parsed values)
 and `normalize` (its input is the options a caller gives, which are the
 language, the numeric order and the default century, and a text; under
@@ -147,12 +149,14 @@ split at a newline into A and B, ranges, "or" lists and before/after
 compose, alternatives share a stated year, and every emitted string
 re-reads as itself). No target holds an assertion of its own:
 `roundtrip` and `relate` feed parsed values to the checks in
-`crates/edtf-core/src/properties.rs`, and `normalize` feeds prose to
+`crates/edtf-core/src/properties.rs`, `roundtrip` feeds every string to
+the check of `crates/edtf-oracle` too, and `normalize` feeds prose to
 those in `crates/edtf-normalize/src/properties.rs`; each crate's
 proptest engine drives the same checks, so each general rule is asserted
 once. The seed corpus is committed under `fuzz/corpus/<target>/`, and
 `crates/edtf-core/tests/fuzz_corpus.rs` holds it to the fixtures: every
-EDTF string they define must be a file there, and the `normalize` corpus
+EDTF string they define must be a file there (of ISO's own examples,
+those that are EDTF), and the `normalize` corpus
 holds every input of the normaliser's outputs record too. A file of the
 `normalize` corpus is one byte for each option, then the text:
 `crates/edtf-core/tests/support/normalize_input.rs` defines that form
@@ -179,6 +183,17 @@ writes any missing seed; a crash the fuzzer finds is committed beside them.
   ambiguous input (e.g. `12/04/1985`) returns every reading, never a guess,
   and one with more readings than can be listed is refused (N19).
 - `edtf-calendars` computes in `i128`, so any `i64` year is safe.
+- `crates/edtf-oracle` is the reference reader the parser is compared
+  with, and is never published. It has no dependency, so it cannot call
+  the parser. `grammar.rs` is Annex A as data, one rule for each clause
+  or D-decision, with its level; `form.rs` reads a text by it and writes
+  one from it; `compare.rs` is the check. A change to what the parser
+  accepts, or at what level, changes the reader's rule in the same pull
+  request, with the clause, unless the reader already reads the standard
+  and `crates/edtf-core/tests/support/departures.rs` names the
+  departure: then the entry goes. `crates/edtf-core/tests/iso.rs` draws
+  the texts, and `tests/fixtures/iso/examples.json` holds ISO's own
+  examples.
 - `crates/workspace-hack` holds no code and is never published. Its
   `Cargo.toml` names outside packages with the features the members ask
   for together, and every member but `edtf-postgres` has it as a

@@ -7,6 +7,7 @@ members = [
   "crates/edtf-wasm",
   "crates/edtf-cli",
   "crates/edtf-postgres",
+  "crates/edtf-oracle",
   "crates/workspace-hack",
   "fuzz",
 ]
@@ -32,6 +33,10 @@ default-members = [
   "crates/edtf-wasm",
   "crates/edtf-cli",
 ]
+# crates/edtf-oracle is a member and not a default one: it is the reference
+# reader the tests and the fuzz targets compare the parser with, and nothing
+# shipped is built with it.
+#
 # crates/workspace-hack is a member and not a default one: it holds no code.
 # It is generated, and gives the tests of every member but edtf-postgres the
 # same features of each outside package.
@@ -46,6 +51,9 @@ default-members = [
 edtf-core = { path = "crates/edtf-core", version = "2.0.4" }
 edtf-calendars = { path = "crates/edtf-calendars", version = "2.0.4" }
 edtf-normalize = { path = "crates/edtf-normalize", version = "2.0.4" }
+# The reference reader, never published: a path and no version, which cargo
+# leaves out of what edtf-core publishes.
+edtf-oracle = { path = "crates/edtf-oracle" }
 serde = { version = "1", default-features = false, features = ["derive"] }
 serde_json = "1"
 # Model-side property tests; std-only subset (no fork/timeout machinery).

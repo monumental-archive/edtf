@@ -4,17 +4,17 @@
 //! The committed fuzz corpus holds every seed the fixtures define (#302).
 //!
 //! The EDTF seed set is every `edtf` string in the legacy conformance
-//! corpus, every key of the golden snapshot, and every example and invalid
-//! case of the `LoC` interop corpus: the inputs the rest of this suite
-//! already knows are interesting. A seed of the normaliser's target is a
-//! text and the options it is read under, in the form `normalize_input`
-//! defines (#558): each EDTF string under the defaults of each language, and
-//! every `input` of the normaliser's outputs record, read or refused, under
-//! the language and options of its line (#525), so the record and the corpus
-//! hold the same prose. Each target in [`TARGETS`] must carry each seed of
-//! its set as the exact content of some file in `fuzz/corpus/<target>/`;
-//! files beyond the seed set (crash regressions and inputs the fuzzer found)
-//! are allowed.
+//! corpus, every key of the golden snapshot, every example and invalid case
+//! of the `LoC` interop corpus, and every example of ISO 8601 that is EDTF:
+//! the inputs the rest of this suite already knows are interesting. A seed
+//! of the normaliser's target is a text and the options it is read under, in
+//! the form `normalize_input` defines (#558): each EDTF string under the
+//! defaults of each language, and every `input` of the normaliser's outputs
+//! record, read or refused, under the language and options of its line
+//! (#525), so the record and the corpus hold the same prose. Each target in
+//! [`TARGETS`] must carry each seed of its set as the exact content of some
+//! file in `fuzz/corpus/<target>/`; files beyond the seed set (crash
+//! regressions and inputs the fuzzer found) are allowed.
 //!
 //! Run with `EDTF_WRITE_FUZZ_CORPUS=1` and this test is also the writer:
 //! it adds each missing seed, named by the FNV-1a 64 hash of its bytes, and
@@ -43,7 +43,7 @@ use arbitrary::{self, Arbitrary as _, Unstructured};
 use corpus::at;
 use normalize_input::Input;
 use normalize_options::{LANGUAGES, NUMERIC_ORDERS, centuries};
-use seeds::edtf_strings;
+use seeds::{edtf_strings, iso_examples};
 use serde::Deserialize;
 
 /// Which seed set a fuzz target's corpus must hold.
@@ -76,6 +76,17 @@ const REMEDY: &str = "EDTF_WRITE_FUZZ_CORPUS=1 MISE_ENV=rust mise x -- cargo tes
 /// The committed corpora, one directory per target.
 fn committed_corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus")
+}
+
+/// The EDTF seed set.
+///
+/// # Errors
+///
+/// A fixture cannot be read or does not have its known shape.
+fn edtf_seeds() -> io::Result<BTreeSet<String>> {
+    let mut seeds = edtf_strings()?;
+    seeds.extend(iso_examples()?);
+    Ok(seeds)
 }
 
 /// A line of the normaliser's outputs record: what was read, and not what it
@@ -256,7 +267,7 @@ fn scratch_copy(name: &str) -> io::Result<PathBuf> {
 #[test]
 fn committed_corpus_holds_every_seed() {
     let write = env::var_os("EDTF_WRITE_FUZZ_CORPUS").is_some_and(|value| value == "1");
-    let seeds = edtf_strings().expect("the fixtures read");
+    let seeds = edtf_seeds().expect("the fixtures read");
     let _guard = COMMITTED.lock().unwrap_or_else(PoisonError::into_inner);
     let verdict = check(&committed_corpus(), &seeds, write).expect("the corpus is readable");
     let report = verdict.err().unwrap_or_default();
@@ -265,7 +276,7 @@ fn committed_corpus_holds_every_seed() {
 
 #[test]
 fn a_deleted_seed_is_named_then_rewritten() {
-    let seeds = edtf_strings().expect("the fixtures read");
+    let seeds = edtf_seeds().expect("the fixtures read");
     let corpus = scratch_copy("fuzz-corpus-deleted").expect("the corpus copies");
     let seed = seeds.first().expect("the fixtures define seeds");
     let [(target, _), ..] = TARGETS;
@@ -291,7 +302,7 @@ fn a_deleted_seed_is_named_then_rewritten() {
 
 #[test]
 fn a_taken_name_is_never_overwritten() {
-    let seeds = edtf_strings().expect("the fixtures read");
+    let seeds = edtf_seeds().expect("the fixtures read");
     let corpus = scratch_copy("fuzz-corpus-taken").expect("the corpus copies");
     let seed = seeds.first().expect("the fixtures define seeds");
     let [(target, _), ..] = TARGETS;

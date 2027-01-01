@@ -383,6 +383,7 @@ version = "2.0.4"
 dependencies = [
  "arbitrary",
  "criterion",
+ "edtf-oracle",
  "proptest",
  "serde",
  "serde_json",
@@ -395,6 +396,7 @@ version = "0.0.0"
 dependencies = [
  "edtf-core",
  "edtf-normalize",
+ "edtf-oracle",
  "libfuzzer-sys",
  "workspace-hack",
 ]
@@ -406,6 +408,15 @@ dependencies = [
  "edtf-core",
  "proptest",
  "serde",
+ "serde_json",
+ "workspace-hack",
+]
+
+[[package]]
+name = "edtf-oracle"
+version = "2.0.4"
+dependencies = [
+ "proptest",
  "serde_json",
  "workspace-hack",
 ]

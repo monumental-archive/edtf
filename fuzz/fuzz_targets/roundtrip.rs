@@ -8,17 +8,27 @@
 //! The rules are `edtf_core::properties`, each stated there once; this
 //! target only feeds them parsed values, including the years and masks a
 //! generator does not reach.
+//!
+//! Every input, accepted or refused, is also compared with the reference
+//! reader of ISO 8601-2:2019 Annex A, by the reader's own check
+//! (`edtf_oracle`), as `crates/edtf-core/tests/iso.rs` compares the texts it
+//! draws.
 
 #![no_main]
+
+#[path = "../../crates/edtf-core/tests/support/departures.rs"]
+pub mod departures;
 
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     use core::str::from_utf8;
 
+    use departures::{DEPARTURES, observe};
     use edtf_core::{Edtf, properties as rules};
 
     let Ok(input) = from_utf8(data) else {
         return;
     };
+    edtf_oracle::check(&observe(input, &DEPARTURES));
     let text = rules::observe_text(input);
     rules::check_text(&text);
     let Ok(value) = text.parsed.as_ref() else {
