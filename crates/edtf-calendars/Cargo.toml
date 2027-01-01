@@ -21,4 +21,6 @@ serde = { workspace = true, optional = true }
 serde = ["dep:serde", "edtf-core/serde"]
 
 [dev-dependencies]
+# Generated: one set of features for the tests of all but edtf-postgres.
+workspace-hack = { path = "../workspace-hack" }
 proptest = { workspace = true }

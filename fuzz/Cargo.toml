@@ -16,6 +16,10 @@ libfuzzer-sys = "0.4"
 edtf-core = { workspace = true }
 edtf-normalize = { workspace = true }
 
+[dev-dependencies]
+# Generated: one set of features for the tests of all but edtf-postgres.
+workspace-hack = { path = "../crates/workspace-hack" }
+
 [[bin]]
 name = "roundtrip"
 path = "fuzz_targets/roundtrip.rs"

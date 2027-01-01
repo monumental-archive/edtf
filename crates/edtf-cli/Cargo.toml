@@ -24,6 +24,8 @@ edtf-normalize = { workspace = true, features = ["serde"] }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+# Generated: one set of features for the tests of all but edtf-postgres.
+workspace-hack = { path = "../workspace-hack" }
 # The tests hold `normalize` to the wasm binding's output. A path with no
 # version: Cargo leaves it out of the published manifest.
 edtf-wasm = { path = "../edtf-wasm" }

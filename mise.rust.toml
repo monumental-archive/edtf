@@ -45,6 +45,11 @@ rust = [
 ]
 # Build input of the rust build classes: auditable binaries (.dep-v0).
 "github:rust-secure-code/cargo-auditable" = "v0.7.8"
+# Writes crates/workspace-hack (`fix:hakari`) and says when it is stale
+# (`lint:hakari`). Its tags carry the `cargo-hakari-` prefix, which
+# Renovate reads only through `github:` with `version_prefix`. Nothing
+# shipped is built with it.
+"github:guppy-rs/guppy" = { version = "0.9.40", version_prefix = "cargo-hakari-" }
 # Build input of the wasm-npm class.
 "aqua:rustwasm/wasm-pack" = "0.15.2"
 # Build input of the wasm-npm class, which packs and publishes with npm.

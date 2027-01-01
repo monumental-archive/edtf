@@ -7,6 +7,7 @@ members = [
   "crates/edtf-wasm",
   "crates/edtf-cli",
   "crates/edtf-postgres",
+  "crates/workspace-hack",
   "fuzz",
 ]
 # edtf-postgres is a member so the release path versions and tags it
@@ -31,6 +32,10 @@ default-members = [
   "crates/edtf-wasm",
   "crates/edtf-cli",
 ]
+# crates/workspace-hack is a member and not a default one: it holds no code.
+# It is generated, and gives the tests of every member but edtf-postgres the
+# same features of each outside package.
+#
 # fuzz/ is a member, so one lockfile, one deny.toml and one lint table hold
 # the whole graph, and is not a default member either: its targets import
 # `cfg(fuzzing)` code, so they compile only with `--cfg fuzzing`, which

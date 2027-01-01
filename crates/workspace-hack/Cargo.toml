@@ -1,0 +1,48 @@
+# One set of features for the tests of every member but edtf-postgres, which
+# is never built with the rest (#592): a member built alone asks for what
+# they all ask for together, so no package is compiled twice. cargo-hakari
+# writes what is between the two HAKARI lines, from .config/hakari.toml:
+# `mise run fix:hakari`.
+[package]
+name = "workspace-hack"
+version.workspace = true
+publish = false
+description = "The features every outside package is built with, for the tests of every member but edtf-postgres. Generated; it holds no code and is never shipped."
+edition.workspace = true
+license.workspace = true
+
+[package.metadata.cargo-machete]
+# The crate has no code, so it uses none of its dependencies. A package
+# lint:machete reports in this crate is added here by hand, and no other.
+ignored = ["serde", "serde_core"]
+
+[lints]
+workspace = true
+
+### BEGIN HAKARI SECTION
+[dependencies]
+serde = { version = "1", features = ["alloc", "derive"] }
+serde_core = { version = "1", default-features = false, features = [
+  "alloc",
+  "result",
+  "std",
+] }
+
+[build-dependencies]
+proc-macro2 = { version = "1" }
+quote = { version = "1" }
+syn = { version = "3", features = [
+  "extra-traits",
+  "full",
+  "visit",
+  "visit-mut",
+] }
+
+[target.x86_64-unknown-linux-gnu.dependencies]
+libc = { version = "0.2" }
+
+[target.x86_64-unknown-linux-gnu.build-dependencies]
+cc = { version = "1", default-features = false, features = ["parallel"] }
+libc = { version = "0.2" }
+
+### END HAKARI SECTION

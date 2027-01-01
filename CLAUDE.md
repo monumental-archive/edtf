@@ -42,8 +42,8 @@ Consequences worth knowing before you reach for a knob:
   `#[expect]` errors the moment it stops being needed, which is the point.
 - `mise.toml` includes the belt and holds the `[env]` its tasks read. This
   repo's own pins sit in the environment file of the work that starts them:
-  the toolchains, `cargo-auditable`, `wasm-pack` and node in
-  `mise.rust.toml`, Postgres and `cargo-pgrx` in `mise.pgrx.toml`. Its own
+  the toolchains, `cargo-auditable`, `cargo-hakari`, `wasm-pack` and node
+  in `mise.rust.toml`, Postgres and `cargo-pgrx` in `mise.pgrx.toml`. Its own
   tasks are the files of `mise-tasks/`, each naming its environment in its
   header (`#MISE mise_env="rust"`).
 - The workflows, `renovate.json`, `CODEOWNERS`, `lefthook.yml`,
@@ -78,7 +78,11 @@ in the shell, or start it with `MISE_ENV=rust mise x --`.
   --all-features --exclude edtf-postgres`, after `test:doc`
 - `mise run test:doc` — the doctests (`cargo test --doc`, same
   arguments), which nextest does not run
-- `mise run fix` — every write-mode fixer (`fix:rust`, `fix:markdown`, …)
+- `mise run fix` — every write-mode fixer (`fix:rust`, `fix:markdown`,
+  `fix:hakari`, …)
+- `mise run lint:hakari` — every outside package is built with one set of
+  features, whichever member but `edtf-postgres` is built; red where
+  `crates/workspace-hack` lacks one, which `mise run fix:hakari` writes
 - `cargo nextest run -p edtf-core parser::` — a single crate or test
   filter
 - `EDTF_WRITE_OUTPUTS=1 cargo nextest run -p edtf-core -p edtf-normalize
@@ -163,6 +167,15 @@ writes any missing seed; a crash the fuzzer finds is committed beside them.
   ambiguous input (e.g. `12/04/1985`) returns every reading, never a guess,
   and one with more readings than can be listed is refused (N19).
 - `edtf-calendars` computes in `i128`, so any `i64` year is safe.
+- `crates/workspace-hack` holds no code and is never published. Its
+  `Cargo.toml` names outside packages with the features the members ask
+  for together, and every member but `edtf-postgres` has it as a
+  development dependency, so a member built alone compiles no package
+  again. The extension stays out because its Postgres majors exclude each
+  other, and it is never built with the rest. cargo-hakari writes the
+  crate from `.config/hakari.toml`; never edit its generated section by
+  hand. A package `lint:machete` reports in this crate is added by hand to
+  the list above that section, and no other.
 - `tests/fixtures/legacy` pins the old edtf.js engine's verdicts as an
   oracle; where it disagrees with the Annex A reading the spec wins, and the
   divergence gets a note in `docs/spec-notes.md`.
