@@ -28,8 +28,8 @@ stdin is read.
 - `--lang=en|ru` — the language of the prose; English by default.
 - `--order=day-first|month-first` — how to read `12/04/1985`, which
   otherwise gives both readings.
-- `--century=<FIRST YEAR>` — the century of "the 80s": a multiple of 100
-  from 0 to 9900, e.g. `1900`.
+- `--century=<FIRST YEAR>` — the century of "the 80s": one to four digits,
+  a multiple of 100 from 0 to 9900, e.g. `1900`.
 
 A `--` before the first input ends the options.
 
