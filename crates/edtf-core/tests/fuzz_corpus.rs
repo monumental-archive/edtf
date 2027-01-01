@@ -27,6 +27,8 @@ extern crate alloc;
 pub mod corpus;
 #[path = "support/normalize_input.rs"]
 pub mod normalize_input;
+#[path = "support/normalize_options.rs"]
+pub mod normalize_options;
 #[path = "support/seeds.rs"]
 pub mod seeds;
 
@@ -39,7 +41,8 @@ use std::sync::{Mutex, PoisonError};
 
 use arbitrary::{self, Arbitrary as _, Unstructured};
 use corpus::at;
-use normalize_input::{Input, LANGUAGES, Language, NUMERIC_ORDERS, NumericOrder, centuries};
+use normalize_input::Input;
+use normalize_options::{LANGUAGES, NUMERIC_ORDERS, centuries};
 use seeds::edtf_strings;
 use serde::Deserialize;
 
@@ -105,26 +108,16 @@ struct Choices {
 /// The line is not JSON, or it names a language or an option that
 /// [`Input`] does not have; the error quotes the line.
 fn record_seed(line: &str) -> io::Result<Vec<u8>> {
-    let unknown = |what: &str| io::Error::other(format!("no such {what}: {line}"));
     let case: RecordLine =
         serde_json::from_str(line).map_err(|err| io::Error::other(format!("{err}: {line}")))?;
     Input {
-        language: match case.lang.as_str() {
-            "en" => Language::English,
-            "ru" => Language::Russian,
-            _ => return Err(unknown("language")),
-        },
-        numeric_order: match case.options.numeric_order.as_deref() {
-            None => None,
-            Some("dayFirst") => Some(NumericOrder::DayFirst),
-            Some("monthFirst") => Some(NumericOrder::MonthFirst),
-            Some(_) => return Err(unknown("numeric order")),
-        },
+        language: &case.lang,
+        numeric_order: case.options.numeric_order.as_deref(),
         default_century: case.options.default_century,
         text: &case.input,
     }
     .bytes()
-    .ok_or_else(|| unknown("century"))
+    .ok_or_else(|| io::Error::other(format!("no such language, order or century: {line}")))
 }
 
 /// The prose seed set: each EDTF seed under the defaults of each language,
@@ -369,14 +362,17 @@ fn a_line_of_the_record_is_a_seed_under_its_options() {
 #[test]
 fn a_line_the_corpus_cannot_write_is_an_error() {
     for (line, finding) in [
-        (r#"{"lang":"fr","input":"x"}"#, "no such language"),
+        (
+            r#"{"lang":"fr","input":"x"}"#,
+            "no such language, order or century",
+        ),
         (
             r#"{"lang":"en","input":"x","options":{"numericOrder":"yearFirst"}}"#,
-            "no such numeric order",
+            "no such language, order or century",
         ),
         (
             r#"{"lang":"en","input":"x","options":{"defaultCentury":1950}}"#,
-            "no such century",
+            "no such language, order or century",
         ),
         (
             r#"{"lang":"en","input":"x","options":{"calendar":"julian"}}"#,

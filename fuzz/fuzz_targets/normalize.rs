@@ -18,34 +18,22 @@
 
 #[path = "../../crates/edtf-core/tests/support/normalize_input.rs"]
 pub mod normalize_input;
+#[path = "../../crates/edtf-core/tests/support/normalize_options.rs"]
+pub mod normalize_options;
 
-use edtf_normalize::{
-    Century, Language, NumericOrder, Options,
-    properties::{
-        caller_options, check_honest, check_idempotent, check_open_composes, check_or_composes,
-        check_range_forms_agree, check_shared_year, observe_honest, observe_open, observe_or,
-        observe_range_forms, observe_reread, observe_shared_year,
-    },
+use edtf_normalize::properties::{
+    check_honest, check_idempotent, check_open_composes, check_or_composes,
+    check_range_forms_agree, check_shared_year, named_options, observe_honest, observe_open,
+    observe_or, observe_range_forms, observe_reread, observe_shared_year,
 };
 use libfuzzer_sys::arbitrary;
 use normalize_input::Input;
 
-/// The options of an input, as the normaliser takes them.
-fn options(input: &Input<'_>) -> Options {
-    let language = match input.language {
-        normalize_input::Language::English => Language::English,
-        normalize_input::Language::Russian => Language::Russian,
-    };
-    let numeric_order = input.numeric_order.map(|order| match order {
-        normalize_input::NumericOrder::DayFirst => NumericOrder::DayFirst,
-        normalize_input::NumericOrder::MonthFirst => NumericOrder::MonthFirst,
-    });
-    let default_century = input.default_century.and_then(Century::new);
-    caller_options(language, numeric_order, default_century)
-}
-
 libfuzzer_sys::fuzz_target!(|input: Input<'_>| {
-    let options = options(&input);
+    let Some(options) = named_options(input.language, input.numeric_order, input.default_century)
+    else {
+        return;
+    };
     check_honest(&observe_honest(input.text, options));
     let Some((left, right)) = input.text.split_once('\n') else {
         return;

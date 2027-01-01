@@ -64,6 +64,9 @@ use crate::{
 };
 
 #[cfg(test)]
+#[path = "../../edtf-core/tests/support/normalize_options.rs"]
+pub mod normalize_options;
+#[cfg(test)]
 mod proptests;
 
 /// Every language the normaliser has tables for.
@@ -119,23 +122,36 @@ impl Answer {
 /// Inputs that were read, each with the answer it gave.
 pub type Forms = Vec<(String, Answer)>;
 
-/// The options a caller gives, as both engines draw them.
+/// The options a caller names: a language's tag, a numeric order's name and
+/// the first year of a default century, as the wasm binding takes them.
 ///
-/// It takes every field of [`Options`], so an option added there does not
-/// compile here until it is a parameter, nor in an engine until it is drawn.
-/// The fuzz target cannot name the fields itself: outside this crate
-/// [`Options`] has no struct literal.
+/// `None` where one of them is no such name; a test holds that the fuzz
+/// target draws none. The target's options come from here, since outside this crate [`Options`] has no struct literal to
+/// name every field in: an option added there does not compile here until it
+/// is a parameter, nor in the target until it is drawn.
 #[must_use]
-pub const fn caller_options(
-    language: Language,
-    numeric_order: Option<NumericOrder>,
-    default_century: Option<Century>,
-) -> Options {
-    Options {
-        language,
-        numeric_order,
-        default_century,
-    }
+pub fn named_options(
+    language: &str,
+    numeric_order: Option<&str>,
+    default_century: Option<u16>,
+) -> Option<Options> {
+    Some(Options {
+        language: match language {
+            "en" => Language::English,
+            "ru" => Language::Russian,
+            _ => return None,
+        },
+        numeric_order: match numeric_order {
+            None => None,
+            Some("dayFirst") => Some(NumericOrder::DayFirst),
+            Some("monthFirst") => Some(NumericOrder::MonthFirst),
+            Some(_) => return None,
+        },
+        default_century: match default_century {
+            None => None,
+            Some(first_year) => Some(Century::new(first_year)?),
+        },
+    })
 }
 
 /// Each reading of an outcome: its value and its notes.
@@ -1066,32 +1082,36 @@ pub struct Reread {
     pub collision: bool,
 }
 
+/// `emitted`, given back as input under `options` in every language.
+fn rereads(emitted: &str, options: Options) -> [Reread; 2] {
+    LANGUAGES.map(|language| {
+        let outcome = normalize_with(
+            emitted,
+            Options {
+                language,
+                ..options
+            },
+        );
+        Reread {
+            emitted: String::from(emitted),
+            language,
+            answer: Answer::of(&outcome),
+            collision: readings(&outcome)
+                .into_iter()
+                .any(|(_, notes)| notes.contains(&Note::SeasonRangeCollision)),
+        }
+    })
+}
+
 /// Every string `input` emits under `options`, given back as input under them
 /// in every language.
 #[must_use]
 pub fn observe_reread(input: &str, options: Options) -> Vec<Reread> {
-    let mut rereads = Vec::new();
-    for emitted in Answer::of(&normalize_with(input, options)).strings() {
-        for language in LANGUAGES {
-            let outcome = normalize_with(
-                &emitted,
-                Options {
-                    language,
-                    ..options
-                },
-            );
-            let collision = readings(&outcome)
-                .into_iter()
-                .any(|(_, notes)| notes.contains(&Note::SeasonRangeCollision));
-            rereads.push(Reread {
-                emitted: emitted.clone(),
-                language,
-                answer: Answer::of(&outcome),
-                collision,
-            });
-        }
-    }
-    rereads
+    Answer::of(&normalize_with(input, options))
+        .strings()
+        .into_iter()
+        .flat_map(|emitted| rereads(&emitted, options))
+        .collect()
 }
 
 /// Rule 5: every emitted string is normalised to itself, or, for an N13
@@ -1654,6 +1674,69 @@ mod planted {
     }
 
     #[test]
+    fn options_are_read_by_their_names() {
+        // `Options` is not comparable: what it holds is.
+        let read_by = |language, order, century| {
+            named_options(language, order, century).map(|options| {
+                (
+                    options.language,
+                    options.numeric_order,
+                    options.default_century,
+                )
+            })
+        };
+        for (tag, language) in [("en", Language::English), ("ru", Language::Russian)] {
+            assert_eq!(read_by(tag, None, None), Some((language, None, None)));
+            for (name, order) in [
+                ("dayFirst", NumericOrder::DayFirst),
+                ("monthFirst", NumericOrder::MonthFirst),
+            ] {
+                assert_eq!(
+                    read_by(tag, Some(name), Some(9900)),
+                    Some((language, Some(order), Century::new(9900)))
+                );
+            }
+        }
+        for (language, order, century) in [
+            ("fr", None, None),
+            ("en", Some("yearFirst"), None),
+            ("en", None, Some(1950)),
+        ] {
+            assert_eq!(read_by(language, order, century), None);
+        }
+    }
+
+    #[test]
+    fn the_fuzz_target_draws_every_option_and_no_other() {
+        for order in normalize_options::NUMERIC_ORDERS {
+            for century in normalize_options::centuries() {
+                let languages = normalize_options::LANGUAGES.map(|tag| {
+                    named_options(tag, order, century)
+                        .expect("the normaliser has the option")
+                        .language
+                });
+                assert_eq!(languages, LANGUAGES, "{order:?} {century:?}");
+            }
+        }
+        let orders = normalize_options::NUMERIC_ORDERS
+            .map(|name| named_options("en", name, None)?.numeric_order);
+        assert_eq!(
+            orders,
+            [
+                None,
+                Some(NumericOrder::DayFirst),
+                Some(NumericOrder::MonthFirst)
+            ]
+        );
+        let centuries: Vec<u16> = normalize_options::centuries().flatten().collect();
+        let every: Vec<u16> = (0..=u16::MAX)
+            .filter_map(Century::new)
+            .map(Century::first_year)
+            .collect();
+        assert_eq!(centuries, every);
+    }
+
+    #[test]
     fn answers_name_every_reading() {
         assert_eq!(Answer::of(&normalize("1914")), read(&["1914"]));
         assert_eq!(
@@ -2168,6 +2251,23 @@ mod planted {
                 "circa  1920",
                 "circa\t1920",
                 "circa\u{a0}1920",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_string_is_reread_in_each_language_under_the_options() {
+        // An emitted string is EDTF, and reads alike in every language. This
+        // is prose, which one language reads and the century settles.
+        let answers = rereads("the 90s", in_century(9900)).map(|one| (one.language, one.answer));
+        assert_eq!(
+            answers,
+            [
+                (Language::English, read(&["999X"])),
+                (
+                    Language::Russian,
+                    Answer::Refused(NoMatchReason::OutOfGrammar)
+                ),
             ]
         );
     }
