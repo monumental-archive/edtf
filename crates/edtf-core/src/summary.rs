@@ -46,7 +46,7 @@ pub struct Summary {
 
 impl Edtf {
     /// The [`Summary`] of this value: the words a surface prints for it.
-    #[must_use]
+    #[must_use = "this only gathers what a surface prints: nothing is printed here"]
     pub fn summary(&self) -> Summary {
         let (kind, precision) = match *self {
             Self::Date(d) => ("date", Some(precision_word(&d))),

@@ -165,19 +165,19 @@ impl JulianDate {
     }
 
     /// Astronomical year number.
-    #[must_use]
+    #[must_use = "this only reads the year, and has no other effect"]
     pub const fn year(self) -> i64 {
         self.year
     }
 
     /// Calendar month 1–12.
-    #[must_use]
+    #[must_use = "this only reads the month, and has no other effect"]
     pub const fn month(self) -> u8 {
         self.month
     }
 
     /// Calendar day of month 1–31.
-    #[must_use]
+    #[must_use = "this only reads the day, and has no other effect"]
     pub const fn day(self) -> u8 {
         self.day
     }
@@ -227,7 +227,7 @@ impl<'de> serde::Deserialize<'de> for JulianDate {
 
 /// Proleptic Julian leap rule: every fourth year, no century exception,
 /// astronomical numbering (year 0 is a leap year, so are -4, -8, …).
-#[must_use]
+#[must_use = "this only applies the leap rule to a number, and has no other effect"]
 pub const fn is_julian_leap(year: i64) -> bool {
     year.rem_euclid(4) == 0
 }

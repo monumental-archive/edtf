@@ -74,7 +74,7 @@ impl Relation {
     ];
 
     /// The relation that holds of (B, A) whenever `self` holds of (A, B).
-    #[must_use]
+    #[must_use = "this relation stays as it is: the one of (B, A) is in the answer alone"]
     pub const fn converse(self) -> Self {
         match self {
             Self::Before => Self::After,
@@ -87,7 +87,7 @@ impl Relation {
 
     /// Lower-case name: `"before"`, `"after"`, `"overlaps"`, `"contains"`,
     /// `"within"` or `"equal"`.
-    #[must_use]
+    #[must_use = "this only names the relation, and has no other effect"]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Before => "before",
@@ -117,7 +117,7 @@ pub enum Modality {
 
 impl Modality {
     /// Lower-case name: `"impossible"`, `"possible"` or `"definite"`.
-    #[must_use]
+    #[must_use = "this only names the modality, and has no other effect"]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Impossible => "impossible",
@@ -161,7 +161,7 @@ impl Relations {
     }
 
     /// The modality of one relation.
-    #[must_use]
+    #[must_use = "this only reads one relation's modality, and has no other effect"]
     pub const fn modality(self, r: Relation) -> Modality {
         let [before, after, overlaps, contains, within, equal] = self.modalities;
         match r {
@@ -176,26 +176,26 @@ impl Relations {
 
     /// True if the relation holds for at least one completion pair
     /// (i.e. its modality is `Possible` or `Definite`).
-    #[must_use]
+    #[must_use = "this only tests one relation's modality, and has no other effect"]
     pub fn is_possible(self, r: Relation) -> bool {
         self.modality(r) != Modality::Impossible
     }
 
     /// True if the relation holds for every completion pair.
-    #[must_use]
+    #[must_use = "this only tests one relation's modality, and has no other effect"]
     pub fn is_definite(self, r: Relation) -> bool {
         self.modality(r) == Modality::Definite
     }
 
     /// True if the relation holds for no completion pair.
-    #[must_use]
+    #[must_use = "this only tests one relation's modality, and has no other effect"]
     pub fn is_impossible(self, r: Relation) -> bool {
         self.modality(r) == Modality::Impossible
     }
 
     /// The one relation that definitely holds, if any. At most one relation
     /// can be definite; only `Before`, `After` and `Equal` ever are.
-    #[must_use]
+    #[must_use = "that no relation is definite is told by the `None` alone"]
     pub fn definite(self) -> Option<Relation> {
         Relation::ALL.into_iter().find(|r| self.is_definite(*r))
     }
@@ -296,7 +296,7 @@ impl Edtf {
     /// assert!(c.relation(&d).is_possible(Relation::After));
     /// assert!(c.relation(&d).is_possible(Relation::Contains));
     /// ```
-    #[must_use]
+    #[must_use = "this only compares the two values' bounds, and has no other effect"]
     pub fn relation(&self, other: &Self) -> Relations {
         let a = self.bounds();
         let b = other.bounds();

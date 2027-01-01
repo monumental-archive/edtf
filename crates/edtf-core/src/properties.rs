@@ -54,7 +54,7 @@ pub struct TextObservation {
 }
 
 /// Observe the parser's entry points on `input`.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_text` is given it"]
 pub fn observe_text(input: &str) -> TextObservation {
     let parsed = Edtf::parse(input);
     let refusal = parsed.as_ref().err().map(ToString::to_string);
@@ -156,7 +156,7 @@ pub struct ValueObservation {
 }
 
 /// Observe `value`, enumerating at most `cap` of its values.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_value` is given it"]
 pub fn observe_value(value: &Edtf, cap: usize) -> ValueObservation {
     let text = value.to_string();
     let reparsed = Edtf::parse(&text);
@@ -450,7 +450,7 @@ pub struct BoundDayObservation {
 }
 
 /// Observe `day` and its neighbours.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_bound_day` is given it"]
 pub fn observe_bound_day(day: BoundDate) -> BoundDayObservation {
     BoundDayObservation {
         day,
@@ -496,7 +496,7 @@ pub struct LettersObservation {
 }
 
 /// Lower-case each letter of `text` in turn, and parse.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_letters` is given it"]
 pub fn observe_letters(text: &str) -> LettersObservation {
     let accepted = text
         .char_indices()
@@ -546,7 +546,7 @@ pub struct WhitespaceObservation {
 }
 
 /// Insert each kind of whitespace at every position of `text`, and parse.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_whitespace` is given it"]
 pub fn observe_whitespace(text: &str) -> WhitespaceObservation {
     let positions = text
         .char_indices()
@@ -597,7 +597,7 @@ pub struct QualificationObservation {
 }
 
 /// Observe `date`'s bounds with and without each qualification.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_qualification` is given it"]
 pub fn observe_qualification(date: Date) -> QualificationObservation {
     let qualifiers = [(true, false), (false, true), (true, true)];
     QualificationObservation {
@@ -669,7 +669,7 @@ pub struct PairObservation {
 }
 
 /// Relate `left` to `right` and back.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_pair` is given it"]
 pub fn observe_pair(left: &Edtf, right: &Edtf) -> PairObservation {
     let forward = left.relation(right);
     let backward = right.relation(left);
@@ -797,7 +797,7 @@ pub struct OrderObservation {
 }
 
 /// Relate two dates and parse the interval from one to the other.
-#[must_use]
+#[must_use = "an observation asserts nothing until `check_order` is given it"]
 pub fn observe_order(start: Date, end: Date) -> OrderObservation {
     let (from, to) = (Edtf::Date(start), Edtf::Date(end));
     let interval = match Edtf::parse(&format!("{from}/{to}")) {
