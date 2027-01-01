@@ -805,8 +805,8 @@ fn dated_edge(date: &Date) -> bool {
 }
 
 /// Whether a reading is a before/after operand: a dated date that is not a
-/// season, or a span (an interval with two dated ends, or a one-element
-/// one-of set).
+/// season, a span (an interval with two dated ends), or a one-element set of
+/// either kind that holds such a date or a range.
 fn is_operand(value: &Edtf) -> bool {
     match value.clone() {
         Edtf::Date(date) => dated_edge(&date),
@@ -816,16 +816,13 @@ fn is_operand(value: &Edtf) -> bool {
             }
             _ => false,
         },
-        Edtf::Set(set) => {
-            set.kind() == SetKind::OneMember
-                && match *set.elements() {
-                    [SetElement::Date(date)] => dated_edge(&date),
-                    // A set range runs between two concrete dates, neither a
-                    // season (D27), so both its ends are dated.
-                    [SetElement::Range(_)] => true,
-                    _ => false,
-                }
-        }
+        Edtf::Set(set) => match *set.elements() {
+            [SetElement::Date(date)] => dated_edge(&date),
+            // A set range runs between two concrete dates, neither a
+            // season (D27), so both its ends are dated.
+            [SetElement::Range(_)] => true,
+            _ => false,
+        },
         Edtf::DateTime(_) => false,
     }
 }
@@ -1916,8 +1913,10 @@ mod planted {
             "1914",
             "1985/1990",
             "[1667]",
+            "{1667}",
             "early 19th century",
             "[1667..1668]",
+            "{1667..1668}",
         ] {
             assert!(
                 observe_open(operand, Language::English).is_some(),
@@ -1933,8 +1932,9 @@ mod planted {
             "1985/XXXX",
             "1985/..",
             "[1667,1668]",
-            "{1667}",
+            "{1667,1668}",
             "[..1667]",
+            "{..1667}",
             "1985-04-12T23:20:30",
             "nonsense",
         ] {

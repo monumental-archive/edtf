@@ -1033,9 +1033,9 @@ fn combine(
 /// interval.
 ///
 /// The operand is any reading with a start and an end: a date, a span (a
-/// one-of range, or an interval with two dated ends) or a one-element set.
-/// An open span ("before after 1900"), a set of several, or a datetime
-/// gives nothing (N8, N18).
+/// set of one range, or an interval with two dated ends) or a set of one
+/// date. A set's kind makes no difference. An open span ("before after
+/// 1900"), a set of several, or a datetime gives nothing (N8, N18).
 fn parse_open(
     tokens: &[Token<'_>],
     opts: Options,

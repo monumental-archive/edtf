@@ -51,6 +51,10 @@
     { "language": "ru", "input": "II век до н. э." },
     { "language": "en", "input": "February 30, 1985" },
     { "language": "ru", "input": "30 февраля 1985" },
+    { "language": "en", "input": "before {1667}" },
+    { "language": "en", "input": "before {1984..1986}" },
+    { "language": "en", "input": "after {1984..1986}" },
+    { "language": "en", "input": "before {1667,1668}" },
     {
       "language": "en",
       "input": "80s or 80s or 80s or 80s or 80s or 80s or 80s"

@@ -146,6 +146,7 @@
 {"lang":"en","input":"after 1985","out":[{"edtf":"[1986..]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"after about the 1920s","out":[{"edtf":"[1930~..]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"after approx January 1928","out":[{"edtf":"[1928-02~..]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"after {1984..1986}","out":[{"edtf":"[1987..]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"approx 1860","out":[{"edtf":"1860~","level":1,"notes":[]}]}
 {"lang":"en","input":"approx 1985","out":[{"edtf":"1985~","level":1,"notes":[]}]}
 {"lang":"en","input":"approximately 1860","out":[{"edtf":"1860~","level":1,"notes":[]}]}
@@ -165,6 +166,8 @@
 {"lang":"en","input":"before approx January 18 1928","out":[{"edtf":"[..1928-01-17~]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"before approx January 1928","out":[{"edtf":"[..1927-12~]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"before the 1900s","out":[{"edtf":"[..1899]","level":2,"notes":[{"name":"decadeAmbiguity","decision":"N6"},{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"before {1667}","out":[{"edtf":"[..1666]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"before {1984..1986}","out":[{"edtf":"[..1983]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"between 1914 and 1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"en","input":"by 1985","out":[{"edtf":"[..1985]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"c 1860","out":[{"edtf":"1860~","level":1,"notes":[]}]}

@@ -1060,12 +1060,14 @@ fn any_edtf_value_is_an_alternative_and_a_span_an_operand() {
     ambiguous("1914 or {1667,1668}", &["1914", "{1667,1668}"]);
     ok("before 1985/1990", "[..1984]");
     ok("after 1985/1990", "[1991..]");
-    // A one-element set is its element.
+    // A one-element set of either kind is its element.
     ok("before [1667]", "[..1666]");
-    // A set, an open interval or a datetime is no before/after operand, and
-    // an interval is no range end.
+    ok("before {1667}", "[..1666]");
+    // A set of several elements, an open interval or a datetime is no
+    // before/after operand, and an interval is no range end.
     for input in [
         "before [1667,1668]",
+        "before {1667,1668}",
         "before ../1985",
         "before 1985-04-12T23:20:30",
         "1985/1990 - 1995",
@@ -1095,10 +1097,12 @@ fn assert_readings(input: &str, expected: &[&str]) {
 
 #[test]
 fn a_one_range_set_is_a_span_operand() {
-    // A one-element set is its element; a range element is a span, read by
-    // its near edge (N8).
+    // A one-element set of either kind is its element; a range element is a
+    // span, read by its near edge (N8).
     ok("before [1900..1910]", "[..1899]");
     ok("after [1900..1910]", "[1911..]");
+    ok("before {1984..1986}", "[..1983]");
+    ok("after {1984..1986}", "[1987..]");
 }
 
 #[test]
