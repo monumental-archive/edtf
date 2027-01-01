@@ -132,21 +132,17 @@ const ATTESTED: &[Case] = &[
 #[test]
 fn attested_pairs_convert_both_ways() {
     for &(jy, jm, jd, gy, gm, gd, what) in ATTESTED {
-        let julian = JulianDate {
-            year: jy,
-            month: jm,
-            day: jd,
-        };
-        let gregorian = BoundDate::new(gy, gm, gd).ok();
+        let julian = JulianDate::new(jy, jm, jd).expect("an attested Julian day");
+        let gregorian = BoundDate::new(gy, gm, gd).expect("an attested Gregorian day");
         assert_eq!(
-            julian_to_gregorian(julian).ok(),
-            gregorian,
-            "{what}: {julian} O.S. must be {gy}-{gm}-{gd} N.S."
+            julian_to_gregorian(julian),
+            Ok(gregorian),
+            "{what}: {julian} O.S. must be {gregorian} N.S."
         );
         assert_eq!(
-            gregorian.map(gregorian_to_julian),
-            Some(Ok(julian)),
-            "{what}: {gy}-{gm}-{gd} N.S. must be {julian} O.S."
+            gregorian_to_julian(gregorian),
+            Ok(julian),
+            "{what}: {gregorian} N.S. must be {julian} O.S."
         );
     }
 }

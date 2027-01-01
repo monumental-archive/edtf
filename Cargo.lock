@@ -305,6 +305,7 @@ dependencies = [
  "edtf-core",
  "proptest",
  "serde",
+ "serde_json",
  "workspace-hack",
 ]
 

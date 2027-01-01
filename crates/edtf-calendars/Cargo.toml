@@ -15,7 +15,7 @@ workspace = true
 
 [dependencies]
 edtf-core = { workspace = true }
-serde = { workspace = true, optional = true }
+serde = { workspace = true, features = ["alloc"], optional = true }
 
 [features]
 serde = ["dep:serde", "edtf-core/serde"]
@@ -23,4 +23,5 @@ serde = ["dep:serde", "edtf-core/serde"]
 [dev-dependencies]
 # Generated: one set of features for the tests of all but edtf-postgres.
 workspace-hack = { path = "../workspace-hack" }
+serde_json = { workspace = true }
 proptest = { workspace = true }
