@@ -5,7 +5,7 @@
 
 use edtf_oracle::{Accepted, Observation, check, compare};
 
-/// A parser and a reader that agree on `1985?`.
+/// A parser and a reader that agree on `?1985`.
 fn agreed() -> Observation<'static> {
     Observation {
         text: "?1985",

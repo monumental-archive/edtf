@@ -297,6 +297,9 @@ pub static MASKED_YEAR: Rule = Rule {
 // ---------------------------------------- the month and the day of month
 
 /// `[MM]`, 01 to 12.
+///
+/// The first form reads `02` too. It is a form of its own so that the writer
+/// draws 29 February, which the leap year decides, often enough to matter.
 pub static MONTH: Rule = Rule {
     name: "month",
     ground: Ground::Clause("8601-1 4.3.3 a"),
@@ -310,6 +313,9 @@ pub static MONTH: Rule = Rule {
 };
 
 /// `[DD]`, 01 to 31.
+///
+/// The second form reads `29` too. It is a form of its own, as [`MONTH`]'s
+/// `02` is, so that the writer often draws the days a month may not have.
 pub static DAY: Rule = Rule {
     name: "day",
     ground: Ground::Clause("8601-1 4.3.5 a"),

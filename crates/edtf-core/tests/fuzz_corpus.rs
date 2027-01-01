@@ -6,15 +6,15 @@
 //! The EDTF seed set is every `edtf` string in the legacy conformance
 //! corpus, every key of the golden snapshot, every example and invalid case
 //! of the `LoC` interop corpus, and every example of ISO 8601 that is EDTF:
-//! the inputs the rest of this suite already knows are interesting. A seed of the normaliser's target is a
-//! text and the options it is read under, in the form `normalize_input`
-//! defines (#558): each EDTF string under the defaults of each language, and
-//! every `input` of the normaliser's outputs record, read or refused, under
-//! the language and options of its line (#525), so the record and the corpus
-//! hold the same prose. Each target in [`TARGETS`] must carry each seed of
-//! its set as the exact content of some file in `fuzz/corpus/<target>/`;
-//! files beyond the seed set (crash regressions and inputs the fuzzer found)
-//! are allowed.
+//! the inputs the rest of this suite already knows are interesting. A seed
+//! of the normaliser's target is a text and the options it is read under, in
+//! the form `normalize_input` defines (#558): each EDTF string under the
+//! defaults of each language, and every `input` of the normaliser's outputs
+//! record, read or refused, under the language and options of its line
+//! (#525), so the record and the corpus hold the same prose. Each target in
+//! [`TARGETS`] must carry each seed of its set as the exact content of some
+//! file in `fuzz/corpus/<target>/`; files beyond the seed set (crash
+//! regressions and inputs the fuzzer found) are allowed.
 //!
 //! Run with `EDTF_WRITE_FUZZ_CORPUS=1` and this test is also the writer:
 //! it adds each missing seed, named by the FNV-1a 64 hash of its bytes, and
