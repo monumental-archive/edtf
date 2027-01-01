@@ -255,6 +255,33 @@ fn before_after_take_iso_forms() {
     no_match("before 1914-21");
 }
 
+/// `-XXXX` states a year before year zero, so nothing of it is missing (N9):
+/// it takes no year from the date beside it (N16), and it is an operand of
+/// before and after (N8).
+#[test]
+fn a_signed_masked_year_is_a_stated_year() {
+    for (input, edtf) in [
+        ("-XXXX-06 or 1985", "[-XXXX-06,1985]"),
+        ("-XXXX-06 to 1985", "-XXXX-06/1985"),
+        ("before -XXXX-06", "[..-9999-05]"),
+        ("after -XXXX-06", "[-0001-07..]"),
+    ] {
+        let outcome = normalize(input);
+        assert!(
+            matches!(
+                &outcome,
+                Outcome::Normalized(n)
+                    if n.edtf == edtf && !n.notes.contains(&Note::EndpointYearDistributed)
+            ),
+            "{input:?} is {edtf}: got {outcome:?}"
+        );
+    }
+    // A date that states no year takes none that is not fully specified.
+    no_match("June or -XXXX");
+    ok("XXXX-06 or 1985", "[1985-06,1985]", 2);
+    no_match("before XXXX-06");
+}
+
 #[test]
 fn strictly_past_the_four_digit_years_has_no_form() {
     // N8: the unit past the edge is a month or a day in a year that only the

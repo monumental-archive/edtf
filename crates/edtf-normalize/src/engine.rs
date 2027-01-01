@@ -1105,16 +1105,7 @@ fn open_expr(open: Open, operand: &Expr, q: Qualifier) -> Option<Expr> {
     // one read off core's 0000–9999 bounds would state a year the prose
     // never gave. Each set row reads one end and refuses only when that
     // end is year-less; "until" and "since" take it as written.
-    let known = |d: Date| {
-        let year_less = matches!(
-            d.year().kind(),
-            YearKind::Standard {
-                negative: _,
-                digits: [None, None, None, None],
-            }
-        );
-        (!year_less).then_some(d)
-    };
+    let known = |d: Date| (!year_unstated(d.year())).then_some(d);
     let set = |element| Some(Expr::OneOf(vec![element]));
     let period = |from, to| Interval::new(from, to).ok().map(Expr::Interval);
     match open {
@@ -1528,22 +1519,27 @@ fn endpoint_pair(
     .transpose()
 }
 
+/// Whether nothing of a year is stated: `XXXX`, with no sign and no specified
+/// digit. `-XXXX` states that the year is before year zero (N9).
+const fn year_unstated(year: Year) -> bool {
+    matches!(
+        year.kind(),
+        YearKind::Standard {
+            negative: false,
+            digits: [None, None, None, None],
+        }
+    )
+}
+
 /// A month or day whose year is not given: a fully masked `XXXX` year with
 /// a month (N9).
 ///
 /// It holds whether a prose month masked the year or the input typed it as
 /// EDTF. A bare `XXXX` is a year that is unknown, not a year-less date: it
 /// has nothing for a stated year to scope. A partly masked year (`XX85`)
-/// states a year that is not fully specified.
+/// and a signed one (`-XXXX`) state a year that is not fully specified.
 const fn year_less(d: &Date) -> bool {
-    d.month().is_some()
-        && matches!(
-            d.year().kind(),
-            YearKind::Standard {
-                negative: _,
-                digits: [None, None, None, None],
-            }
-        )
+    d.month().is_some() && year_unstated(d.year())
 }
 
 /// N16: a stated year scopes every year-less date beside it — both range

@@ -310,8 +310,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   predecessor or successor (N7), so strictly before or after one is
   refused; the other rows use the season date itself ("no later than
   spring 1920" → `[..1920-21]`). A **year-less operand** — a year with no
-  specified digit, as a standalone month reads under N9 ("June" is
-  `XXXX-06`) or `xxxx` — is refused for the four set rows: its units
+  specified digit and no sign, as a standalone month reads under N9 ("June"
+  is `XXXX-06`) or `xxxx` — is refused for the four set rows: its units
   would be read off core's 0000–9999 bounds (`[..0000-05]` for "before
   June"), stating a year the prose never gave. "until" and "since" take it as written
   ("until June" → `../XXXX-06`). A span is read by one end per set
@@ -321,7 +321,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   refused; "on or before" and "after" read the end, so "after xxxx to
   1900" is `[1901..]` and "no later than 1900 to xxxx" is refused, while
   "before 1900 to xxxx" is `[..1899]`. A partly masked year still reads
-  ("before 19XX" → `[..1899]`). A set of several elements of either
+  ("before 19XX" → `[..1899]`), and so does `-XXXX`, whose sign states a
+  year before year zero ("before -XXXX-06" → `[..-9999-05]`, "after
+  -XXXX-06" → `[-0001-07..]`). A set of several elements of either
   kind, a set of one open range (`[..1667]`), a datetime and an interval
   with an open or unknown end are refused as operands. So is another
   before/after phrase: "before before 1900" is outside the grammar,
@@ -342,8 +344,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   the year is elided, not missing — N16 governs there, and `XXXX` never
   leaks into a range or "or" list that states its year, whether masked
   here or typed as EDTF. A bare `XXXX` year is not a year-less date: it
-  has no month for a stated year to scope. A year-less date is no
-  operand for before, after, on or before, or on or after (N8): only
+  has no month for a stated year to scope. Nor is a date under `-XXXX`:
+  a year is missing only where nothing of it is stated, and the sign states
+  that this one is before year zero. A year-less date is no operand for before, after, on or before, or on or after (N8): only
   "until" and "since" take it. python-edtf's broader masked-precision
   prose ("day in Spring 1849" → `1849-21-XX`) is not
   adopted: "a day in" is annotation, not a date.
@@ -477,7 +480,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   `1985-01/1985`, as "from January to 1985"). A bare `XXXX` is not
   year-less: it is a year that is unknown, with nothing for a stated year
   to scope, so "from XXXX to 1985" stays `XXXX/1985`. A partly masked
-  year (`XX85`), and a year with fewer significant digits than its digits
+  year (`XX85`), a signed one with no specified digit (`-XXXX`), and a year
+  with fewer significant digits than its digits
   (`1950S2`, some year from 1900 to 1999), is a stated year that is not
   fully specified, so it refuses as above: "June or 1950S2" has no answer.
   `1950S4` is 1950 and no other year, so "June or 1950S4" is

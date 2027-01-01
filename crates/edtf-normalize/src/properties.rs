@@ -185,12 +185,12 @@ fn unqualified(edtf: &str) -> bool {
     !edtf.contains(['?', '~', '%'])
 }
 
-/// Whether a date's year is `XXXX` (N9).
+/// Whether a date's year is `XXXX` (N9). `-XXXX` states its sign.
 const fn year_less(date: &Date) -> bool {
     matches!(
         date.year().kind(),
         YearKind::Standard {
-            negative: _,
+            negative: false,
             digits: [None, None, None, None],
         }
     )
