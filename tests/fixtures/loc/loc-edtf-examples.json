@@ -1,6 +1,6 @@
 {
   "source": "https://www.loc.gov/standards/datetime/ — Extended Date/Time Format (EDTF) Specification, February 4, 2019 (page last updated 2022-02-02; examples transcribed 2026-07-26)",
-  "note": "Every example string on the LoC EDTF specification page, verbatim, with the level LoC files it under. This is an interop cross-check corpus: where LoC and ISO 8601-2:2019 Annex A disagree, ISO wins and the divergence is recorded in docs/spec-notes.md (see D19, D20). 'level' is LoC's claimed level, which our ISO-derived classifier must match unless a divergence note says otherwise.",
+  "note": "Every example string on the LoC EDTF specification page, verbatim, with the level LoC files it under. This is an interop cross-check corpus: where LoC and ISO 8601-2:2019 Annex A disagree, ISO wins and the divergence is recorded in docs/spec-notes.md (see D16, D19, D20). 'level' is LoC's claimed level, which our ISO-derived classifier must match unless a divergence note says otherwise.",
   "examples": [
     {
       "edtf": "1985-04-12",
@@ -387,7 +387,8 @@
       "edtf": "2004-06-XX/2004-07-03",
       "level": 2,
       "feature": "Interval",
-      "meaning": "unspecified June day through July 3"
+      "meaning": "unspecified June day through July 3; Annex A places it at level 1 by 10.3.2 (A.5.6), so our classifier reports 1",
+      "our_level": 1
     }
   ],
   "invalid": [

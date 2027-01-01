@@ -83,7 +83,21 @@ fn level2_features() {
     assert_level("{..1983-12-31,1984-10-10..1984-11-01,1984-11-05..}", 2);
     assert_level("2004-06-~01/2004-06-~20", 2);
     assert_level("..2004-06-01/2004-06-20..", 2);
-    assert_level("2004-06-XX/2004-07-03", 2); // X in interval endpoint (D16)
+}
+
+/// An interval asks for no more than its parts do (10.3.2, D16).
+#[test]
+fn an_interval_is_at_the_level_of_its_parts() {
+    // The masks are shapes of A.5.5.
+    assert_level("2004-06-XX/2004-07-03", 1);
+    assert_level("201X/2020", 1);
+    assert_level("1985-XX-XX/..", 1);
+    assert_level("/20XX", 1);
+    // The masks are shapes of 9.2.2, level 2 on their own (A.6.7).
+    assert_level("1XX3/2020", 2);
+    assert_level("156X-12-25/1570", 2);
+    assert_level("XXXX/1990", 2);
+    assert_level("../198X-01-02~", 2);
 }
 
 #[test]
