@@ -283,12 +283,17 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   carries the operand's qualifier ("before circa 1917" → `[..1916~]`),
   and a phrase over a qualified century part keeps the part's edge ("no
   later than early 19th century~" → `[..1829~]`), though the part alone
-  falls back to the century's mask (N1). A span — a one-of range, or an
-  interval with two dated ends — gives the `lo` of its
+  falls back to the century's mask (N1). A span — a set of one range, of
+  either kind, or an interval with two dated ends — gives the `lo` of its
   start and the `hi` of its end: "before 1914-1918" → `[..1913]`, "after
-  early 19th century" → `[1830..]`. A month before a year range belongs
-  to the span's start ("June 1980-1984" is `1980-06/1984`), so "before
-  June 1980-1984" is before that span, `[..1980-05]`. For the two period
+  early 19th century" → `[1830..]`, "before {1984..1986}" → `[..1983]`. A
+  set of one date, of either kind, is that date: "before [1667]" and
+  "before {1667}" are `[..1666]`. The kind makes no difference here: braces
+  mean all members of the set (ISO 8601-2 6.1) and square brackets one
+  member (6.2), and before every year of 1984 to 1986 and before whichever
+  one applies are both before 1984. A month before a year range belongs to
+  the span's start ("June 1980-1984" is `1980-06/1984`), so "before June
+  1980-1984" is before that span, `[..1980-05]`. For the two period
   rows `X` is the operand itself when it is one date ("until the 1980s" →
   `../198X`) and its `hi` or `lo` when it is a span. A season has no
   predecessor or successor (N7), so strictly before or after one is
@@ -305,9 +310,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   refused; "on or before" and "after" read the end, so "after xxxx to
   1900" is `[1901..]` and "no later than 1900 to xxxx" is refused, while
   "before 1900 to xxxx" is `[..1899]`. A partly masked year still reads
-  ("before 19XX" → `[..1899]`). A set of several elements, a datetime and
-  an interval with an open or unknown end are refused as operands. So is
-  another before/after phrase: "before before 1900" is outside the grammar,
+  ("before 19XX" → `[..1899]`). A set of several elements of either
+  kind, a set of one open range (`[..1667]`), a datetime and an interval
+  with an open or unknown end are refused as operands. So is another
+  before/after phrase: "before before 1900" is outside the grammar,
   and what it names is never read, so "before before 31 February 1900" is
   out of grammar and not an impossible date. An operand with
   several readings gives one output per reading, and a reading with no
