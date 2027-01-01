@@ -2,7 +2,7 @@
 # the canon commit this repository's gate stub pins, as mise.toml's include
 # is (#3460).
 include = [
-  "git::https://github.com/monumental-archive/.github.git//mise/include/rust.toml?ref=1d843881ad989397a54c4402bc75501609cc1b18", # v11.0.0
+  "git::https://github.com/monumental-archive/.github.git//mise/include/rust.toml?ref=293d36d4ecb16a45e668fcadf66d353e82975df9", # v12.0.0
 ]
 
 # The canon writes what is above this line; what is below is this repository's.
@@ -22,10 +22,11 @@ include = [
 # rust-docs, the offline HTML manual, which no task reads and every gate
 # row would unpack from the tool cache, once per toolchain.
 #
-# No `targets =` here: the wasm-npm class runs `rustup target add
-# wasm32-unknown-unknown` itself before wasm-pack.
+# The stable pin names the wasm target, which wasm-pack compiles
+# edtf-wasm for. Where it is absent, wasm-pack has rustup download it, in
+# the no-install mode of `wasm:pack` too.
 rust = [
-  { version = "1.101.0", profile = "minimal", components = "clippy,rustfmt,llvm-tools" },
+  { version = "1.101.0", profile = "minimal", components = "clippy,rustfmt,llvm-tools", targets = "wasm32-unknown-unknown" },
   # rust-src is not optional on the nightly: audit:fuzz runs `--careful`,
   # which implies -Zbuild-std and rebuilds the standard library.
   # llvm-tools is for audit:coverage-branches, which measures
@@ -50,7 +51,14 @@ rust = [
 # Renovate reads only through `github:` with `version_prefix`. Nothing
 # shipped is built with it.
 "github:guppy-rs/guppy" = { version = "0.9.40", version_prefix = "cargo-hakari-" }
-# Build input of the wasm-npm class.
+# Build inputs of the wasm-npm class: wasm-pack, and the two programs it
+# starts, which it would otherwise download. The wasm-bindgen tool is at
+# the version Cargo.lock holds for the crate, which crates/edtf-wasm pins
+# exactly: move the two together, never one alone. binaryen's release
+# holds wasm-opt; its tags carry the `version_` prefix, which Renovate
+# reads only through `github:` with `version_prefix`.
 "aqua:rustwasm/wasm-pack" = "0.15.2"
+"github:wasm-bindgen/wasm-bindgen" = "0.2.131"
+"github:WebAssembly/binaryen" = { version = "134.a", version_prefix = "version_" }
 # Build input of the wasm-npm class, which packs and publishes with npm.
 node = "26.15.1"

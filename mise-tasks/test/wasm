@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Run the smoke file against the JavaScript package, built from source"
+#MISE depends=["wasm:pack"]
+#MISE mise_env="rust"
+set -euo pipefail
+node crates/edtf-wasm/tests/smoke.mjs crates/edtf-wasm/pkg/edtf_wasm.js
