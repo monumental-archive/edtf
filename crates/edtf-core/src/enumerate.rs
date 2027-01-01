@@ -37,15 +37,19 @@ use core::{
 
 use crate::{
     bounds::{BoundDate, day_candidates_of, month_candidates_of},
-    types::{Date, DateField, Edtf, RangeItem, RangeSpan, SetElement, ValueError, Year, YearKind},
+    types::{
+        Date, DateField, DateTime, Edtf, RangeItem, RangeSpan, SetElement, ValueError, Year,
+        YearKind,
+    },
 };
 
 /// Why [`Edtf::values`] cannot enumerate an expression (decisions D24–D25).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Unenumerable {
-    /// Intervals denote a single continuous extent, not a collection of
-    /// values (ISO 8601-2 Clause 10 defines no enumeration for them).
+    /// The expression is an interval, or a set that holds one. An interval
+    /// denotes a single continuous extent, not a collection of values (ISO
+    /// 8601-2 Clause 10 defines no enumeration for it).
     Interval,
     /// The set, or the range that stands alone, contains a `..date` or
     /// `date..` element, whose value set is unbounded (§6.3 a–b give
@@ -103,14 +107,15 @@ impl Edtf {
     /// # Errors
     ///
     /// [`Unenumerable`] when the value denotes no finite collection: an
-    /// interval, or a set or a range with an unbounded `..date`/`date..`
-    /// element. Every year sweep fits the numeric range this library computes
-    /// with (decision D30).
+    /// interval, a set that holds one, or a set or a range with an unbounded
+    /// `..date`/`date..` element. The first such element in written order
+    /// names the error. Every year sweep fits the numeric range this library
+    /// computes with (decision D30).
     pub fn values(&self) -> Result<Values, Unenumerable> {
         let state = match self {
             Self::Interval(_) => return Err(Unenumerable::Interval),
-            Self::DateTime(dt) => State::Singleton(Some(Self::DateTime(*dt))),
-            Self::Date(d) => State::Date(DateValues::new(d)),
+            Self::DateTime(dt) => State::One(ElementValues::DateTime(Some(*dt))),
+            Self::Date(d) => State::One(ElementValues::Date(DateValues::new(d))),
             Self::Set(s) => {
                 let queue: Result<VecDeque<_>, _> =
                     s.elements().iter().map(ElementValues::new).collect();
@@ -136,10 +141,8 @@ pub struct Values {
 /// The shape of value the expression enumerates.
 #[derive(Debug, Clone)]
 enum State {
-    /// A concrete expression: itself, once.
-    Singleton(Option<Edtf>),
-    /// A single date with masked or ranged fields.
-    Date(DateValues),
+    /// An expression that is one element.
+    One(ElementValues),
     /// A set or a range: the elements still to be drained, in written order.
     Elements(VecDeque<ElementValues>),
 }
@@ -149,11 +152,10 @@ impl Iterator for Values {
 
     fn next(&mut self) -> Option<Edtf> {
         match &mut self.state {
-            State::Singleton(v) => v.take(),
-            State::Date(walk) => walk.next().map(Edtf::Date),
+            State::One(element) => element.next(),
             State::Elements(queue) => loop {
-                if let Some(date) = queue.front_mut()?.next() {
-                    return Some(Edtf::Date(date));
+                if let Some(value) = queue.front_mut()?.next() {
+                    return Some(value);
                 }
                 queue.pop_front();
             },
@@ -161,11 +163,13 @@ impl Iterator for Values {
     }
 }
 
-/// How one element of a set or a range enumerates.
+/// How one element, of a set or a range or alone, enumerates.
 #[derive(Debug, Clone)]
 enum ElementValues {
     /// A date element, masked or concrete.
     Date(DateValues),
+    /// A date-time element: itself, once.
+    DateTime(Option<DateTime>),
     /// A range element, walked endpoint to endpoint.
     Range(RangeWalk),
 }
@@ -175,6 +179,8 @@ impl ElementValues {
     fn new(element: &SetElement) -> Result<Self, Unenumerable> {
         match element {
             SetElement::Date(d) => Ok(Self::Date(DateValues::new(d))),
+            SetElement::DateTime(dt) => Ok(Self::DateTime(Some(*dt))),
+            SetElement::Interval(_) => Err(Unenumerable::Interval),
             SetElement::Range(item) => Self::of_item(item),
         }
     }
@@ -190,11 +196,12 @@ impl ElementValues {
         }
     }
 
-    /// The next date this element yields, or `None` when drained.
-    fn next(&mut self) -> Option<Date> {
+    /// The next value this element yields, or `None` when drained.
+    fn next(&mut self) -> Option<Edtf> {
         match self {
-            Self::Date(walk) => walk.next(),
-            Self::Range(walk) => walk.next(),
+            Self::Date(walk) => walk.next().map(Edtf::Date),
+            Self::DateTime(written) => written.take().map(Edtf::DateTime),
+            Self::Range(walk) => walk.next().map(Edtf::Date),
         }
     }
 }

@@ -198,7 +198,8 @@ accepts 01–12 and 21–41.
 ### 4.4 Sets (A.6.5, Clause 6)
 
 - `{a,b,…}` = "all members" (6.1); `[a,b,…]` = "one member" (6.2).
-- Elements are date expressions, may differ in precision: `{1960, 1961-12}`.
+- Elements are date and time expressions, and may differ in precision:
+  `{1960, 1961-12}`.
 - Range notation (6.3): prefix `..1984` (on or before), suffix `1984..` (on or
   after), infix `1670..1673` (all between, inclusive; both sides should share
   precision), and any combination of the three, separated by commas:
@@ -208,9 +209,12 @@ accepts 01–12 and 21–41.
   of its own: it claims neither every member, as braces do, nor one, as square
   brackets do, and a plain date is never one of its items (D8).
 - No spaces after commas (6.1 NOTE).
-- What may be an element: Annex A examples show dates only.
-  Qualified/unspecified
-  dates inside sets: LoC allows them; Annex A silent (D9).
+- What may be an element: a date, a date and time of day or a time interval,
+  each as the profile admits it on its own, qualified and unspecified dates
+  included (D9). An element that holds a solidus is an interval, so a `..`
+  in it belongs to its endpoint (10.6): `[..1985/1990]` holds the interval
+  `..1985/1990`. A set is never an element, and the dates of `..` notation
+  are dates alone.
 
 ### 4.5 Group + individual qualification (A.6.6, 8.2–8.4)
 
@@ -358,9 +362,19 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
     is at level 2;
   - its canonical form is its items as written. No bracket is added: `[..1984]`
     would add the one-member claim of 6.2 to a text that makes none.
-- **D9 — set element types:** allow qualified/unspecified dates and datetimes
-  inside sets? Proposal: allow anything parseable as a (possibly qualified/
-  unspecified) date; disallow intervals inside sets. Cross-check LoC tests.
+- **D9 — set element types (withdrawn):** it held a set's members to dates,
+  since Annex A's examples show no other, and settled the rest by the LoC
+  tests. The standard answers. 6.1 and 6.2, level 2 by A.6.5, take `[expr]`,
+  which 3.2.2 defines as any date and time expression, and 8601-1 3.1.3.1
+  defines that as one indicating a time, a time interval or a recurring time
+  interval. 6.6 Example 3, 12.11.3 Example 2 and 13.6.1 write sets of
+  intervals, and 5.4.2 Example 8 and 12.11.2 Example 2 sets of dates with a
+  time. So a member is a date, a date and time of day (A.4.3) or a time
+  interval (A.4.4), in any form of levels 0 to 2. A recurring interval is
+  not in the profile, and a set is none of the expressions 3.1.3.1 names, so
+  sets do not nest. The ends of `a..b` and the date of `..date` and `date..`
+  stay dates: the standard gives no meaning to the values between two
+  intervals (D27).
 - **D10 — A.6.6 Example 6 misprint:** `..2004-06-01/~2004-06-20` contradicts the
   10.6 body text (`..2004-06-01/2004-06-~20`, qualifier as individual/group on
   the day). We follow Clause 10.6; a *leading* `~` on an endpoint is nonetheless
@@ -484,16 +498,18 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   unspecified-digit completions (9.2.2 reads `1560-X2` as "either February
   or December"), and significant-digit year sweeps (4.4.3) — and
   `values()` enumerates those and nothing else. Every other date
-  expression is a singleton yielding itself verbatim. Intervals are never
-  enumerable: Clause 10 contains no enumeration language — an interval
-  denotes one continuous extent, and "the days inside it" is invented
-  semantics of the Clause-14 kind this profile rejects (`bounds()` serves
-  that consumer). Sweeps or range endpoints beyond computable years fail
-  at the same boundary where `bounds()` reports Unknown. Interop: edtf.js
-  iterates intervals at the lower bound's precision and yields the upper
-  bound verbatim (a precision-inhomogeneous sequence), and steps masks as
-  opaque blocks (`201X` → `202X`); both recorded as edtf.js-isms, not
-  adopted.
+  expression is a singleton yielding itself verbatim, a date and time in a set
+  included. Intervals are never enumerable: Clause 10 contains no enumeration
+  language — an interval denotes one continuous extent, and "the days inside
+  it" is invented semantics of the Clause-14 kind this profile rejects
+  (`bounds()` serves that consumer). A set with an interval member (D9) is
+  `Unenumerable::Interval` for the same reason; where it holds an open-sided
+  element (D25) too, the first of them in written order names the refusal.
+  Sweeps or range endpoints beyond computable years fail at the same boundary
+  where `bounds()` reports Unknown. Interop: edtf.js iterates intervals at the
+  lower bound's precision and yields the upper bound verbatim (a
+  precision-inhomogeneous sequence), and steps masks as opaque blocks (`201X`
+  → `202X`); both recorded as edtf.js-isms, not adopted.
 - **D25 — unbounded set elements are not enumerable:** 6.3 calls only the
   infix form c) an "expansion"; a) `..1984` and b) `1984..` are
   "indication" of on-or-before/on-or-after, and 6.4 Example 2 leaves
@@ -557,8 +573,10 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   be bounded, compared, ordered (D18) and enumerated, and its Julian Day
   Number fits `i128`; at `i64::MAX`, `Y9E18S1` would still sweep past it.
   Consequence: a value's bound is `Unknown` only on the side of an
-  interval whose endpoint there is unknown; a date, datetime, set or range
-  never has an unknown bound (asserted by the fuzz targets). The line is the
+  interval whose endpoint there is unknown, or of a set that holds such an
+  interval (D9), whatever its other members are: `{1985/,2000}` has no
+  known latest day. A date, a datetime or a range never has an unknown bound
+  (asserted by the property tests and the fuzz targets). The line is the
   `Year` constructor's as well as the parser's (D31), so no value holds a
   year past it, and bounds, relations, D18 and enumeration keep no
   fallback for one. ISO 8601-2 sets no upper limit on a year; every

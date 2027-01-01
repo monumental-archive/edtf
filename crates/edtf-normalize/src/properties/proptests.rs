@@ -193,23 +193,32 @@ fn marked(operand: &str, language: Language) -> Vec<String> {
 /// An atom, or the EDTF an atom or a before/after form of it emits,
 /// given back as input: an EDTF token is an atom too (N18). The brackets of
 /// a set of range notation are taken off as often as they are kept, which
-/// leaves a range that stands alone.
+/// leaves a range that stands alone. Prose emits no set that holds an
+/// interval, so one is drawn beside them.
 fn atom_or_edtf(options: Options) -> BoxedStrategy<String> {
-    (atom(options), 0_usize..3, any::<bool>())
-        .prop_map(move |(atom, kind, bare)| {
-            let source = match kind {
-                0 => return atom,
-                1 => atom,
-                _ => open_forms(&atom, options.language)
-                    .into_iter()
-                    .next()
-                    .unwrap_or(atom),
-            };
-            let emitted = Answer::of(&normalize_with(&source, options)).strings();
-            let text = emitted.into_iter().next().unwrap_or(source);
-            bare.then(|| bare_range(&text)).flatten().unwrap_or(text)
-        })
-        .boxed()
+    let emitted = (atom(options), 0_usize..3, any::<bool>()).prop_map(move |(atom, kind, bare)| {
+        let source = match kind {
+            0 => return atom,
+            1 => atom,
+            _ => open_forms(&atom, options.language)
+                .into_iter()
+                .next()
+                .unwrap_or(atom),
+        };
+        let emitted = Answer::of(&normalize_with(&source, options)).strings();
+        let text = emitted.into_iter().next().unwrap_or(source);
+        bare.then(|| bare_range(&text)).flatten().unwrap_or(text)
+    });
+    prop_oneof![12 => emitted, 1 => interval_set()].boxed()
+}
+
+/// A set of either kind that holds an interval, alone or beside a year.
+fn interval_set() -> impl Strategy<Value = String> {
+    (YEARS, YEARS, option::of(YEARS), any::<bool>()).prop_map(|(one, other, beside, all)| {
+        let (open, close) = if all { ('{', '}') } else { ('[', ']') };
+        let year = beside.map(|year| format!(",{year}")).unwrap_or_default();
+        format!("{open}{}/{}{year}{close}", one.min(other), one.max(other))
+    })
 }
 
 /// The range a one-of set of range notation holds, without its brackets.

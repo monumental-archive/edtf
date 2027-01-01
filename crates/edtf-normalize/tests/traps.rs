@@ -217,6 +217,12 @@ fn before_after_take_iso_forms() {
     ok("after early 19th century", "[1830..]", 2);
     ok("before 1914-1918", "[..1913]", 2);
     ok("after 1914-1918", "[1919..]", 2);
+    // A set of one interval with two dated ends is that interval.
+    ok("before [1914/1918]", "[..1913]", 2);
+    ok("after {1914/1918}", "[1919..]", 2);
+    no_match("before [1914/1918,1920]");
+    no_match("before [1914/..]");
+    no_match("before [1985-04-12T23:20:30]");
     // An unmasked date is its own lo and hi, as written; a stepped or cut
     // unit takes the year form its value takes (ISO 8601-2 4.7.2).
     ok("no later than y17e7", "[..Y17E7]", 2);
@@ -424,9 +430,15 @@ fn or_alternatives() {
     ok("June or July 1940", "[1940-06,1940-07]", 2);
     ok("1863 or early 19th century", "[1863,1800..1829]", 2);
     ok("1914 or [1667,1668]", "[1914,1667,1668]", 2);
+    ok("1914 or [1985/1990,2000]", "[1914,1985/1990,2000]", 2);
+    ok(
+        "1914 or [1985-04-12T23:20:30]",
+        "[1914,1985-04-12T23:20:30]",
+        2,
+    );
     ambiguous("1863 or 1900s", &["[1863,190X]", "[1863,19XX]"]);
     ok("1914 or 1914", "1914", 0);
-    // A period has no place in a set: each alternative is a reading.
+    // An alternative that is itself a period: each alternative is a reading.
     ambiguous("from 1914 to 1918 or 1920", &["1914/1918", "1920"]);
 }
 

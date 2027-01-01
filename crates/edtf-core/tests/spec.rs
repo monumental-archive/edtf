@@ -411,6 +411,39 @@ fn years_have_one_supported_range() {
 }
 
 #[test]
+fn a_set_holds_intervals_and_date_times() {
+    // D9: a member is any date and time expression (ISO 8601-2 6.1, 6.2;
+    // 8601-1 3.1.3.1), and a `..` in an interval is its endpoint's (10.6).
+    for input in [
+        "{1985/1990,2000}",
+        "[1985-04-12T23:20:30,1990]",
+        "[-1985-04-12T23:20:30,1990]",
+        "[..1985/1990]",
+        "{1985/,2000}",
+    ] {
+        assert_level(input, 2);
+        let printed = Edtf::parse(input).map(|set| set.to_string());
+        assert_eq!(printed.as_deref(), Ok(input));
+    }
+}
+
+#[test]
+fn a_set_range_end_is_a_date() {
+    // D27: ISO gives no meaning to the values between two intervals or two
+    // times of day. A set is no date and time expression, so it is no member.
+    for input in [
+        "[1985/1990..2000]",
+        "[1985-04-12T23:20:30..1990-01-01]",
+        "[1985-04-12..1990-01-01T23:20:30]",
+        "[..1985-04-12T23:20:30]",
+        "[1985-04-12T23:20:30..]",
+        "{{1985},1990}",
+    ] {
+        assert_invalid(input);
+    }
+}
+
+#[test]
 fn component_flags_reach_into_sets() {
     // The `any_date` sweep must see every set element shape.
     let uncertain = Edtf::parse("[1985?]").expect("an uncertain member parses");
@@ -419,6 +452,12 @@ fn component_flags_reach_into_sets() {
     assert!(approximate.is_approximate());
     let masked = Edtf::parse("[198X]").expect("a masked member parses");
     assert!(masked.has_unspecified());
+    for input in ["{1985?/1990,2000}", "{1985/1990?,2000}"] {
+        let interval = Edtf::parse(input).expect("an uncertain interval member parses");
+        assert!(interval.is_uncertain(), "{input}");
+    }
+    let plain = Edtf::parse("[1985/1990,1985-04-12T23:20:30]").expect("plain members parse");
+    assert!(!plain.is_uncertain());
     // Range endpoints reject qualifiers and masks at parse time, so the
     // sweep across a range can only ever come back clean.
     let range = Edtf::parse("[1985..1990]").expect("a range parses");

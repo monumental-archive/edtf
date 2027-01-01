@@ -26,8 +26,8 @@ use alloc::{
 };
 
 use crate::{
-    Bound, BoundDate, Bounds, Date, Edtf, IntervalEndpoint, Modality, ParseError, Qualifier,
-    RangeItem, Relation, SetElement, Unenumerable,
+    Bound, BoundDate, Bounds, Date, Edtf, Interval, IntervalEndpoint, Modality, ParseError,
+    Qualifier, RangeItem, Relation, SetElement, Unenumerable,
 };
 
 #[cfg(test)]
@@ -134,14 +134,16 @@ pub struct ValueObservation {
     pub reparsed_qualification: Option<(bool, bool)>,
     /// Its bounds.
     pub bounds: Bounds,
-    /// Whether it is an interval whose start, and whose end, is Unknown.
+    /// Whether an interval in it, the value itself or a member of a set, has
+    /// an Unknown start, and whether one has an Unknown end.
     pub unknown_ends: (bool, bool),
     /// The Julian Day Numbers of its bounds, when both are days.
     pub bound_day_numbers: Option<(i128, i128)>,
     /// Its bounds as displayed, when both are days.
     pub bound_texts: Option<(String, String)>,
     /// What the structure says `values()` answers (D24-D25): an interval,
-    /// or a set or a range holding an unbounded element, is unenumerable.
+    /// a set holding one, or a set or a range holding an unbounded element,
+    /// is unenumerable.
     pub expected_unenumerable: Option<Unenumerable>,
     /// What `values()` answered, up to the observation's cap.
     pub values: Result<Vec<EnumeratedObservation>, Unenumerable>,
@@ -167,19 +169,27 @@ pub fn observe_value(value: &Edtf, cap: usize) -> ValueObservation {
         None
     };
     let (unknown_ends, expected_unenumerable) = match value.clone() {
-        Edtf::Interval(iv) => (
-            (
-                matches!(iv.start(), IntervalEndpoint::Unknown),
-                matches!(iv.end(), IntervalEndpoint::Unknown),
-            ),
-            Some(Unenumerable::Interval),
-        ),
+        Edtf::Interval(iv) => (unknown_ends_of(&iv), Some(Unenumerable::Interval)),
         Edtf::Set(set) => (
-            (false, false),
             set.elements()
                 .iter()
-                .any(|e| matches!(e, SetElement::Range(item) if is_open(item)))
-                .then_some(Unenumerable::UnboundedSetElement),
+                .filter_map(|element| {
+                    if let SetElement::Interval(iv) = element {
+                        Some(unknown_ends_of(iv))
+                    } else {
+                        None
+                    }
+                })
+                .fold((false, false), |(start, end), (first, last)| {
+                    (start || first, end || last)
+                }),
+            set.elements().iter().find_map(|element| match element {
+                SetElement::Interval(_) => Some(Unenumerable::Interval),
+                SetElement::Range(item) => {
+                    is_open(item).then_some(Unenumerable::UnboundedSetElement)
+                }
+                SetElement::Date(_) | SetElement::DateTime(_) => None,
+            }),
         ),
         Edtf::Range(range) => (
             (false, false),
@@ -227,6 +237,14 @@ pub fn observe_value(value: &Edtf, cap: usize) -> ValueObservation {
     }
 }
 
+/// Whether the start, and the end, of an interval is Unknown.
+const fn unknown_ends_of(interval: &Interval) -> (bool, bool) {
+    (
+        matches!(interval.start(), IntervalEndpoint::Unknown),
+        matches!(interval.end(), IntervalEndpoint::Unknown),
+    )
+}
+
 /// Whether an item of range notation has an open side.
 const fn is_open(item: &RangeItem) -> bool {
     matches!(item, RangeItem::OnOrBefore(_) | RangeItem::OnOrAfter(_))
@@ -250,9 +268,10 @@ fn observe_enumerated(value: Edtf) -> EnumeratedObservation {
 /// Every value keeps the crate's promises about it.
 ///
 /// Its canonical form reparses to it, is valid and keeps its level and
-/// qualification; the level is 0-2. A bound is Unknown only on the side
-/// of an interval whose endpoint there is Unknown (D30); two day bounds
-/// are ordered, ordered as their Julian Day Numbers, and display.
+/// qualification; the level is 0-2. A bound is Unknown exactly on the side
+/// where an interval, the value itself or a member of a set, has an Unknown
+/// endpoint (D30); two day bounds are ordered, ordered as their Julian Day
+/// Numbers, and display.
 /// `values()` refuses exactly where the structure says (D24-D25), and
 /// says why; every value it yields round-trips, is concrete and lies
 /// within the bounds; a single date's values start at its earliest day,

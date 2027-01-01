@@ -1038,9 +1038,10 @@ fn combine(
 /// interval.
 ///
 /// The operand is any reading with a start and an end: a date, a span (one
-/// `a..b`, alone or in a set, or an interval with two dated ends) or a set
-/// of one date. A set's kind makes no difference. An open span ("before after
-/// 1900"), a set or a range of several, or a datetime gives nothing (N8, N18).
+/// `a..b`, alone or in a set, or an interval with two dated ends, alone or as
+/// a set's one element) or a set of one date. A set's kind makes no
+/// difference. An open span ("before after 1900"), a set or a range of
+/// several, or a datetime gives nothing (N8, N18).
 fn parse_open(
     tokens: &[Token<'_>],
     opts: Options,
@@ -1077,17 +1078,19 @@ fn operand_ends(e: &Expr) -> Option<(Date, Date, bool)> {
         RangeItem::Between(s) => Some((s.start(), s.end(), false)),
         RangeItem::OnOrBefore(_) | RangeItem::OnOrAfter(_) => None,
     };
+    let dated = |iv: &Interval| match (iv.start(), iv.end()) {
+        (IntervalEndpoint::Date(a), IntervalEndpoint::Date(b)) => Some((a, b, false)),
+        _ => None,
+    };
     let only = |elements: &[SetElement]| match elements {
         [SetElement::Date(d)] => Some((*d, *d, true)),
+        [SetElement::Interval(iv)] => dated(iv),
         [SetElement::Range(item)] => span(item),
         _ => None,
     };
     match e {
         Expr::Date(d) => Some((*d, *d, true)),
-        Expr::Interval(iv) => match (iv.start(), iv.end()) {
-            (IntervalEndpoint::Date(a), IntervalEndpoint::Date(b)) => Some((a, b, false)),
-            _ => None,
-        },
+        Expr::Interval(iv) => dated(iv),
         Expr::Part { lo, hi, mask: _ } => Some((*lo, *hi, false)),
         Expr::OneOf(elements) => only(elements),
         Expr::Value(Edtf::Set(set)) => only(set.elements()),
@@ -1251,9 +1254,8 @@ fn or_texts<'list, 'text>(
 /// `outer` included, and a stated year scoping the year-less ones (N16)
 /// apply before the set is built. An alternative with several readings
 /// gives one set per combination, and more combinations than can be listed
-/// refuse the input (N19). When an alternative is a period, a datetime or an
-/// all-members set, no single expression exists and each alternative is
-/// reported as a reading.
+/// refuse the input (N19). When an alternative is itself a period, a datetime
+/// or an all-members set, each alternative is reported as a reading.
 fn parse_or(
     tokens: &[Token<'_>],
     opts: Options,
@@ -1703,7 +1705,12 @@ fn qualify_candidate(c: &mut Candidate, q: Qualifier) -> Option<()> {
                     | SetElement::Range(RangeItem::OnOrBefore(d) | RangeItem::OnOrAfter(d)) => {
                         qualify_date(d, q);
                     }
-                    SetElement::Range(RangeItem::Between(_)) | _ => return None,
+                    // A datetime has no place for a qualifier, and an
+                    // alternative takes its own before the set is built (N14).
+                    SetElement::DateTime(_)
+                    | SetElement::Interval(_)
+                    | SetElement::Range(RangeItem::Between(_))
+                    | _ => return None,
                 }
             }
         }

@@ -233,8 +233,9 @@ pub enum Bound {
     Date(BoundDate),
     /// Unbounded in the future (open interval end, `date..` endpoints).
     PositiveInfinity,
-    /// Not determinable: an unknown interval end (an empty endpoint), and
-    /// nothing else. Every date has computable bounds (decision D30).
+    /// Not determinable: an unknown interval end (an empty endpoint), of an
+    /// interval or of a set that holds one, and nothing else. Every date has
+    /// computable bounds (decision D30).
     Unknown,
 }
 
@@ -257,7 +258,7 @@ impl Edtf {
             Self::DateTime(dt) => date_bounds(&dt.date()),
             Self::Interval(iv) => interval_bounds(iv),
             Self::Set(s) => set_bounds(s),
-            Self::Range(r) => widest(r.items().iter().map(item_sides)),
+            Self::Range(r) => widest(r.items().iter().map(item_bounds)),
         }
     }
 }
@@ -491,43 +492,72 @@ const fn interval_bounds(iv: &Interval) -> Bounds {
     Bounds { earliest, latest }
 }
 
-/// The earliest and latest day one element touches. `None` is an infinite
-/// side: `..date` has no earliest day, `date..` no latest.
-type Sides = (Option<BoundDate>, Option<BoundDate>);
-
-/// Bounds of a set: the widest span any element touches.
+/// Bounds of a set: from its earliest member to its latest.
 fn set_bounds(s: &Set) -> Bounds {
-    widest(s.elements().iter().map(|e| match e {
-        SetElement::Date(d) => {
-            let (lo, hi) = d.span();
-            (Some(lo), Some(hi))
-        }
-        SetElement::Range(item) => item_sides(item),
-    }))
+    widest(s.elements().iter().map(element_bounds))
 }
 
-/// The days one item of range notation runs between.
-const fn item_sides(item: &RangeItem) -> Sides {
-    match item {
-        RangeItem::OnOrBefore(d) => (None, Some(d.span().1)),
-        RangeItem::OnOrAfter(d) => (Some(d.span().0), None),
-        RangeItem::Between(r) => (Some(r.start().span().0), Some(r.end().span().1)),
+/// The bounds of a list, from those of its elements: the earliest to the
+/// latest.
+fn widest(elements: impl Iterator<Item = Bounds>) -> Bounds {
+    // No element yet: any bound is earlier than the one, later than the
+    // other.
+    let none = Bounds {
+        earliest: Bound::PositiveInfinity,
+        latest: Bound::NegativeInfinity,
+    };
+    elements.fold(none, |so_far, element| Bounds {
+        earliest: earlier(so_far.earliest, element.earliest),
+        latest: later(so_far.latest, element.latest),
+    })
+}
+
+/// The earliest and latest calendar day one element of a set touches.
+const fn element_bounds(element: &SetElement) -> Bounds {
+    match element {
+        SetElement::Date(d) => date_bounds(d),
+        SetElement::DateTime(dt) => date_bounds(&dt.date()),
+        SetElement::Interval(iv) => interval_bounds(iv),
+        SetElement::Range(item) => item_bounds(item),
     }
 }
 
-/// The widest span of a list's elements. A list has at least one, and no
-/// element's bound is unknown.
-fn widest(sides: impl Iterator<Item = Sides> + Clone) -> Bounds {
-    // `Option`'s order puts `None` first, which is right for the earliest
-    // side; the latest side ranks an infinite end above every day.
-    let earliest = sides.clone().map(|(lo, _)| lo).min().flatten();
-    let latest = sides
-        .map(|(_, hi)| (hi.is_none(), hi))
-        .max()
-        .and_then(|(_, hi)| hi);
-    Bounds {
-        earliest: earliest.map_or(Bound::NegativeInfinity, Bound::Date),
-        latest: latest.map_or(Bound::PositiveInfinity, Bound::Date),
+/// The days one item of range notation runs between.
+const fn item_bounds(item: &RangeItem) -> Bounds {
+    match item {
+        RangeItem::OnOrBefore(d) => Bounds {
+            earliest: Bound::NegativeInfinity,
+            latest: Bound::Date(d.span().1),
+        },
+        RangeItem::OnOrAfter(d) => Bounds {
+            earliest: Bound::Date(d.span().0),
+            latest: Bound::PositiveInfinity,
+        },
+        RangeItem::Between(r) => Bounds {
+            earliest: Bound::Date(r.start().span().0),
+            latest: Bound::Date(r.end().span().1),
+        },
+    }
+}
+
+/// The earlier of two bounds. Beside one that is not known, neither is the
+/// answer (D30).
+fn earlier(a: Bound, b: Bound) -> Bound {
+    match (a, b) {
+        (Bound::Unknown, _) | (_, Bound::Unknown) => Bound::Unknown,
+        (Bound::NegativeInfinity, _) | (_, Bound::NegativeInfinity) => Bound::NegativeInfinity,
+        (Bound::PositiveInfinity, other) | (other, Bound::PositiveInfinity) => other,
+        (Bound::Date(one), Bound::Date(other)) => Bound::Date(one.min(other)),
+    }
+}
+
+/// The later of two bounds: the mirror of [`earlier`].
+fn later(a: Bound, b: Bound) -> Bound {
+    match (a, b) {
+        (Bound::Unknown, _) | (_, Bound::Unknown) => Bound::Unknown,
+        (Bound::PositiveInfinity, _) | (_, Bound::PositiveInfinity) => Bound::PositiveInfinity,
+        (Bound::NegativeInfinity, other) | (other, Bound::NegativeInfinity) => other,
+        (Bound::Date(one), Bound::Date(other)) => Bound::Date(one.max(other)),
     }
 }
 
