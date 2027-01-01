@@ -18,6 +18,10 @@
 //!   entry per non-impossible relation, `definitely_<r>` when it holds for
 //!   every completion, `possibly_<r>` otherwise.
 //!
+//! The extension needs a database whose encoding is UTF-8, because its
+//! functions read text as UTF-8. `CREATE EXTENSION` and
+//! `ALTER EXTENSION … UPDATE` refuse a database in any other encoding.
+//!
 //! What a function returns for an input an earlier release accepted is
 //! public API: changing one is a major version ([Stability]).
 //!
