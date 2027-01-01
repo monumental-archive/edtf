@@ -286,14 +286,18 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   its own `lo` and `hi`, as written ("no later than Y17E7" → `[..Y17E7]`);
   a stepped or cut unit takes the one year form core accepts for its
   value, four digits within ±9999 and `Y`-prefixed beyond (4.7.2):
-  "before Y10000" → `[..9999]`, "after 9999" → `[Y10000..]`. The unit
-  carries the operand's qualifier ("before circa 1917" → `[..1916~]`),
-  and a phrase over a qualified century part keeps the part's edge ("no
-  later than early 19th century~" → `[..1829~]`), though the part alone
-  falls back to the century's mask (N1). A span — a set of one range, of
-  either kind, or an interval with two dated ends — gives the `lo` of its
-  start and the `hi` of its end: "before 1914-1918" → `[..1913]`, "after
-  early 19th century" → `[1830..]`, "before {1984..1986}" → `[..1983]`. A
+  "before Y10000" → `[..9999]`, "after 9999" → `[Y10000..]`. A stepped
+  unit with a month or a day in a year beyond ±9999 has no form, since the
+  `Y` form carries neither (4.7.2), so strictly after December 9999 or its
+  last day, and strictly before January -9999 or its first day, is refused
+  (N14), while "after 9999-11" is `[9999-12..]`. The unit carries the
+  operand's qualifier ("before circa 1917" → `[..1916~]`), and a phrase
+  over a qualified century part keeps the part's edge ("no later than
+  early 19th century~" → `[..1829~]`), though the part alone falls back to
+  the century's mask (N1). A span — a set of one range, of either kind, or
+  an interval with two dated ends — gives the `lo` of its start and the `hi`
+  of its end: "before 1914-1918" → `[..1913]`, "after early 19th century" →
+  `[1830..]`, "before {1984..1986}" → `[..1983]`. A
   set of one date, of either kind, is that date: "before [1667]" and
   "before {1667}" are `[..1666]`. The kind makes no difference here: braces
   mean all members of the set (ISO 8601-2 6.1) and square brackets one
@@ -558,11 +562,13 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   (#368): range forms agree; "A or B", where every alternative states its
   year, is the one-of set of A and B (N14), or is refused exactly when its
   readings are too many to list (N19);
-  before and after compose, a qualifier at the operand's edge carried
-  through (N8); case and whitespace never change an answer (N18); every
-  emitted string re-reads as itself (N13); an option changes only what it
-  resolves, whatever the other options are (N5, N6); no `XXXX` beside a
-  stated year (N9); every reading is canonical, reparses to its value and
+  before and after compose: a form gives what its meaning gives over the
+  operand's readings, and is refused where that has no form over any of
+  them, a qualifier at the operand's edge carried through (N8, N14); case
+  and whitespace never change an answer (N18); every emitted string
+  re-reads as itself (N13); an option changes only what it resolves,
+  whatever the other options are (N5, N6); no `XXXX` beside a stated year
+  (N9); every reading is canonical, reparses to its value and
   is reported once; letters beside a century word are a century exactly
   when they are a Roman numeral by its form (N15); and alternatives
   without a year take the one the others state, or the list is refused
