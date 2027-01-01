@@ -37,7 +37,7 @@ pub struct Input<'text> {
 impl Input<'_> {
     /// The bytes that read as this input; `None` when it names a language, an
     /// order or a century that is not in its list.
-    #[must_use]
+    #[must_use = "this only makes the bytes: no corpus file is written here"]
     pub fn bytes(&self) -> Option<Vec<u8>> {
         let places = [
             LANGUAGES.iter().position(|one| *one == self.language)?,

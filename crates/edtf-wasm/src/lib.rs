@@ -34,7 +34,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Build the [`Summary`] for an input, if it is valid EDTF.
-#[must_use]
+#[must_use = "an input that is not EDTF is told by the `None` alone"]
 pub fn summarize(input: &str) -> Option<Summary> {
     Some(Edtf::parse(input).ok()?.summary())
 }
@@ -63,7 +63,7 @@ pub struct RelationSummary {
 }
 
 /// Build the [`RelationSummary`] for two inputs, if both are valid EDTF.
-#[must_use]
+#[must_use = "an input that is not EDTF is told by the `None` alone"]
 pub fn relate(a: &str, b: &str) -> Option<RelationSummary> {
     let rel = Edtf::parse(a).ok()?.relation(&Edtf::parse(b).ok()?);
     let m = |r: Relation| rel.modality(r).as_str();
@@ -157,7 +157,7 @@ fn parse_options(options: Option<&str>) -> Option<Options> {
 
 /// Build the normaliser's [`Summary`](edtf_normalize::Summary) for an
 /// input. `None` only for invalid options JSON.
-#[must_use]
+#[must_use = "options that are refused are told by the `None` alone"]
 pub fn normalize_summary(input: &str, options: Option<&str>) -> Option<edtf_normalize::Summary> {
     Some(normalize_with(input, parse_options(options)?).summary())
 }
@@ -173,7 +173,7 @@ pub fn normalize_summary(input: &str, options: Option<&str>) -> Option<edtf_norm
 /// string means defaults. See [`edtf_normalize::Summary`] for the object
 /// shape.
 #[wasm_bindgen]
-#[must_use]
+#[must_use = "options that are refused are told by the `None` alone"]
 #[expect(
     clippy::needless_pass_by_value,
     reason = "wasm-bindgen passes JS strings owned, not as Option<&str>"
@@ -185,20 +185,21 @@ pub fn normalize(input: &str, options: Option<String>) -> Option<String> {
 
 /// True if `input` is valid EDTF (levels 0–2).
 #[wasm_bindgen(js_name = isValid)]
-#[must_use]
+#[must_use = "an input that is not EDTF is told by the `false` alone"]
 pub fn is_valid(input: &str) -> bool {
     edtf_core::is_valid(input)
 }
 
 /// Minimum conformance level of `input`: 0, 1 or 2; -1 if invalid.
 #[wasm_bindgen]
+#[must_use = "an input that is not EDTF is told by the `-1` alone"]
 pub fn level(input: &str) -> i32 {
     edtf_core::level(input).map_or(-1, i32::from)
 }
 
 /// The canonical (spec-preferred) form of `input`, or `undefined` if invalid.
 #[wasm_bindgen]
-#[must_use]
+#[must_use = "the input stays as it is: its canonical form, or that it has none, is returned"]
 pub fn canonical(input: &str) -> Option<String> {
     Some(Edtf::parse(input).ok()?.to_string())
 }
@@ -206,7 +207,7 @@ pub fn canonical(input: &str) -> Option<String> {
 /// Full parse summary as a JSON string, or `undefined` if invalid.
 /// See [`Summary`] for the object shape.
 #[wasm_bindgen]
-#[must_use]
+#[must_use = "an input that is not EDTF is told by the `None` alone"]
 pub fn parse(input: &str) -> Option<String> {
     let summary = summarize(input)?;
     serde_json::to_string(&summary).ok()
@@ -216,7 +217,7 @@ pub fn parse(input: &str) -> Option<String> {
 /// `undefined` if either input is invalid. See [`RelationSummary`] for the
 /// object shape.
 #[wasm_bindgen]
-#[must_use]
+#[must_use = "an input that is not EDTF is told by the `None` alone"]
 pub fn relation(a: &str, b: &str) -> Option<String> {
     serde_json::to_string(&relate(a, b)?).ok()
 }

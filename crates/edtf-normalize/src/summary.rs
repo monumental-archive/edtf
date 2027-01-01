@@ -86,7 +86,7 @@ pub struct NoteSummary {
 
 impl Outcome {
     /// The [`Summary`] of this outcome: what a surface prints for it.
-    #[must_use]
+    #[must_use = "this only gathers what a surface prints: nothing is printed here"]
     pub fn summary(&self) -> Summary {
         match self {
             Self::Normalized(normalized) => Summary::Normalized {
