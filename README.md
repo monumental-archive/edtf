@@ -322,6 +322,8 @@ against the same never-panic property and the same rules over parsed
 values and pairs of them, and the normaliser (whatever prose and options
 it is given, its output must be canonical EDTF). Each general rule is asserted once,
 in `crates/edtf-core/src/properties.rs`, and every engine drives it.
+Inside each Postgres major, a random test calls the SQL functions over
+text it draws, and holds them to `edtf-core` and to Postgres's own dates.
 Parse errors carry the byte offset of the problem:
 `1985-02-30` → `invalid EDTF at offset 8: day is out of range for the month`.
 
