@@ -1486,8 +1486,9 @@ fn a_mark_before_a_date_means_one_thing() {
     ] {
         ok(input, expected, level);
     }
-    // A letter is a prefix of a number only.
+    // A letter is a prefix of a number only, and a row of several words is none.
     refused("cJune 1985", NoMatchReason::OutOfGrammar);
+    refused("c1st half of 1940", NoMatchReason::OutOfGrammar);
     refused("?unknown", NoMatchReason::ExplicitNoDate);
 }
 
