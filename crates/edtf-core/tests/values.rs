@@ -224,7 +224,7 @@ fn fully_masked_date_streams_every_proleptic_gregorian_day() {
 
 #[test]
 fn qualifiers_copy_through_to_every_completion() {
-    // D28: qualification never moves the value set (§8.4.2 NOTE); it is
+    // D28: qualification never moves the value set; it is
     // copied onto each yielded value, component by component.
     let decade = values_of("156X~").expect("a qualified decade enumerates");
     assert_eq!(decade.first().map(String::as_str), Some("1560~"));

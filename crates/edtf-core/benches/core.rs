@@ -3,8 +3,7 @@
 
 //! Criterion benchmarks over representative inputs: parse, canonicalize
 //! (Display) and bounds, per conformance level. Not a CI gate — run with
-//! `mise run bench` (or `cargo bench -p edtf-core`) and publish the numbers in
-//! the README on release.
+//! `mise run bench` (or `cargo bench -p edtf-core`).
 
 use core::hint::black_box;
 

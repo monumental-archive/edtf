@@ -15,8 +15,8 @@
 //! within the calendar year, not necessarily spanning the whole of it.
 //! Consequences, documented rather than hidden:
 //!
-//! - Qualification (`?~%`) never moves bounds (ISO 8601-2 §8.4.2 NOTE), so
-//!   `1985?` relates exactly as `1985`.
+//! - Qualification (`?~%`) never moves bounds, so `1985?` relates exactly
+//!   as `1985`.
 //! - Only *before*, *after* and *equal* can ever be Definite: any region wider
 //!   than one day admits single-day completions, so containment or overlap can
 //!   never be forced.

@@ -12,8 +12,8 @@
 //! - Bounds are day-granular; time-of-day refines within a day and does not
 //!   change them.
 //! - Qualification (`?~%`) does not move bounds: `1985~` still bounds to the
-//!   calendar year 1985 (ISO 8601-2 §8.4.2 NOTE — approximation widens
-//!   confidence, not the written value).
+//!   calendar year 1985 (decision D23 — approximation widens confidence, not
+//!   the written value).
 //! - Unspecified digits bound to the full set of matching completions; `XXXX`
 //!   is "a four-digit year" (ISO 8601-2 §9.2.1.2 c 4), so it bounds to
 //!   0000-01-01..9999-12-31, and `-XXXX` to -9999-01-01..-0001-12-31.

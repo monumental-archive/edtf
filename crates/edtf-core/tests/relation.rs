@@ -34,7 +34,7 @@ const ALL: [Relation; 6] = Relation::ALL;
 #[test]
 fn issue_example_definitely_before() {
     // latest(1985~) = 1985-12-31 < earliest(199X) = 1990-01-01; the `~`
-    // does not move bounds (ISO 8601-2 §8.4.2 NOTE).
+    // does not move bounds (D23).
     assert_rel("1985~", "199X", &[Before], Some(Before));
     assert_rel("199X", "1985~", &[After], Some(After));
 }

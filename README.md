@@ -48,9 +48,9 @@ rather than duplicated here. Repo-specific reading: the
 ## Why this exists
 
 This replaces an EDTF layer that ran edtf.js inside Postgres under plv8. It
-worked, but plv8 compiles V8 from source — a database build took **40
-minutes** — and the standing cost was a JIT-ing JavaScript runtime, with its
-own heap, GC and threads, resident in every Postgres backend.
+worked, but plv8 compiles V8 from source, so every database build compiled a
+JavaScript engine, and the standing cost was a JIT-ing JavaScript runtime, with
+its own heap, GC and threads, resident in every Postgres backend.
 
 That constraint is what the design answers. A Postgres backend is `fork()`ed
 per connection, unwinds errors through `siglongjmp`, and allocates from
@@ -105,8 +105,9 @@ download and `CREATE EXTENSION`.
 
 Every grammar production and every judgment call is documented with ISO
 section citations in [docs/spec-notes.md](docs/spec-notes.md), including the
-resolved decisions (D1 onward) and one identified erratum in the ISO text
-itself (Annex A.6.3 Example 2, which contradicts its own normative clause).
+decisions (D1 onward). The text and the gloss of two examples of Annex A
+disagree: A.6.6 Example 6 (D10), and A.6.3 Example 2, which 4.7.4 Example 2
+prints too (D19).
 
 ## Usage
 
@@ -344,19 +345,10 @@ Parse errors carry the byte offset of the problem:
 
 ### Performance
 
-Criterion benchmarks live in `crates/edtf-core/benches/core.rs` (`mise run bench`).
-Representative numbers, Apple M1 Pro, rustc 1.97.1, `--release`:
-
-| Input | parse | canonicalize | bounds |
-| --- | --- | --- | --- |
-| `1985-04-12` | 187 ns | 283 ns | 190 ns |
-| `1985-04-12T23:20:30+04:30` | 150 ns | 458 ns | 209 ns |
-| `2004-06~` | 106 ns | 203 ns | 139 ns |
-| `?2004-06-~11` | 192 ns | 295 ns | 199 ns |
-| `156X-12-25` | 185 ns | 284 ns | 173 ns |
-| `Y-17E7S3` | 74 ns | 178 ns | 15 ns |
-| `{..1983-12-31,1984-10-10..1984-11-01,1984-11-05..}` | 1.25 µs | 1.20 µs | 795 ns |
-| `1985-02-30` (rejected) | 189 ns | — | — |
+Criterion benchmarks of parsing, canonical formatting and bounds live in
+`crates/edtf-core/benches/core.rs`; `mise run bench` runs them. A nightly run of
+`mise run audit:speed` holds each release against the last: it times the cases
+of `speed.toml` on the last release and on the tree, both built on one machine.
 
 ## License
 
