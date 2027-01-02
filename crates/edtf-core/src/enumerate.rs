@@ -25,7 +25,7 @@
 //!
 //! Values are yielded lazily in written element order, ascending within
 //! each element, with qualifiers copied through unchanged (qualification
-//! never moves the value set, §8.4.2 NOTE). Decisions D24–D29 in
+//! never moves the value set, D28). Decisions D24–D29 in
 //! docs/spec-notes.md.
 
 use alloc::{

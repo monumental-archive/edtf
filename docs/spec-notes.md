@@ -17,18 +17,19 @@ feature list, not by ISO 8601-2 at large. Consequences:
 
 - **Extended format only** (A.3): implicit form with separators (`1985-04-12`).
   Basic format (`19850412`) and the entire "explicit form" system (`1985Y4M12D`,
-  designators K/O/J/C/G/U/L/N…) are **not EDTF** and must be rejected.
-- Features of ISO 8601-1 not listed in Level 0 are **suppressed** (A.2): ordinal
-  dates (`1985-102`), week dates (`1985-W15-5`), durations (`P1Y…`), recurring
-  intervals (`R…`) are all invalid EDTF.
-- Whole clauses of 8601-2 are not in the profile. A.3 takes out what is in the
-  explicit form: Clause 7 (explicit representation), Clause 11 (explicit
-  duration) and the designators of Clause 5 (grouped units G…U) and Clause 12
-  (selection rules L…N). The rest goes by the lists of A.5 and A.6, which name
-  the features of 8601-2 that levels 1 and 2 add, and none of Clauses 5, 7 and
-  11 to 14 (13 is repeat rules, 14 arithmetic) among them. The sentence of A.2
-  above is about ISO 8601-1 and takes none of these out. We do not implement
-  them.
+  designators K/O/J/C/L/N…) are **not EDTF** and must be rejected.
+- Parties to the profile "must suppress" any features of ISO 8601-1 "that are not
+  included in level 0" (A.2): ordinal dates (`1985-102`), week dates
+  (`1985-W15-5`), durations (`P1Y…`) and recurring intervals (`R…`) are all
+  invalid EDTF.
+- Whole clauses of 8601-2 are not in the profile. Clause 7 (explicit
+  representation), Clause 11 (explicit duration) and Clause 12 (selection rules)
+  write the explicit form, which A.3 takes out: "explicit form representations
+  are not used". Clause 5 (grouped units), Clause 13 (repeat rules) and Clause
+  14 (arithmetic) have implicit forms too, and are out because the lists of A.5
+  and A.6, which name what levels 1 and 2 add, name none of them. The sentence
+  of A.2 above is about ISO 8601-1 and takes none of these out. We do not
+  implement them.
 - Annex A is *informative* and is the ISO codification of Library of Congress
   EDTF 1.0 (2018-10-04) (Bibliography [4]).
 
@@ -149,9 +150,9 @@ At L1 a single qualifier may appear **only at the rightmost end** of:
 - complete date: `1985-04-12?` (8.4.1 a)
 - year-month: `1985-04?` (8.4.2 a)
 - year: `1985~` (8.4.2 b)
-It qualifies the entire expression (8.2.1). Note 8.4.2's NOTE: `198%`-style
-decade
-qualification means "the decade might be a different decade," not "fuzzy edges."
+It qualifies the entire expression (8.2.1). By the NOTE of 8.4.2, an
+approximate decade is one that might be another decade, and not an interval with
+approximate ends. What that says of bounds is D23's.
 (Decades/centuries as bare `198`/`19` are NOT EDTF — not listed in Annex A.)
 
 ### 3.5 Unspecified digits — restricted right-to-left set (A.5.5)
@@ -418,10 +419,10 @@ and how other implementations differ, follows where it is known.
     `[YYYY]`, which is the component 4.7.2 substitutes for.
 - **D2 — `-0000`:**
   - **Decided:** it is refused. The year before `0000` is `-0001`.
-  - **Standard:** 4.4.1.2 defines a negative year as a number of years prior to
-    year zero, and its Example 3 makes `-0001` the year before `0000`. So
-    `-0000` is not year zero by another name, and the texts give it no meaning
-    of its own.
+  - **Standard:** 4.4.1.2: a negative value is "the number of years prior to
+    year zero (0)", and Example 3 gives `-0001` as the year "immediately
+    preceding year zero". So `-0000` is not year zero by another name, and the
+    texts give it no meaning of its own.
   - **State:** stands.
 - **D3 — leap second `:60`:**
   - **Decided:** it is read only where it can be the last second of a day of
@@ -451,19 +452,23 @@ and how other implementations differ, follows where it is known.
   - **State:** stands.
 - **D5 — the level of `XXXX` and `2XXX`:**
   - **Decided:** both are read, at level 2 and not at level 1.
-  - **Standard:** 9.2.1.2 c 3 and c 4 define them, and A.5.5 lists c 1 and c 2
-    alone, so they are not level 1. No entry of Annex A names c 3 or c 4. A.6.7
-    lists 9.2.2, which lets any digit be unspecified and prints `1XXX` and
-    `XXXX-12-XX` among its examples, so level 2 covers them.
+  - **Standard:** A.5.5 lists 9.2.1.2 c 1 and c 2, "one or two rightmost
+    calendar year digits unspecified", so three (c 3, `2XXX`) and four (c 4,
+    `XXXX`) are not level 1. No entry of Annex A names c 3 or c 4. A.6.7 lists
+    9.2.2, "unspecified digit anywhere in time scale component", at level 2.
+    9.2.2 prints `1XXX` and adopts 4.6.3, by which an entire component is
+    unspecified when the character "replaces every digit of that component":
+    that is `XXXX`.
   - **State:** stands.
   - **Interop:** edtf.js classifies `XXXX`, `XXXX-XX` and `XXXX-XX-XX` at L1;
     the corpus records its claims as `their_level` and asserts ours.
 - **D6 — intervals with no dated end, `../..`, `/`, `../` and `/..`:**
   - **Decided:** all four are refused. An interval needs at least one dated
     end.
-  - **Standard:** 10.2 a to d each write a date on one side of the solidus. The
-    texts are silent on an interval with a date on neither, and print no example
-    of one.
+  - **Standard:** 10.2 a to d each write a date, `[intexpr]`, on one side of the
+    solidus. The clause is there so "that the start or end date is unknown or
+    open", and the texts are silent on both being so, and print no example of
+    it.
   - **State:** stands.
   - **Interop:** edtf.js accepts `/` and `../..`; must-rejects in the interop
     corpus.
@@ -472,10 +477,12 @@ and how other implementations differ, follows where it is known.
     1 ≤ S ≤ digits(value). The years of a negative year stop at -0001, as they
     do for unspecified digits (D21): `-0050S2` is -0099 to -0001, and `0050S2`
     0000 to 0099.
-  - **Standard:** the count is `[i]` (4.4.3), a positive integer, so it is at
-    least one. The texts are silent on a count above the digits there are.
-    4.4.3 gives the value as `[negi]`, and 4.4.1.2 makes a negative year a
-    number of years prior to year zero, so year zero is none of its years.
+  - **Standard:** 4.4.3 counts "the number of significant digits counting from
+    the leftmost end of [value]" and writes the count as `[i]`, "a positive
+    integer" (3.2.5), so it is at least one. The texts are silent on a count
+    above the digits there are. 4.4.3 gives the value as `[negi]`, and 4.4.1.2
+    makes a negative year a number of years prior to year zero, so year zero is
+    none of its years.
   - **State:** stands.
 - **D8 — range notation with no bracket around it:**
   - **Decided:** to require braces around `..1984`, `1984..`, `1670..1673` and a
@@ -512,12 +519,14 @@ and how other implementations differ, follows where it is known.
   - **State:** withdrawn, by 6.1 and 6.2 (#626).
 - **D10 — A.6.6 Example 6, `..2004-06-01/~2004-06-20`:**
   - **Decided:** the example is read as it is written: its end is 20 June of an
-    approximate 2004. The gloss beside it is the misprint. 10.6 writes the
-    interval with an approximate day, `..2004-06-01/2004-06-~20`. Both texts are
-    read, and they are two values.
-  - **Standard:** 8.2.3: a qualifier immediately to the left of a component
-    applies to that component alone, and the component to the right of this `~`
-    is the year.
+    approximate 2004. The gloss beside it is the misprint. That text and
+    `..2004-06-01/2004-06-~20`, whose day is approximate, are both read, and they
+    are two values.
+  - **Standard:** 8.2.3: an individual qualifier stands "immediately to the left
+    of the time scale component" it applies to, and the component to the right
+    of this `~` is the year. The gloss of A.6.6 Example 6, "ending approximately
+    the 20th", fits the text of 10.6 Example 1, `..2004-06-01/2004-06-~20`, and
+    not the one it is printed beside.
   - **State:** stands.
 - **D11 — unspecified digits that no date completes, `1985-02-3X`:**
   - **Decided:** a date with unspecified digits needs at least one valid
@@ -612,16 +621,19 @@ and how other implementations differ, follows where it is known.
     suffices: `2004-06/2004` and `198X/1985` are valid. Bounds are days (D23),
     so two dates with a time on one day are in order, whatever the times.
   - **Standard:** the texts are silent on the order of the two ends in the
-    implicit form. 7.14.2 Example 2 states it for the explicit form, which the
-    profile does not use (A.3), and this decision applies the same rule.
+    implicit form. 7.14.2 Example 2 calls an explicit form "an invalid
+    expression" where its end "would be earlier than the start date". The
+    profile does not use the explicit form (A.3), and this decision applies the
+    same rule.
   - **State:** stands.
 - **D19 — `Y171010000S3`, printed at A.6.3 Example 2 and at 4.7.4 Example 2:**
   - **Decided:** the example is an erratum in both places. `Y171010000S3` is
     some year from 171000000 to 171999999.
-  - **Standard:** 4.4.3 counts significant digits from the left, and its own
-    Example 2 makes `3141592653S4` the values 3141000000 to 3141999999. A.6.3
-    Example 2 prints "between 171010000 and 171010999", which is six significant
-    digits and contradicts it.
+  - **Standard:** 4.4.3 counts significant digits "from the leftmost end of
+    [value]", and its own Example 2 makes `3141592653S4` "a value between
+    3141000000 and 3141999999". A.6.3 Example 2 and 4.7.4 Example 2 both print
+    "some year between 171010000 and 171010999", which is six significant digits
+    and contradicts it.
   - **State:** stands.
   - **Interop:** python-edtf's expected range for `Y171010000S3` is 171000000 to
     171999999, and so is the Library of Congress's.
@@ -672,22 +684,27 @@ and how other implementations differ, follows where it is known.
     impossible / possible (some completion pair) / definite (every completion
     pair), so a lone possible relation is automatically definite. It follows
     that:
-    - qualification never moves bounds (8.4.2 NOTE), so `1985?` relates exactly
-      as `1985`;
-    - only before, after and equal can ever be definite, because any region
+    - (a) qualification never moves bounds, so `1985?` relates
+      exactly as `1985`;
+    - (b) only before, after and equal can ever be definite, because any region
       wider than one day admits single-day completions, so containment and
       overlap can never be forced. `1985` against `1985-06` is
       possibly-contains, not definitely (the "sometime during" and "throughout"
       conflation, resolved in favor of never over-asserting);
-    - the link between an interval's two ends is coarsened away: `2004/2005`
+    - (c) the link between an interval's two ends is coarsened away: `2004/2005`
       against `2004-06` reports possibly-before although every true completion
       straddles June 2004;
-    - unknown bounds are possible-everything and never definite, even where the
-      other end could in principle constrain them (`1985/` against `../1980`);
-    - bounds are day-granular, so same-day datetimes are definitely equal.
+    - (d) unknown bounds are possible-everything and never definite, even where
+      the other end could in principle constrain them (`1985/` against
+      `../1980`);
+    - (e) bounds are day-granular, so same-day datetimes are definitely equal.
   - **Standard:** the texts are silent: they define no relation between two
-    expressions. The reading is the one A.4.4 gives an interval, "beginning
-    sometime in" its start.
+    expressions, and no bounds of a qualified one. The reading is the one A.4.4
+    Example 1 gives `1964/2008`, "beginning sometime in 1964 and ending sometime
+    in 2008". The NOTE of 8.4.2 says that an approximate decade might be another
+    decade, and does not mean an interval with approximate ends. That rules out
+    reading `~` as blurred edges; to keep the bounds as written is this
+    decision.
   - **State:** stands. `tests/relation.rs` (pinned table) enforces it, and the
     rules in `src/properties.rs` (converse symmetry, soundness, D18 agreement,
     and qualification never moving bounds), driven by proptest and the fuzz
@@ -777,8 +794,9 @@ and how other implementations differ, follows where it is known.
     candidate genuinely is approximate), and singleton elements pass through as
     pure identity. Stripping would destroy information the input carries. A
     range with a qualified end has no values to copy it to (D27).
-  - **Standard:** the texts are silent on the qualifier of an enumerated value.
-    Qualification never moves the value set (8.4.2 NOTE, as in D23).
+  - **Standard:** the texts are silent on the qualifier of an enumerated value,
+    and on the values of a qualified expression. That a qualifier leaves them as
+    they are is D23's rule for bounds, applied to values.
   - **State:** stands.
 - **D29 — enumeration order is written element order, ascending within each
   element, no cross-element dedup:**
