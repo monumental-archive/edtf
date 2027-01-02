@@ -84,20 +84,21 @@ struct Candidate {
     /// the text's ([`Settled`]) and another order reads otherwise (N5). Only
     /// [`numeric_date`] gives one, and [`combine`] keeps it.
     order: Option<NumericOrder>,
-    /// What a symbol before it says of a whole list it opens (N10): only
-    /// [`scope_symbol`] gives one, to the range that "~1914-21" may be.
-    spreads: Qualifier,
+    /// Whether the symbol that its text keeps before a colliding code is the
+    /// whole expression's here: [`scope_symbol`] says so of the range that
+    /// "~1914-21" may be, and not of the season (N13).
+    symbol_scopes: bool,
 }
 
 impl Candidate {
     /// A reading that is the same in either numeric order.
-    fn new(expr: Expr, reading: String, notes: Vec<Note>) -> Self {
+    const fn new(expr: Expr, reading: String, notes: Vec<Note>) -> Self {
         Self {
             expr,
             reading,
             notes,
             order: None,
-            spreads: Qualifier::default(),
+            symbol_scopes: false,
         }
     }
 }
@@ -117,6 +118,12 @@ pub(crate) const MAX_COMBINATIONS: usize = 64;
 /// no arm of the grammar is tried after it.
 #[derive(Debug, Clone, Copy)]
 struct TooManyReadings;
+
+/// What the table's approximate prefix says of what it is written onto.
+const APPROXIMATE: Qualifier = Qualifier {
+    uncertain: false,
+    approximate: true,
+};
 
 /// A reading with one candidate.
 fn one(expr: Expr, notes: Vec<Note>) -> Reading {
@@ -925,7 +932,7 @@ fn numeric_date(word: &[Token<'_>], settled: Settled) -> Option<Reading> {
             reading: String::from(reading),
             notes: vec![Note::NumericOrderAmbiguous],
             order: Some(order),
-            spreads: Qualifier::default(),
+            symbol_scopes: false,
         };
         return Some(vec![
             in_order(day_first?, "day-month-year", NumericOrder::DayFirst),
@@ -1536,10 +1543,15 @@ fn parse_or(
         };
         parts.push(reading);
     }
+    // A symbol kept before a code is the whole list's only where the list
+    // starts with it: after a phrase ("until ~1914-21 or 1930") it is inside.
+    let opens = tokens.first().is_some_and(|t| t.keeps_prefix(lang));
     combine(parts, |mut alternatives| {
         if let Some((first, others)) = alternatives.split_first_mut() {
-            for other in others {
-                qualify_candidate(other, first.spreads)?;
+            if opens && first.symbol_scopes {
+                for other in others {
+                    qualify_candidate(other, APPROXIMATE)?;
+                }
             }
         }
         if let Some(set) = one_of(&alternatives) {
@@ -1664,14 +1676,10 @@ fn parse_range(
 /// That is the season as EDTF writes it. Before a range the symbol is the
 /// whole expression's, as it is in "~1914-18" (N10).
 fn scope_symbol(mut reading: Reading) -> Option<Reading> {
-    let approximate = Qualifier {
-        uncertain: false,
-        approximate: true,
-    };
     for c in &mut reading {
         if !matches!(c.expr, Expr::Date(_)) {
-            qualify_candidate(c, approximate)?;
-            c.spreads = approximate;
+            qualify_candidate(c, APPROXIMATE)?;
+            c.symbol_scopes = true;
         }
     }
     Some(reading)
@@ -1759,7 +1767,7 @@ fn ordinal_start(start: &[Token<'_>], end: &[Candidate], lang: &Lang) -> Option<
                 notes,
                 reading: _,
                 order: _,
-                spreads: _,
+                symbol_scopes: _,
             },
         ],
     ) = (start, end)
@@ -1866,7 +1874,7 @@ fn endpoint_pair(
                 reading: _,
                 notes: _,
                 order: _,
-                spreads: _,
+                symbol_scopes: _,
             },
         ] = start_reading.as_slice()
         else {
