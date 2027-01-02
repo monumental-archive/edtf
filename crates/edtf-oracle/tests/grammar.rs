@@ -72,18 +72,6 @@ fn choices_that_write_no_edtf_are_passed_over() {
     }
 }
 
-/// A list is written with one item, and with several. Two bytes take turns,
-/// so that how many items there are does not fix what each one is.
-#[test]
-fn lists_are_written_short_and_long() {
-    let lengths: BTreeSet<usize> = (0..32_u8)
-        .flat_map(|first| [0_u8, 1, 2, 3, 4].map(|second| [first, second].repeat(32)))
-        .map(|choices| write(&grammar::ALL_MEMBERS, &choices))
-        .map(|text| text.split(',').count())
-        .collect();
-    assert_eq!(lengths, BTreeSet::from([1, 2, 3, 4]));
-}
-
 #[test]
 fn the_name_of_each_rule_is_its_own() {
     let names: BTreeSet<&str> = rules().map(|rule| rule.name).collect();

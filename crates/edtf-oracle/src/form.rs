@@ -472,4 +472,16 @@ mod tests {
             assert_eq!(names, ["low"], "wherever it is stated");
         }
     }
+
+    /// A list is written with one item, and with each length up to the longest.
+    #[test]
+    fn a_list_is_written_short_and_long() {
+        const LETTERS: Form = Form::List(&Form::Text("a"));
+
+        for (choice, written) in [(0, "a"), (1, "a,a"), (2, "a,a,a"), (3, "a,a,a,a"), (4, "a")] {
+            let mut text = String::new();
+            LETTERS.write(None, &mut Choices { left: &[choice] }, &mut text);
+            assert_eq!(text, written, "choice {choice}");
+        }
+    }
 }
