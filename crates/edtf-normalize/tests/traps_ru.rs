@@ -210,10 +210,15 @@ fn what_follows_a_list_holds_for_every_item() {
     ok("80-е или 90-е годы XX века", "[198X,199X]", 2);
     ok("80-е годы или 90-е годы XX века", "[198X,199X]", 2);
     ok("80-е - 90-е годы XX века", "198X/199X", 1);
+    // In any case: "с … по …" takes two.
+    ok("с 10-х по 11-е века", "09XX/10XX", 1);
+    ok("с 80-х по 90-е годы XX века", "198X/199X", 1);
+    ok("80-х - 90-х годов XX века", "198X/199X", 1);
+    ok("80-х или 90-е годы XX века", "[198X,199X]", 2);
     // A decade that states its century has it, and no ordinal is a decade.
     ok("1880-е или 90-е годы XX века", "[188X,199X]", 2);
     no_match("5-е или 90-е годы XX века");
-    // A suffix that the last item has not says nothing of it.
+    // Beside a number without a decade suffix it keeps its readings (N6).
     for input in ["80-е или XIX век", "80-е или 19-й век"] {
         ambiguous(input, &["[188X,18XX]", "[198X,18XX]"]);
     }

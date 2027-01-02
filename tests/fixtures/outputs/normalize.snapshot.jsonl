@@ -692,11 +692,13 @@
 {"lang":"ru","input":"примерно 1985","out":[{"edtf":"1985~","level":1,"notes":[]}]}
 {"lang":"ru","input":"ранее 1985","out":[{"edtf":"[..1984]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"ru","input":"раньше 1985","out":[{"edtf":"[..1984]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"ru","input":"с 10-х по 11-е века","out":[{"edtf":"09XX/10XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"ru","input":"с 1914 до 1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"ru","input":"с 1914 по 1918 или 1920","out":[{"edtf":"[1914/1918,1920]","level":2,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"ru","input":"с 1914 по 1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"ru","input":"с 1985","out":[{"edtf":"1985/..","level":1,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"ru","input":"с 500 по 400 г. до н. э.","out":[{"edtf":"-0499/-0399","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"astronomicalYear","decision":"N3"}]}]}
+{"lang":"ru","input":"с 80-х по 90-е годы XX века","out":[{"edtf":"198X/199X","level":1,"notes":[{"name":"decadeOfCentury","decision":"N6"},{"name":"romanCentury","decision":"N15"},{"name":"decadeOfCentury","decision":"N6"},{"name":"romanCentury","decision":"N15"}]}]}
 {"lang":"ru","input":"с июня по июль 1940","out":[{"edtf":"1940-06/1940-07","level":0,"notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
 {"lang":"ru","input":"сен 1985","out":[{"edtf":"1985-09","level":0,"notes":[]}]}
 {"lang":"ru","input":"сент 1985","out":[{"edtf":"1985-09","level":0,"notes":[]}]}

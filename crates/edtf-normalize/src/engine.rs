@@ -1366,8 +1366,9 @@ impl<'list, 'text> Shared<'list, 'text> {
     /// century, spelled out (N1, N2). Nothing where it ends with neither.
     ///
     /// "first" beside "second half" leaves out "half", and is no ordinal. A
-    /// decade takes the century of a decade with its suffix ("80-е" beside
-    /// "90-е годы XX века").
+    /// number with a decade suffix is read as the last is, where that has one
+    /// in any case: "80-х" beside "90-е годы XX века" is a decade of that
+    /// century, and "10-х" beside "11-е века" an ordinal.
     fn with_century(&self, item: &[Token<'text>], lang: &Lang) -> Option<Vec<Token<'text>>> {
         let [ordinal, word] = self.century?;
         // "xxxx" is EDTF's year before it is the numeral 40 (N18).
@@ -1376,8 +1377,13 @@ impl<'list, 'text> Shared<'list, 'text> {
         }
         let before_own_era = split_era(item, lang).map_or(item, |(_, rest)| rest);
         let (last, rest) = before_own_era.split_last()?;
-        if let Some((_, century)) = self.decade.filter(|(decade, _)| last.has_suffix_of(decade)) {
-            return Some([item, century].concat());
+        let mut spelled = rest.to_vec();
+        if let Some((decade, century)) = self.decade {
+            if let Some(like) = last.in_form_of(decade) {
+                spelled.push(like);
+                spelled.extend_from_slice(century);
+                return Some(spelled);
+            }
         }
         let part = self.part.and_then(|said| {
             lang.modifiers.iter().map(|part| part.0).find(|row| {
@@ -1388,26 +1394,27 @@ impl<'list, 'text> Shared<'list, 'text> {
             })
         });
         let blank = Token::new(Kind::Space, "");
-        let mut spelled = rest.to_vec();
         if let Some(row) = part {
             let whole = Token::new(Kind::Phrase(row), last.typed);
             spelled.extend([whole, blank.clone(), ordinal.clone()]);
         } else {
-            century_ordinal(last, lang)?;
-            spelled.push(last.clone());
+            let number = last.in_form_of(ordinal).unwrap_or_else(|| last.clone());
+            century_ordinal(&number, lang)?;
+            spelled.push(number);
         }
         spelled.extend([blank, word.clone()]);
         spelled.extend_from_slice(item.get(before_own_era.len()..)?);
         Some(spelled)
     }
 
-    /// Whether `item` ends with a number in the form of this item's: one text
-    /// reads one form one way, so "10-е" beside "11-е века" is no decade.
+    /// Whether `item` and this one each end with a number that has a decade
+    /// suffix: one text reads one form one way, so "10-е" beside "11-е века" is
+    /// no decade.
     fn has_form_of(&self, item: &[Token<'_>]) -> bool {
         let decade = self.decade.map(|(decade, _)| decade);
         let form = decade.or_else(|| self.century.map(|[ordinal, _]| ordinal));
         form.zip(item.last())
-            .is_some_and(|(said, last)| last.has_suffix_of(said))
+            .is_some_and(|(said, last)| last.in_form_of(said).is_some())
     }
 
     /// Whether an item takes the era `bc`: `item` is its text, and
@@ -1497,9 +1504,9 @@ fn with_shared_era<'text>(
 ///
 /// `read` reads an item without the qualifiers around it, which it is given
 /// too. An item is what it reads as alone, or with the century word, or in the
-/// shared era, whose readings are noted. The century word comes first where
-/// the item has the form of the one it is written on. Before year one the era comes first:
-/// an item left after year zero would be a thousand years from what was
+/// shared era, whose readings are noted. The century word comes first where the
+/// item has the form of the one it is written on. Before year one the era comes
+/// first: an item left after year zero would be a thousand years from what was
 /// written.
 fn read_beside<E>(
     item: &[Token<'_>],

@@ -404,24 +404,33 @@ fn ordinal(lang: &'static Lang) -> BoxedStrategy<String> {
         .iter()
         .map(|(word, _)| String::from(*word));
     let romans = (1_u32..=21).filter(|_| lang.roman_centuries).map(roman);
-    select(numbers.chain(words).chain(romans).collect::<Vec<String>>()).boxed()
+    let all: Vec<String> = numbers.chain(words).chain(romans).collect();
+    // A suffix that a decade has too says what the numbers beside it are, so it
+    // is drawn more often than another.
+    let shared: Vec<String> = all
+        .iter()
+        .filter(|n| decade_form(n, lang).is_some())
+        .cloned()
+        .collect();
+    if shared.is_empty() {
+        return select(all).boxed();
+    }
+    prop_oneof![2 => select(all), 1 => select(shared)].boxed()
 }
 
-/// The suffix of `number`, and whether it is a decade alone ("10-е", N6).
-fn decade_form(number: &str, lang: &Lang) -> (String, bool) {
+/// The digits and the suffix of `number`, which has a decade suffix; `None`
+/// where it has none.
+fn decade_form<'text>(number: &'text str, lang: &Lang) -> Option<(&'text str, &'text str)> {
     let suffix = number.trim_start_matches(|c: char| c.is_ascii_digit());
-    let round = number
-        .strip_suffix(suffix)
-        .is_some_and(|digits| digits.ends_with('0'));
-    (
-        suffix.into(),
-        round && lang.decade_suffixes.contains(&suffix),
-    )
+    let digits = number.strip_suffix(suffix)?;
+    lang.decade_suffixes
+        .contains(&suffix)
+        .then_some((digits, suffix))
 }
 
 /// Two to four items that end with a decade and its century. Each other is a
-/// decade in its form, which leaves its century to the last, one of a century
-/// of its own, or a year.
+/// decade, which leaves its century to the last, one of a century of its own,
+/// or a year. Each decade has a suffix of its own.
 fn decades(lang: &'static Lang) -> impl Strategy<Value = Vec<SharedItem>> {
     let century = move || {
         let markers: Vec<String> = lang
@@ -437,8 +446,11 @@ fn decades(lang: &'static Lang) -> impl Strategy<Value = Vec<SharedItem>> {
         )
             .prop_map(|(marker, n, word)| format!("{marker} {n} {word}"))
     };
-    (select(lang.decade_suffixes.to_vec()), century()).prop_flat_map(move |(suffix, last)| {
-        let decade = move || (1_u8..=9).prop_map(move |tens| format!("{tens}0{suffix}"));
+    century().prop_flat_map(move |last| {
+        let decade = || {
+            (1_u8..=9, select(lang.decade_suffixes.to_vec()))
+                .prop_map(|(tens, suffix)| format!("{tens}0{suffix}"))
+        };
         let shortened = decade().prop_map(move |once| SharedItem {
             once: once.clone(),
             whole: format!("{once}{last}"),
@@ -467,9 +479,9 @@ fn bare_year(least: i64) -> impl Strategy<Value = String> {
 /// century or a part of one, which may leave its century word to the last, and
 /// its ordinal too where it is a part beside a part. A bare year of one or two
 /// digits is drawn beside no century, where it would be an ordinal. An ordinal
-/// that says something else without its century word keeps it: a decade whose
-/// suffix the last has not ("10-е" beside "XIX век", N6), and "first" beside
-/// "second half".
+/// that says something else without its century word keeps it: a decade beside a
+/// last item without a decade suffix ("10-е" beside "XIX век", N6), and "first"
+/// beside "second half".
 fn shared_items() -> impl Strategy<Value = (Options, Vec<SharedItem>)> {
     any_options().prop_flat_map(|options| {
         let lang: &'static Lang = lang_for(options.language);
@@ -506,17 +518,29 @@ fn shared_items() -> impl Strategy<Value = (Options, Vec<SharedItem>)> {
         let centuries = century().prop_flat_map(move |(last_part, last, last_word)| {
             let end = format!("{last} {last_word}");
             let whole_end = full(spelled(last_part, &end));
-            let (last_suffix, _) = decade_form(&last, lang);
+            let last_suffix = decade_form(&last, lang).map(|(_, suffix)| String::from(suffix));
             let is_half = move |n: &str| {
                 lang.modifiers.iter().any(|(row, _)| {
                     matches!(row, [head, tail @ ..] if *head == n && !tail.is_empty()
                         && last_part.is_some_and(|said| said.ends_with(tail)))
                 })
             };
-            let shortened = (parts(), ordinal(lang)).prop_map(move |(part, n)| {
-                let (suffix, is_decade) = decade_form(&n, lang);
-                let spelled_out = spelled(part, &format!("{n} {last_word}"));
-                if is_half(&n) || (is_decade && suffix != last_suffix) {
+            let in_form = (1_u32..=21, select(lang.decade_suffixes.to_vec()))
+                .prop_map(|(n, suffix)| format!("{n}{suffix}"));
+            let number = prop_oneof![2 => ordinal(lang), 1 => in_form];
+            let shortened = (parts(), number).prop_map(move |(part, n)| {
+                // Beside an ordinal with a decade suffix, a number with another
+                // is that ordinal's form. Beside any other it is no ordinal.
+                let (whole_number, is_decade) = match (decade_form(&n, lang), &last_suffix) {
+                    (Some((digits, _)), Some(suffix)) => (format!("{digits}{suffix}"), false),
+                    (Some((digits, suffix)), None) if !lang.ordinal_suffixes.contains(&suffix) => {
+                        (digits.into(), true)
+                    }
+                    (Some((digits, _)), None) => (n.clone(), digits.ends_with('0')),
+                    (None, _) => (n.clone(), false),
+                };
+                let spelled_out = spelled(part, &format!("{whole_number} {last_word}"));
+                if is_half(&n) || is_decade {
                     return full(spelled_out);
                 }
                 SharedItem {

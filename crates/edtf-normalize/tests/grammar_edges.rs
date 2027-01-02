@@ -1307,6 +1307,14 @@ fn an_era_after_a_list_is_on_each_alternative_that_takes_one() {
     ok("13/4/44 or 5/6/43 BC", "[-0043-04-13,-0042-06-05]");
     ok("13/4/44 or AD 43", "[0044-04-13,0043]");
     ok("AD 43 or 13/4/44", "[0043,0044-04-13]");
+    // After an era that opens the list too, a number beside a month may be a
+    // day.
+    ok("AD 500 June or 50", "[0500-06,0050]");
+    no_match_because(
+        "AD 500 June or 12",
+        Options::default(),
+        NoMatchReason::OutOfGrammar,
+    );
     // An era inside the list is that alternative's.
     for input in ["40 or AD 50 or 60", "June AD 50 or 60"] {
         no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);

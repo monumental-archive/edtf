@@ -177,6 +177,8 @@
     { "language": "ru", "input": "10-е - 11-е века" },
     { "language": "ru", "input": "80-е или 90-е годы XX века" },
     { "language": "ru", "input": "80-е - 90-е годы XX века" },
+    { "language": "ru", "input": "с 10-х по 11-е века" },
+    { "language": "ru", "input": "с 80-х по 90-е годы XX века" },
     { "language": "ru", "input": "80-е или XIX век" },
     { "language": "ru", "input": "80-е или 19-й век" },
     { "language": "ru", "input": "500–400 гг. до н. э." },

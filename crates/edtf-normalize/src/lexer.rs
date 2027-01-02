@@ -341,15 +341,20 @@ impl<'text> Token<'text> {
         prefix(self.typed, lang).is_some()
     }
 
-    /// Whether both are numbers with one suffix ("10-е" and "11-е").
-    pub(crate) fn has_suffix_of(&self, other: &Token<'_>) -> bool {
-        let suffix = |token: &Token<'_>| {
-            let (_, suffix) = token.number()?;
-            suffix?;
-            let (_, letters) = cut_while(&token.folded, |c| c.is_ascii_digit());
-            Some(String::from(letters))
-        };
-        suffix(self).is_some_and(|letters| suffix(other) == Some(letters))
+    /// Whether it is a number with a decade suffix ("10-е", "80-х").
+    pub(crate) fn has_decade_suffix(&self) -> bool {
+        let suffix = self.number().and_then(|(_, suffix)| suffix);
+        suffix.is_some_and(|written| written.decade)
+    }
+
+    /// Its number with the suffix of `said`, where both have a decade suffix:
+    /// "10-х" beside "11-е" is written in one form, so it is "10-е" (N2).
+    pub(crate) fn in_form_of(&self, said: &Self) -> Option<Self> {
+        if !(self.has_decade_suffix() && said.has_decade_suffix()) {
+            return None;
+        }
+        let ((digits, _), (_, suffix)) = self.number().zip(said.number())?;
+        Some(Self::new(Kind::Number { digits, suffix }, self.typed))
     }
 
     /// What it is with an era written after it: nothing, where it can hold

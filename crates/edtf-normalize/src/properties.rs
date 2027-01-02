@@ -78,7 +78,7 @@ use edtf_core::{
 use crate::{
     Century, Language, NoMatchReason, Note, NumericOrder, Options, Outcome,
     engine::{MAX_COMBINATIONS, proved_order, states_era},
-    lexer::{DASHES, HYPHENS, Kind, Stops, Suffix, Token, edtf, lex, words},
+    lexer::{DASHES, HYPHENS, Kind, Stops, Token, edtf, lex, words},
     normalize_with,
     tables::{Era, Lang, Open, lang_for},
 };
@@ -877,27 +877,21 @@ fn may_take_an_era(listed: &[String], options: Options) -> bool {
         .any(has_era)
 }
 
-/// Whether an alternative that is a bare decade alone stands before one that
-/// ends with a century and has a number in the same form, which may say what
-/// the decade is (N6).
+/// Whether an alternative with a number that has a decade suffix stands before
+/// one that has one too and a century, which may say what the first is (N6).
 fn may_take_a_century(listed: &[String], options: Options) -> bool {
     let lang = lang_for(options.language);
     let texts: Vec<Vec<Token<'_>>> = listed.iter().map(|text| lex(text, lang)).collect();
-    let is_decade = |token: &Token<'_>| {
-        let decade = |suffix: Option<Suffix>| suffix.is_some_and(|written| written.decade);
-        token.number().is_some_and(|(_, suffix)| decade(suffix))
+    let in_form = |text: &Vec<Token<'_>>| text.iter().any(Token::has_decade_suffix);
+    let has_century = |text: &Vec<Token<'_>>| {
+        let is_word = |token: &Token<'_>| lang.century_words.contains(&token.word());
+        text.iter().any(is_word)
     };
-    texts.iter().enumerate().any(|(at, text)| {
-        let mut later = texts.iter().skip(at.saturating_add(1)).filter(|other| {
-            other
-                .iter()
-                .any(|token| lang.century_words.contains(&token.word()))
-        });
-        later.any(|other| {
-            let like = |token: &Token<'_>| other.iter().any(|one| token.has_suffix_of(one));
-            text.iter().any(|token| is_decade(token) && like(token))
-        })
-    })
+    texts
+        .iter()
+        .skip_while(|text| !in_form(text))
+        .skip(1)
+        .any(|text| in_form(text) && has_century(text))
 }
 
 /// The EDTF of "one of `elements`": each written once, in order, and one

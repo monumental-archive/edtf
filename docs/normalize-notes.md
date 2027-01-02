@@ -145,20 +145,24 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   century" is `[18XX,19XX]`, and "5th or 4th century BC", with N20,
   `[-04XX,-03XX]`. A year is no ordinal and keeps its own reading ("1850 or
   19th century" is `[1850,18XX]`). **One text reads one written form one
-  way**, as it does a numeric order (N5): Russian writes "-е" after a decade
-  and after an ordinal, and an earlier item with the suffix of the last is
-  read as the last is, and takes what follows it. So "10-е или 11-е века" is
-  `[09XX,10XX]` and "10-е - 11-е века" is `09XX/10XX`, and the century of a
-  decade is shared by the same rule (N6). A decade whose suffix the last item
-  has not keeps its readings: "80-е или XIX век" and "80-е или 19-й век" are
-  `[188X,18XX]` or `[198X,18XX]`. A part alone, beside an
+  way**, as it does a numeric order (N5): Russian writes a decade suffix after
+  a decade ("80-е", "80-х") and after an ordinal ("10-е века"). Where the
+  last item's number has one, every earlier item whose number has one is read
+  as the last is, and takes what follows it. The case does not count, since no
+  agreement is checked (N4): "с … по …" takes two. So "10-е или 11-е века" is
+  `[09XX,10XX]`, "10-е - 11-е века" and "с 10-х по 11-е века" are
+  `09XX/10XX`, and the century of a decade is shared by the same rule (N6).
+  Where the last item's number has no decade suffix, an earlier decade keeps
+  its readings: "80-е или XIX век" and "80-е или 19-й век" are `[188X,18XX]`
+  or `[198X,18XX]`. A part alone, beside an
   ordinal that has a part, takes the ordinal too: "early or mid 19th
   century" is `[1800..1829,1830..1869]`. So does one that leaves the end of
   its name to the other: in "first or second half of the 19th century"
   "first" is the first half, `[1800..1849,1850..1899]`, and no 1st century.
   Recorded so it is not re-proposed: "19th-20th century" as one year
   somewhere in the two centuries; "to" and a dash write a span and "or" writes
-  one of its alternatives, and each is read as written; a number with a
+  one of its alternatives, and each is read as written; the suffix compared
+  by its letters, which case changes within one form; a number with a
   decade's suffix as an ordinal wherever a century word ends the list ("80-е
   или XIX век" as `[79XX,18XX]`), where nothing in the text says the two are
   one form; both readings for "10-е или 11-е века", whose decades make the
@@ -368,8 +372,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   rejected: it reads as "the 19th century", which is the 1800s. A decade
   tied to an explicit century is not ambiguous at all: "60-е годы XIX века" → `186X`
   (`DecadeOfCentury`), the idiom behind «шестидесятники». A century written
-  once after the last decade is that of each earlier decade with its suffix
-  (N2): "80-е или 90-е годы XX века" is `[198X,199X]`. python-edtf is
+  once after the last decade is that of each earlier decade, in whatever case
+  (N2): "80-е или 90-е годы XX века" is `[198X,199X]` and "с 80-х по 90-е годы
+  XX века" is `198X/199X`. python-edtf is
   internally inconsistent here ("1800s" → `18XX` but "c1900s" → `190X~`) —
   recorded, not adopted.
 
