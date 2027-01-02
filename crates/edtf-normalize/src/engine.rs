@@ -1403,7 +1403,7 @@ impl<'list, 'text> Shared<'list, 'text> {
 }
 
 /// Whether `token` is an era, or a year with one beside it.
-fn states_era(token: &Token<'_>, lang: &Lang) -> bool {
+pub(crate) fn states_era(token: &Token<'_>, lang: &Lang) -> bool {
     token.era().is_some() || era_of(token, lang).is_some()
 }
 

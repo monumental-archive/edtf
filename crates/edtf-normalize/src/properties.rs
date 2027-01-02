@@ -21,7 +21,8 @@
 //! The rules, as `docs/normalize-notes.md` states them:
 //!
 //! 1. Range forms agree ([`check_range_forms_agree`]).
-//! 2. "Or" composes where every alternative states its year, or is refused
+//! 2. "Or" composes where every alternative reads alone, states its year and
+//!    takes no era of another, or is refused
 //!    exactly when the alternatives' readings combine in more ways than can
 //!    be listed ([`check_or_composes`], N14, N19).
 //! 3. Before and after compose: a form gives exactly what its row's meaning
@@ -76,7 +77,7 @@ use edtf_core::{
 
 use crate::{
     Century, Language, NoMatchReason, Note, NumericOrder, Options, Outcome,
-    engine::{MAX_COMBINATIONS, proved_order},
+    engine::{MAX_COMBINATIONS, proved_order, states_era},
     lexer::{DASHES, HYPHENS, Kind, Stops, Token, edtf, lex, words},
     normalize_with,
     tables::{Era, Lang, Open, lang_for},
@@ -861,6 +862,21 @@ fn leaves_year_out(alternative: &str, options: Options) -> bool {
         .any(|element| element_date(&element).is_some_and(|date| month_without_year(&date)))
 }
 
+/// Whether an alternative that states a year or a century and no era stands
+/// before one that states an era, which may be its era too (N20).
+fn may_take_an_era(listed: &[String], options: Options) -> bool {
+    let lang = lang_for(options.language);
+    let has_era = |alternative: &String| {
+        lex(alternative, lang)
+            .iter()
+            .any(|token| states_era(token, lang))
+    };
+    listed
+        .iter()
+        .skip_while(|alternative| has_era(alternative) || leaves_year_out(alternative, options))
+        .any(has_era)
+}
+
 /// The EDTF of "one of `elements`": each written once, in order, and one
 /// date, date and time or interval alone as itself (N14).
 fn one_of(elements: Vec<SetElement>) -> Option<String> {
@@ -932,7 +948,8 @@ fn combinations(listed: &[String], orders: [Options; 2]) -> usize {
 ///
 /// `None` unless each reads alone, in the numeric order the two settle
 /// together (N5), as one reading a one-of set can hold, and every alternative
-/// of both, as written, states its year.
+/// of both, as written, reads alone, states its year and takes no era of
+/// another: what it takes from the rest of its list rule 15 holds.
 ///
 /// A side can read as a set of dated dates and still hold an alternative
 /// without a year: "12 January or 0957" is `[0957-01-12,0957]`. What such an
@@ -944,10 +961,11 @@ pub fn observe_or(left: &str, right: &str, options: Options) -> Option<OrObserva
         .into_iter()
         .flat_map(|side| alternatives(side, options.language))
         .collect();
-    if listed
-        .iter()
-        .any(|alternative| leaves_year_out(alternative, options))
-    {
+    let depends_on_the_list = |alternative: &String| {
+        let alone = Answer::of(&normalize_with(alternative, options));
+        alone.strings().is_empty() || leaves_year_out(alternative, options)
+    };
+    if listed.iter().any(depends_on_the_list) || may_take_an_era(&listed, options) {
         return None;
     }
     let orders = in_one_text(&sides, options)?;
@@ -1719,7 +1737,8 @@ fn with_year(dates: &[Date], year: i64) -> Answer {
 /// gives.
 ///
 /// `None` unless every alternative of both sides reads alone as one date, in
-/// the numeric order the list settles (N5), some without a year and some not.
+/// the numeric order the list settles (N5), some without a year and some not,
+/// and none takes an era of another, which rule 15 holds.
 /// The dates are unqualified: a qualifier at the edge of a list scopes all of
 /// it (N14), not the one alternative.
 #[must_use = "an observation asserts nothing until `check_shared_year` is given it"]
@@ -1732,6 +1751,9 @@ pub fn observe_shared_year(
         .into_iter()
         .flat_map(|side| alternatives(side, options.language))
         .collect();
+    if may_take_an_era(&listed, options) {
+        return None;
+    }
     let orders = in_one_text(&[left, right], options)?;
     let dates: Vec<Date> = in_either_order(orders, |under| {
         listed
@@ -2927,6 +2949,20 @@ mod planted {
         ] {
             assert_eq!(observe_or(left, right, en()), None, "{left:?} {right:?}");
         }
+    }
+
+    #[test]
+    fn an_or_side_that_takes_something_from_the_rest_is_not_observed() {
+        for (left, right) in [
+            ("1985", "44 bc"),
+            ("500 or 490 bc", "480"),
+            ("19th or 20th century", "1985"),
+        ] {
+            assert_eq!(observe_or(left, right, en()), None, "{left} or {right}");
+        }
+        assert!(observe_or("44 bc", "1985", en()).is_some());
+        assert_eq!(observe_shared_year("1985 or june", "1985 bc", en()), None);
+        assert!(observe_shared_year("june", "44 bc", en()).is_some());
     }
 
     #[test]

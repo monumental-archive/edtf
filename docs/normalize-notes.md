@@ -804,9 +804,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
 - `tests/traps.rs` / `tests/traps_ru.rs` — the acceptance trap lists; every
   expected output is re-parsed in core and its level asserted.
 - `src/properties.rs` — the composition rules, each asserted once
-  (#368): range forms agree; "A or B", where every alternative states its
-  year, is the one-of set of A and B (N14), each read in the numeric order
-  the two settle together (N5), or is refused exactly when its
+  (#368): range forms agree; "A or B", where every alternative reads alone,
+  states its year and takes no era of another, is the one-of set of A and B
+  (N14), each read in the numeric order the two settle together (N5), or is
+  refused exactly when its
   readings are too many to list (N19);
   before and after compose: a form gives what its meaning gives over the
   operand's readings, each with its qualifiers, and is refused where that
