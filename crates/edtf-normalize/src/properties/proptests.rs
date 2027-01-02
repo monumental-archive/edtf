@@ -1538,6 +1538,41 @@ proptest! {
     }
 
     #[test]
+    fn a_solidus_is_a_range_sign_and_an_or(
+        (options, left, right) in pair(), phrase in 0_usize..64
+    ) {
+        if let Some(observation) = observe_solidus(&left, &right, phrase, options) {
+            check_solidus(&observation);
+        }
+    }
+
+    #[test]
+    fn a_shortened_end_year_reads_by_its_digits(
+        options in any_options(),
+        start in 1_u16..=9999,
+        end in prop_oneof![
+            (0_u8..=9).prop_map(|digit| format!("{digit}")),
+            (0_u8..=99).prop_map(|digits| format!("{digits:02}")),
+        ]
+    ) {
+        let observed = observe_shortened_end(start, &end, options);
+        check_shortened_end(&observed.expect("the end is a number"));
+    }
+
+    #[test]
+    fn each_part_of_a_colliding_date_has_its_ends_qualifiers(
+        options in any_options(),
+        start in 1_u16..=9999,
+        end in prop_oneof![1_u8..=12, 21_u8..=41],
+        marks in any::<[Index; 2]>()
+    ) {
+        let texts = [format!("{start:04}"), format!("{end:02}")];
+        let [year, number] = texts.map(|text| marked(&text, options.language));
+        let [of_year, of_number] = marks;
+        check_marked_end(&observe_marked_end(of_year.get(&year), of_number.get(&number), options));
+    }
+
+    #[test]
     fn alternatives_share_a_stated_year((options, left, right) in lists()) {
         if let Some(observation) = observe_shared_year(&left, &right, options) {
             check_shared_year(&observation);

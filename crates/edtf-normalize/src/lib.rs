@@ -158,7 +158,8 @@ pub enum Note {
     /// BC year converted to astronomical numbering: year 0 exists, so
     /// 500 BC → `-0499` (N3).
     AstronomicalYear,
-    /// "1914-18": the end year inherits the start's century (N4).
+    /// "1914-18", "1904–5", "1999–00": the end year takes the start's leading
+    /// digits, or is the next year where that opens a century (N4).
     ElidedEndYear,
     /// Numeric date order was provable from the input: a year-first layout,
     /// or a field whose value exceeds 12 in this date or in another of the
@@ -194,8 +195,9 @@ pub enum Note {
     /// all-members set, each alternative reported instead of picking one
     /// (N14).
     OrAlternatives,
-    /// `NNNN-NN` collides between an EDTF sub-year code and an elided year
-    /// range; both readings reported (N13).
+    /// The number after a year is a month or an EDTF sub-year code, and a
+    /// shortened end year too ("1914-21", "1911–12"); both readings reported
+    /// (N13).
     SeasonRangeCollision,
     /// Century read from a Roman numeral, Cyrillic lookalike letters
     /// tolerated ("XIX век", "ХІХ век") (N15).
@@ -303,7 +305,9 @@ impl Note {
                 "the 1st century BC holds year zero, which no mask covers; emitted as a set of its years"
             }
             Self::AstronomicalYear => "BC year converted to astronomical numbering (year 0 exists)",
-            Self::ElidedEndYear => "elided end year inherits the start year's century",
+            Self::ElidedEndYear => {
+                "elided end year takes the start year's leading digits, or is the next year"
+            }
             Self::NumericUnambiguous => {
                 "field order provable from the input (year-first layout or a value over 12)"
             }
@@ -324,7 +328,7 @@ impl Note {
             }
             Self::AndMembers => "dates joined by \"and\" expressed as a set of all of them",
             Self::SeasonRangeCollision => {
-                "NNNN-NN is both an EDTF sub-year code and a plausible year range"
+                "the number after the year is a month or sub-year code, and a plausible end year"
             }
             Self::RomanCentury => {
                 "century read from a Roman numeral (Cyrillic lookalike letters tolerated)"
