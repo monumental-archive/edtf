@@ -85,7 +85,8 @@
     { "input": "1869-70", "edtf": "1869/1870" },
     { "input": "1920s -early 1930s", "edtf": "192X/193X" },
     { "input": "active 17-19th Centuries", "edtf": "16XX/18XX" },
-    { "input": "year in the 1860s", "edtf": "186X" }
+    { "input": "year in the 1860s", "edtf": "186X" },
+    { "input": "active late 17th-19th centuries", "edtf": "16XX/18XX" }
   ],
   "agreements_no_match": [
     { "input": "", "note": "empty input" },
@@ -447,11 +448,6 @@
       "input": "1915 late - autumn 1916",
       "theirs": "1915/1916-23",
       "ism": "trailing part-of-year modifier prose not adopted (N1 scope)"
-    },
-    {
-      "input": "active late 17th-19th centuries",
-      "theirs": "16XX/18XX",
-      "ism": "modifier inside a plural-century range-left not adopted (N1 scope)"
     }
   ]
 }
