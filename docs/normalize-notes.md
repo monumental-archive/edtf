@@ -284,11 +284,11 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   place: "before 1 March 1900" → `[..1900-02-28]`, "before the 1980s" →
   `[..1979]`, "no later than the 1980s" → `[..1989]`. An unmasked date is
   its own `lo` and `hi`, as written ("no later than Y17E7" → `[..Y17E7]`);
-  a stepped or cut unit takes the one year form core accepts for its
-  value, four digits within ±9999 and `Y`-prefixed beyond (4.7.2):
-  "before Y10000" → `[..9999]`, "after 9999" → `[Y10000..]`. A stepped
-  unit with a month or a day in a year beyond ±9999 has no form, since the
-  `Y` form carries neither (4.7.2), so strictly after December 9999 or its
+  a stepped or cut unit takes the canonical year form of its value, four
+  digits within ±9999 and `Y`-prefixed beyond (4.7.2):
+  "before Y10000" → `[..9999]`, "after 9999" → `[Y10000..]`. The normaliser
+  writes no month or day in a year beyond ±9999, though core reads one (D1
+  in `spec-notes.md`), so strictly after December 9999 or its
   last day, and strictly before January -9999 or its first day, is refused
   (N14), while "after 9999-11" is `[9999-12..]`. The unit carries the
   operand's qualifier ("before circa 1917" → `[..1916~]`), and a phrase
@@ -487,7 +487,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   (`1950S2`, some year from 1900 to 1999), is a stated year that is not
   fully specified, so it refuses as above: "June or 1950S2" has no answer.
   `1950S4` is 1950 and no other year, so "June or 1950S4" is
-  `[1950-06,1950S4]`.
+  `[1950-06,1950S4]`. A stated year beyond ±9999 takes no month here (N8),
+  so "June or Y17000" is an impossible date (N14).
   Recorded so it is not re-proposed: refusing "june or 1940" would need an
   exception for a bare year that this decision has no reason for, and
   leaving the month year-less (`[XXXX-06,1940]`) would say its year is

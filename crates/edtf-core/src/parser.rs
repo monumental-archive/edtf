@@ -43,7 +43,7 @@ impl<T> Read<T> {
 }
 
 impl From<Edtf> for Read<Edtf> {
-    /// A value whose every spelling is at its own level.
+    /// A set or a range, whose every spelling is at its own level.
     fn from(value: Edtf) -> Self {
         Self {
             level: value.level(),
@@ -71,7 +71,7 @@ pub(crate) fn parse(input: &str) -> Result<Read<Edtf>, ParseError> {
     } else if input.contains("..") {
         parse_range(input).map(Read::from)
     } else if let Some((date, time)) = input.split_once('T') {
-        parse_datetime(input, date, time).map(|value| Read::from(Edtf::DateTime(value)))
+        parse_datetime(input, date, time).map(|read| read.map(Edtf::DateTime))
     } else {
         read_date(input, 0).map(|read| read.map(Edtf::Date))
     }
@@ -209,21 +209,105 @@ impl<'input> Cur<'input> {
         Ok(slots)
     }
 
-    /// Consume an `S<digits>` significant-digit suffix onto `year`, if one is
-    /// present. A missing count is a count of zero, which no year admits.
-    fn take_significant_digits(&mut self, year: &mut Year) -> Result<(), ParseError> {
-        let marker = self.pos();
-        if self.eat(b'S') {
-            let count_off = self.pos();
-            let count = self.take_number()?.unwrap_or(0);
-            *year = year
-                .with_significant_digits(u32::try_from(count).unwrap_or(u32::MAX))
-                .map_err(|e| {
-                    let masked = e.message() == ValueError::SIGNIFICANT_MASKED;
-                    at(e, if masked { marker } else { count_off })
-                })?;
+    /// Refuse a zero where the digits of `[i]` start: it is a positive
+    /// integer (ISO 8601-2 §4.4.2, §4.4.3), and zeros lead one in the explicit
+    /// forms alone (§4.3.2, decision D20).
+    const fn refuse_zero(&self) -> Result<(), ParseError> {
+        if matches!(self.peek(), Some(b'0')) {
+            return Err(self.fail(
+                "the number after 'Y', 'E' or 'S' must be positive and have no leading zeros",
+            ));
         }
         Ok(())
+    }
+
+    /// Consume a year in any of its forms, unqualified, and answer the level
+    /// of its letters too, which its value does not keep: a `Y` is level 1
+    /// (Annex A.5.2) and an `E` after it level 2 (A.6.2).
+    fn take_year(&mut self) -> Result<(Year, u8), ParseError> {
+        if self.eat(b'Y') {
+            self.take_prefixed_year()
+        } else {
+            self.take_four_digit_year().map(|year| (year, 0))
+        }
+    }
+
+    /// Consume a year of four digits, each of which may be `X`, its sign and
+    /// its significant digits.
+    fn take_four_digit_year(&mut self) -> Result<Year, ParseError> {
+        let sign_off = self.pos();
+        let negative = self.eat(b'-');
+        let year_off = self.pos();
+        let digits = self.take_masked("year must have exactly four digits (or X)")?;
+        let year = Year::new(YearKind::Standard { negative, digits }).map_err(|e| {
+            // A sign that makes no year is reported at the sign itself.
+            let signed_zero = e.message() == ValueError::NEGATIVE_ZERO;
+            at(e, if signed_zero { sign_off } else { year_off })
+        })?;
+        self.take_significant_digits(year, Year::with_significant_digits)
+    }
+
+    /// Consume the rest of a `Y…` year, after its `Y` (ISO 8601-2
+    /// §4.7.2-4.7.4), and answer the level of its letters.
+    ///
+    /// The year's range (decision D30) is the model's: a written-out run too
+    /// wide for `i64` and an exponent too wide for `u32` are handed on as
+    /// values past that range, so every way of writing too large a year is
+    /// the same error.
+    fn take_prefixed_year(&mut self) -> Result<(Year, u8), ParseError> {
+        let negative = self.eat(b'-');
+        let value_off = self.pos();
+        let out_of_range = || err(value_off, ValueError::YEAR_RANGE);
+        self.refuse_zero()?;
+        let magnitude = self
+            .take_number()
+            .map_err(|_too_wide| out_of_range())?
+            .ok_or_else(|| err(value_off, "expected digits after 'Y'"))?;
+        let signed = if negative {
+            // The negative of an `i64` above zero is one too.
+            magnitude.saturating_neg()
+        } else {
+            magnitude
+        };
+        let (kind, level) = if self.eat(b'E') {
+            let exponent_off = self.pos();
+            self.refuse_zero()?;
+            let exponent = self
+                .take_number()
+                .map_err(|_too_wide| out_of_range())?
+                .ok_or_else(|| err(exponent_off, "expected digits after exponent 'E'"))?;
+            let kind = YearKind::Exponential {
+                significand: signed,
+                exponent: u32::try_from(exponent).unwrap_or(u32::MAX),
+            };
+            (kind, 2)
+        } else {
+            (YearKind::Big { value: signed }, 1)
+        };
+        let year = Year::new(kind).map_err(|e| at(e, value_off))?;
+        self.take_significant_digits(year, Year::with_significant_digits_of_value)
+            .map(|counted| (counted, level))
+    }
+
+    /// Consume an `S<digits>` suffix, if one is present, and give `year` the
+    /// count by `counted`. A missing count is a count of zero, which no year
+    /// admits.
+    fn take_significant_digits(
+        &mut self,
+        year: Year,
+        counted: fn(Year, u32) -> Result<Year, ValueError>,
+    ) -> Result<Year, ParseError> {
+        let marker = self.pos();
+        if !self.eat(b'S') {
+            return Ok(year);
+        }
+        let count_off = self.pos();
+        self.refuse_zero()?;
+        let count = self.take_number()?.unwrap_or(0);
+        counted(year, u32::try_from(count).unwrap_or(u32::MAX)).map_err(|e| {
+            let masked = e.message() == ValueError::SIGNIFICANT_MASKED;
+            at(e, if masked { marker } else { count_off })
+        })
     }
 }
 
@@ -244,22 +328,11 @@ fn read_date(s: &str, base: usize) -> Result<Read<Date>, ParseError> {
         return Err(err(base, "empty date"));
     }
     let mut c = Cur::new(s, base);
-    if c.eat(b'Y') {
-        return parse_prefixed_year(c).map(|date| as_written(date, &[]));
-    }
 
-    // Year: optional individual qualifier, optional '-', exactly four digit/X.
+    // Year: optional individual qualifier, then any form of the year.
     let year_own = c.take_qualifier();
-    let sign_off = c.pos();
-    let negative = c.eat(b'-');
     let year_off = c.pos();
-    let digits = c.take_masked("year must have exactly four digits (or X)")?;
-    let mut year = Year::new(YearKind::Standard { negative, digits }).map_err(|e| {
-        // A sign that makes no year is reported at the sign itself.
-        let signed_zero = e.message() == ValueError::NEGATIVE_ZERO;
-        at(e, if signed_zero { sign_off } else { year_off })
-    })?;
-    c.take_significant_digits(&mut year)?;
+    let (year, lettered) = c.take_year()?;
 
     // Optional trailing qualifier (group: year, or complete if year-only).
     let year_group = c.take_qualifier();
@@ -274,10 +347,7 @@ fn read_date(s: &str, base: usize) -> Result<Read<Date>, ParseError> {
             year_off,
             year_off,
         )
-        .map(|date| as_written(date, &[year_own]));
-    }
-    if year.significant_digits().is_some() {
-        return Err(c.fail(ValueError::SIGNIFICANT_YEAR_ONLY));
+        .map(|date| as_written(date, lettered, &[year_own]));
     }
     if !c.eat(b'-') {
         return Err(c.fail("expected '-' before month"));
@@ -302,7 +372,7 @@ fn read_date(s: &str, base: usize) -> Result<Read<Date>, ParseError> {
             month_off,
             month_off,
         )
-        .map(|date| as_written(date, &[year_own, year_group, month_own]));
+        .map(|date| as_written(date, lettered, &[year_own, year_group, month_own]));
     }
     if !c.eat(b'-') {
         return Err(c.fail("expected '-' before day"));
@@ -330,21 +400,23 @@ fn read_date(s: &str, base: usize) -> Result<Read<Date>, ParseError> {
     )
     .map(|date| {
         let in_parts = [year_own, year_group, month_own, month_group, day_own];
-        as_written(date, &in_parts)
+        as_written(date, lettered, &in_parts)
     })
 }
 
-/// A date and the level of its text, whose qualifiers of a part of the date
-/// are `in_parts`: every one but the last, when that stands at the right end.
+/// A date and the level of its text, whose year's letters are at level
+/// `lettered` and whose qualifiers of a part of the date are `in_parts`: every
+/// one but the last, when that stands at the right end.
 ///
 /// Group and individual qualification are level 2 (ISO 8601-2 §8.4.4, §8.4.5;
-/// Annex A.6.6), also where they say what complete qualification can. Every
-/// other feature of the text is one of the value.
-fn as_written(date: Date, in_parts: &[Qualifier]) -> Read<Date> {
+/// Annex A.6.6), also where they say what complete qualification can, and a
+/// `Y` is a feature of a text whose value four digits write. Every other
+/// feature of the text is one of the value.
+fn as_written(date: Date, lettered: u8, in_parts: &[Qualifier]) -> Read<Date> {
     let level = if in_parts.iter().any(|q| q.is_qualified()) {
         2
     } else {
-        date_level(&date)
+        date_level(&date).max(lettered)
     };
     Read { level, value: date }
 }
@@ -376,105 +448,26 @@ fn finish_date(
     day_off: usize,
 ) -> Result<Date, ParseError> {
     Date::new(year, month, day).map_err(|e| {
-        let month_refused = month.is_some_and(|m| Date::check_month(&year, m).is_err());
+        let month_refused = month.is_some_and(|m| Date::check_month(m).is_err());
         at(e, if month_refused { month_off } else { day_off })
     })
 }
 
-/// The rest of a `Y…` year, after its `Y` (ISO 8601-2 §4.7.2-4.7.4): year
-/// precision only, |value| > 9999.
-///
-/// The year's rules, its range among them (decision D30), are the model's:
-/// a written-out run too wide for `i64` and an exponent too wide for `u32`
-/// are handed on as values past that range, so every way of writing too
-/// large a year is the same error.
-fn parse_prefixed_year(mut c: Cur<'_>) -> Result<Date, ParseError> {
-    let negative = c.eat(b'-');
-    let value_off = c.pos();
-    let out_of_range = || err(value_off, ValueError::YEAR_RANGE);
-    let leading_zero = c.peek() == Some(b'0');
-    let mantissa = c
-        .take_number()
-        .map_err(|_too_wide| out_of_range())?
-        .ok_or_else(|| err(value_off, "expected digits after 'Y'"))?;
-    // Leading zeros are only meaningful in four-digit years (P1 4.5); in a
-    // Y-year they would also desynchronize the S-digit budget from the
-    // canonical (zero-stripped) rendering (decision D20).
-    if mantissa > 0 && leading_zero {
-        return Err(err(
-            value_off,
-            "leading zeros are not allowed in Y-prefixed years",
-        ));
-    }
-    let signed = if negative {
-        mantissa.checked_neg().ok_or_else(out_of_range)?
-    } else {
-        mantissa
-    };
-    let kind = if c.eat(b'E') {
-        let exp_off = c.pos();
-        let exponent = c
-            .take_number()
-            .map_err(|_too_wide| out_of_range())?
-            .ok_or_else(|| err(exp_off, "expected digits after exponent 'E'"))?;
-        YearKind::Exponential {
-            significand: signed,
-            exponent: u32::try_from(exponent).unwrap_or(u32::MAX),
-        }
-    } else {
-        YearKind::Big { value: signed }
-    };
-    let mut year = Year::new(kind).map_err(|e| at(e, value_off))?;
-    c.take_significant_digits(&mut year)?;
-    let qualifier = c.take_qualifier();
-    if !c.eof() {
-        return Err(c.fail(ValueError::Y_YEAR_ONLY));
-    }
-    Date::new(year.with_qualifier(qualifier), None, None).map_err(|e| at(e, value_off))
-}
-
 // ---------------------------------------------------------------- datetime
 
-/// Parse a date-time of `whole` from the parts beside its first `T`.
-fn parse_datetime(whole: &str, date_part: &str, time_part: &str) -> Result<DateTime, ParseError> {
+/// Parse a date-time of `whole` from the parts beside its first `T`. Its
+/// date is read as any date is, and what of one a date-time does not take is
+/// the model's rule, refused at the date (Annex A.4.3).
+fn parse_datetime(
+    whole: &str,
+    date_part: &str,
+    time_part: &str,
+) -> Result<Read<DateTime>, ParseError> {
     let base = offset_in(whole, date_part);
-    let date = parse_plain_complete_date(date_part, base)?;
+    let Read { level, value: date } = read_date(date_part, base)?;
     let time = parse_time(time_part, offset_in(whole, time_part))?;
-    DateTime::new(date, time).map_err(|e| at(e, base))
-}
-
-/// A date-time's date: a plain, complete, unqualified YYYY-MM-DD (Annex
-/// A.4.3), whose year may be negative as any four-digit year may (D17).
-fn parse_plain_complete_date(s: &str, base: usize) -> Result<Date, ParseError> {
-    let (negative, unsigned) = s
-        .strip_prefix('-')
-        .map_or((false, s), |unsigned| (true, unsigned));
-    let [y1, y2, y3, y4, b'-', m1, m2, b'-', d1, d2] = *unsigned.as_bytes() else {
-        return Err(err(base, "date-times require a complete YYYY-MM-DD date"));
-    };
-    let year_off = base.saturating_add(offset_in(s, unsigned));
-    let month_off = year_off.saturating_add(5);
-    let day_off = year_off.saturating_add(8);
-    // `None` would be an unspecified digit, so no other byte may pass as one.
-    let digit = |place: usize, byte: u8| {
-        digit_value(byte).map(Some).ok_or_else(|| {
-            let offset = year_off.saturating_add(place);
-            err(offset, "date-times require a plain all-digit date")
-        })
-    };
-    let digits = [digit(0, y1)?, digit(1, y2)?, digit(2, y3)?, digit(3, y4)?];
-    let year = Year::new(YearKind::Standard { negative, digits }).map_err(|e| at(e, base))?;
-    let month = field(
-        [digit(5, m1)?, digit(6, m2)?],
-        Qualifier::default(),
-        month_off,
-    )?;
-    let day = field(
-        [digit(8, d1)?, digit(9, d2)?],
-        Qualifier::default(),
-        day_off,
-    )?;
-    finish_date(year, Some(month), Some(day), month_off, day_off)
+    let value = DateTime::new(date, time).map_err(|e| at(e, base))?;
+    Ok(Read { level, value })
 }
 
 /// Parse the time half of a date-time.
@@ -681,7 +674,7 @@ fn parse_set_element(whole: &str, element: &str) -> Result<SetElement, ParseErro
     } else if let Some(item) = parse_range_item(whole, element)? {
         Ok(SetElement::Range(item))
     } else if let Some((date, time)) = element.split_once('T') {
-        parse_datetime(whole, date, time).map(SetElement::DateTime)
+        parse_datetime(whole, date, time).map(|read| SetElement::DateTime(read.value))
     } else {
         parse_date_at(element, offset_in(whole, element)).map(SetElement::Date)
     }
@@ -714,7 +707,7 @@ fn parse_range_item(whole: &str, element: &str) -> Result<Option<RangeItem>, Par
 /// it is read on its own (ISO 8601-2 §6.3, §3.2.2).
 fn parse_operand(whole: &str, operand: &str) -> Result<RangeOperand, ParseError> {
     if let Some((date, time)) = operand.split_once('T') {
-        parse_datetime(whole, date, time).map(RangeOperand::DateTime)
+        parse_datetime(whole, date, time).map(|read| RangeOperand::DateTime(read.value))
     } else {
         parse_date_at(operand, offset_in(whole, operand)).map(RangeOperand::Date)
     }
@@ -771,16 +764,23 @@ mod tests {
         assert_err("2019-02-29T00:00:00", ValueError::DAY_RANGE, 8);
     }
 
-    /// A date-time's year may be negative: each error of its date sits one
-    /// byte further on for the sign, and `-0000` is refused at the sign.
+    /// An error of a date-time's date sits where it does in the date alone,
+    /// and a date that no date-time takes is refused at its start.
     #[test]
-    fn a_negative_datetime_is_positioned_past_its_sign() {
-        let plain = "date-times require a plain all-digit date";
+    fn a_datetime_reads_its_date_as_a_date() {
         assert_err("-0000-01-01T00:00:00", ValueError::NEGATIVE_ZERO, 0);
-        assert_err("-01XX-01-01T00:00:00", plain, 3);
         assert_err("-1985-13-01T00:00:00", ValueError::MONTH_RANGE, 6);
-        assert_err("-1985-04-XXT00:00:00", plain, 9);
         assert_err("-0003-02-29T00:00:00", ValueError::DAY_RANGE, 9);
+        assert_err("Y12345-13-01T00:00:00", ValueError::MONTH_RANGE, 7);
+        for input in [
+            "-01XX-01-01T00:00:00",
+            "1985-04-XXT00:00:00",
+            "1985-04-12?T00:00:00",
+            "1985-04T00:00:00",
+            "1985T00:00:00",
+        ] {
+            assert_err(input, ValueError::DATETIME_DATE, 0);
+        }
     }
 
     /// Assert `input` fails with exactly this message at exactly this offset.
@@ -856,39 +856,55 @@ mod tests {
         assert_err("1985-9X", ValueError::MONTH_MASK, 5);
     }
 
-    /// A zero, however many digits write it, breaks its own rule: it is too
-    /// small a year, or no significand. Only a number above zero is refused
-    /// for its leading zeros (decision D20).
+    /// The number after each letter is a positive integer that no zero leads
+    /// (decision D20), and a zero is refused where it stands.
     #[test]
-    fn a_zero_y_year_is_not_refused_for_leading_zeros() {
-        assert_err("Y0", ValueError::Y_TOO_SMALL, 1);
-        assert_err("Y00", ValueError::Y_TOO_SMALL, 1);
-        assert_err("Y0E5", ValueError::EXPONENT_ZERO, 1);
-        assert_err(
-            "Y012345",
-            "leading zeros are not allowed in Y-prefixed years",
-            1,
-        );
+    fn a_zero_is_refused_where_a_number_starts() {
+        let positive =
+            "the number after 'Y', 'E' or 'S' must be positive and have no leading zeros";
+        for (input, offset) in [
+            ("Y0", 1),
+            ("Y-0", 2),
+            ("Y0E5", 1),
+            ("Y012345", 1),
+            ("Y17000E0", 7),
+            ("Y17E07", 4),
+            ("Y12345S0", 7),
+            ("1950S02", 5),
+        ] {
+            assert_err(input, positive, offset);
+        }
+        assert_err("Y", "expected digits after 'Y'", 1);
+        assert_err("Y17E", "expected digits after exponent 'E'", 4);
     }
 
-    /// The S-digit count must be at least 1 and within the digit count, and
-    /// a missing count is refused rather than read as no suffix.
+    /// A component after a year of any form is positioned after that form.
+    #[test]
+    fn a_component_after_a_long_year_is_positioned_after_it() {
+        assert_err("Y12345-13", ValueError::MONTH_RANGE, 7);
+        assert_err("?Y12345-02-30", ValueError::DAY_RANGE, 11);
+        assert_err("1900S4-02-29", ValueError::DAY_RANGE, 10);
+        assert_err("Y12345x", "expected '-' before month", 6);
+    }
+
+    /// The S-digit count is within the digits of the value, whatever digits
+    /// its canonical form adds, and a missing count is refused rather than
+    /// read as no suffix.
     #[test]
     fn y_year_significant_digits_beyond_the_digit_count_are_refused() {
         let msg = "significant digits exceed the year's digit count";
         assert_err("Y12345S6", msg, 7);
         assert_err("Y12345S", msg, 7);
-        assert_err("Y12345S0", msg, 7);
+        assert_err("Y12S3", msg, 4);
     }
 
     /// Every separator of a date-time is checked, each on its own: a wrong
     /// byte in any one position is enough to refuse the shape.
     #[test]
     fn datetime_separators_are_each_required() {
-        let date = "date-times require a complete YYYY-MM-DD date";
-        assert_err("1985X04-12T10:00:00", date, 0);
-        assert_err("1985-04X12T10:00:00", date, 0);
-        assert_err("1985-04-1T10:00:00", date, 0);
+        assert_err("1985X04-12T10:00:00", "expected '-' before month", 4);
+        assert_err("1985-04X12T10:00:00", "expected '-' before day", 7);
+        assert_err("1985-04-1T10:00:00", "day must be two digits (or X)", 8);
         assert_err("1985-04-12T10x00:00", "time must be hh:mm:ss", 11);
         assert_err("1985-04-12T10:00x00", "time must be hh:mm:ss", 11);
         assert_err(
@@ -984,13 +1000,9 @@ mod tests {
             "interval must contain exactly one '/'",
             15,
         );
-        let plain = "date-times require a plain all-digit date";
-        assert_err(
-            "{1980,1985-04T10:00:00}",
-            "date-times require a complete YYYY-MM-DD date",
-            6,
-        );
-        assert_err("{1980,19X5-04-12T10:00:00}", plain, 8);
+        let date_time = ValueError::DATETIME_DATE;
+        assert_err("{1980,1985-04T10:00:00}", date_time, 6);
+        assert_err("{1980,19X5-04-12T10:00:00}", date_time, 6);
         assert_err("{1980,1985-13-12T10:00:00}", month, 11);
         assert_err("{1980,1985-04-31T10:00:00}", ValueError::DAY_RANGE, 14);
         // A sign moves every component after it, and is where `-0000` sits.

@@ -37,7 +37,7 @@ pub(crate) static EDTF: Form = Form::Any(&[
 
 /// The digits. The first is what a writer with no choices left writes, and
 /// with it each rule writes a text that meets its conditions: 4444 is a leap
-/// year, and `Y4444E4` is beyond four digits.
+/// year, and `Y4444E4` is in range.
 const DIGITS: &str = "4567890123";
 
 /// A digit, or the character that leaves it open: `["X"]` (4.6.3).
@@ -113,7 +113,7 @@ pub static PREFIXED_YEAR: Rule = Rule {
     },
     level: 1,
     form: Form::All(&[Form::Text("Y"), MAYBE_MINUS, Form::Rule(&SIGNIFICAND)]),
-    conditions: &[&BEYOND_FOUR_DIGITS, &IN_RANGE],
+    conditions: &[&IN_RANGE],
 };
 
 /// `year(e) = ["Y"][negi]["E"][i]`.
@@ -131,13 +131,13 @@ pub static EXPONENTIAL_YEAR: Rule = Rule {
         Form::Text("E"),
         Form::Rule(&EXPONENT),
     ]),
-    conditions: &[&BEYOND_FOUR_DIGITS, &IN_RANGE],
+    conditions: &[&IN_RANGE],
 };
 
 /// `[i]`, after the `Y` and its sign: no zero leads it.
 ///
-/// The two forms read one text in two parts; the longer is first, so that
-/// the first choices write a year beyond four digits.
+/// The second form reads what the first does. The first is a form of its own
+/// so that the writer draws years beyond four digits, and past the range.
 pub static SIGNIFICAND: Rule = Rule {
     name: "significand",
     ground: Ground::Decision("D20"),
@@ -159,25 +159,19 @@ pub static SIGNIFICAND: Rule = Rule {
 /// The digits that can lead a number.
 const NOT_ZERO: &str = "456789123";
 
-/// `[i]`, after the `E`: D20 refuses a leading zero in the significand alone.
+/// `[i]`, after the `E`: a positive integer, and zeros lead one in the
+/// explicit forms alone (4.3.2).
 ///
 /// An exponent above 17 puts every year out of range (D30).
 pub static EXPONENT: Rule = Rule {
     name: "exponent",
-    ground: Ground::Decision("D20"),
+    ground: Ground::Clause("4.4.2"),
     level: 0,
     form: Form::Any(&[
-        Form::All(&[Form::Run("0"), Form::One(NOT_ZERO)]),
-        Form::All(&[Form::Run("0"), Form::Text("1"), Form::One("01234567")]),
-        Form::All(&[Form::Text("0"), Form::Run("0")]),
+        Form::One(NOT_ZERO),
+        Form::All(&[Form::Text("1"), Form::One("01234567")]),
     ]),
     conditions: &[],
-};
-
-/// A `Y` year has more than four digits.
-static BEYOND_FOUR_DIGITS: Condition = Condition {
-    ground: Ground::Decision("D1"),
-    holds: calendar::is_beyond_four_digits,
 };
 
 /// A year has at most 18 digits.
@@ -234,32 +228,15 @@ pub static SIGNIFICANT_EXPONENTIAL_YEAR: Rule = Rule {
     conditions: &[&WITHIN_ITS_DIGITS],
 };
 
-/// `[year(p)]`, `[year(e)]`, `[year(p, s)]` or `[year(p, e, s)]` as a date.
-///
-/// A qualifier stands at its right only: `Y17000?` is read by 8.4.2 b, and no
-/// rule puts `[Q]` at its left, so `?Y17000` is refused.
-pub static PREFIXED_YEAR_ALONE: Rule = Rule {
-    name: "prefixed-year-alone",
-    ground: Ground::Decision("D1"),
-    level: 1,
-    form: Form::Any(&[
-        Form::Rule(&PREFIXED_YEAR),
-        Form::Rule(&EXPONENTIAL_YEAR),
-        Form::Rule(&SIGNIFICANT_PREFIXED_YEAR),
-        Form::Rule(&SIGNIFICANT_EXPONENTIAL_YEAR),
-    ]),
-    conditions: &[],
-};
-
-/// `[precision] = [i]`. Any zeros may lead it (D20 is of the significand)
-/// and above 18 it is more than any year has (D30).
+/// `[precision] = [i]`, which no zero leads (4.3.2). Above 18 it is more than
+/// any year has (D30).
 pub static PRECISION: Rule = Rule {
     name: "precision",
     ground: Ground::Clause("4.4.3"),
     level: 0,
     form: Form::Any(&[
-        Form::All(&[Form::Run("0"), Form::One(NOT_ZERO)]),
-        Form::All(&[Form::Run("0"), Form::Text("1"), Form::One("012345678")]),
+        Form::One(NOT_ZERO),
+        Form::All(&[Form::Text("1"), Form::One("012345678")]),
     ]),
     conditions: &[],
 };
@@ -401,7 +378,8 @@ static IN_YEAR: Condition = Condition {
     holds: calendar::is_in_year,
 };
 
-/// Some completion of the unspecified digits is a day.
+/// Some completion of the digits that are unspecified or not significant is a
+/// day.
 static A_COMPLETION: Condition = Condition {
     ground: Ground::Decision("D11"),
     holds: calendar::has_a_completion,
@@ -409,8 +387,22 @@ static A_COMPLETION: Condition = Condition {
 
 // ---------------------------------------- dates with every digit written
 
+/// The year component of 4.7.2, 4.7.3 and 4.7.4. Each is a substitute for
+/// `[year]`, so it stands wherever that does.
+const SUBSTITUTE_YEAR: Form = Form::Any(&[
+    Form::Rule(&PREFIXED_YEAR),
+    Form::Rule(&EXPONENTIAL_YEAR),
+    Form::Rule(&SIGNIFICANT_YEAR),
+    Form::Rule(&SIGNIFICANT_PREFIXED_YEAR),
+    Form::Rule(&SIGNIFICANT_EXPONENTIAL_YEAR),
+]);
+
 /// The year of a date with a month.
-const YEAR_OF_DATE: Form = Form::Any(&[Form::Rule(&YEAR), Form::Rule(&NEGATIVE_YEAR_OF_DATE)]);
+const YEAR_OF_DATE: Form = Form::Any(&[
+    Form::Rule(&YEAR),
+    Form::Rule(&NEGATIVE_YEAR_OF_DATE),
+    SUBSTITUTE_YEAR,
+]);
 
 /// `[year]["-"][month]["-"][day]`.
 pub static COMPLETE_DATE: Rule = Rule {
@@ -450,7 +442,11 @@ pub static YEAR_ALONE: Rule = Rule {
         clause: "8601-1 5.2.2.2 b",
     },
     level: 0,
-    form: Form::Any(&[Form::Rule(&YEAR), Form::Rule(&NEGATIVE_YEAR)]),
+    form: Form::Any(&[
+        Form::Rule(&YEAR),
+        Form::Rule(&NEGATIVE_YEAR),
+        SUBSTITUTE_YEAR,
+    ]),
     conditions: &[],
 };
 
@@ -674,11 +670,7 @@ const MONTH_MASKED: Form = Form::Any(&[
 ]);
 
 /// A year with every digit written.
-const YEAR_SPECIFIED: Form = Form::Any(&[
-    Form::Rule(&YEAR_ALONE),
-    Form::Rule(&SIGNIFICANT_YEAR),
-    Form::Rule(&PREFIXED_YEAR_ALONE),
-]);
+const YEAR_SPECIFIED: Form = Form::Rule(&YEAR_ALONE);
 
 /// A year with digits unspecified.
 const YEAR_MASKED: Form = Form::Any(&[
@@ -747,11 +739,7 @@ pub static QUALIFIED_YEAR: Rule = Rule {
 };
 
 /// The year of a partly qualified date.
-const ANY_YEAR: Form = Form::Any(&[
-    Form::Rule(&YEAR),
-    Form::Rule(&NEGATIVE_YEAR_OF_DATE),
-    Form::Rule(&MASKED_YEAR),
-]);
+const ANY_YEAR: Form = Form::Any(&[YEAR_OF_DATE, Form::Rule(&MASKED_YEAR)]);
 
 /// The last component of a partly qualified year and month, which may be a
 /// sub-year grouping (D22).
@@ -786,7 +774,7 @@ pub static PARTLY_QUALIFIED_DATE: Rule = Rule {
                 Form::Rule(&YEAR),
                 Form::Rule(&NEGATIVE_YEAR),
                 Form::Rule(&MASKED_YEAR),
-                Form::Rule(&SIGNIFICANT_YEAR),
+                SUBSTITUTE_YEAR,
             ]),
             MAYBE_QUALIFIER,
         ]),

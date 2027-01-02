@@ -34,6 +34,15 @@ other implementation. Where a line of those texts answers a question, it
 decides. Where they are silent, a D-decision of §9 decides, and says that it
 is a decision.
 
+**"Should" recommends and "shall" requires**, as in every ISO standard. The
+parser reads what the standard admits, and the canonical form is the one it
+recommends, where it recommends one. There are three cases. 4.7.2 says which
+years "should" take the letter prefix: `Y1985` is read, and prints as `1985`
+(D1). 8.2.4 says which writing of a qualifier "should" be preferred: every
+writing is read, and the preferred one is printed (§4.5). 6.3 c says the two
+ends of a range "should be of the same precision": ends of two are read, and no
+other form is recommended for them (D27).
+
 Conformance claims are per level, cumulative: L1 ⊃ L0, L2 ⊃ L1 (A.2).
 
 ## 2. Level 0 (A.4)
@@ -99,12 +108,18 @@ Rules:
 
 ### 3.1 Letter-prefixed ("extended") year (A.5.2, 4.7.2)
 
-`Y[-]digits` — `Y170000002`, `Y-170000002`. For years beyond ±9999. 4.7.2 says
-it
-"should be used only" outside the 4-digit range → we reject `Y1985` (see D1).
-Year-only precision (4.7.2: "only for dates that include the calendar year
-only") —
-no month/day may follow a Y-year.
+`Y[-]digits` — `Y170000002`, `Y-170000002`. It is "a substitute for the
+[year] time scale component", so it stands wherever a year does: alone, with a
+month, a sub-year code and a day after it (`Y12345-04-12`), and with a
+qualifier on either side (`?Y17000`, level 2, is `Y17000?`, level 1).
+
+4.7.2 recommends it for a year alone and for years beyond ±9999, and refuses
+no other (§1, D1). A year within ±9999 is the year its four digits write, and
+prints so: `Y1985` is `1985`, `Y12` is `0012`. A month under a year beyond
+±9999 has no other form, and prints as written.
+
+The number is a positive or negative integer, so `Y0` and `Y-0` are refused,
+and no zero leads it (D20).
 
 ### 3.2 Negative calendar year (A.5.2, 4.4.1.2)
 
@@ -175,7 +190,9 @@ Endpoint dates may carry the L1 unspecified-digit shapes of §3.5 too, since
 ### 4.1 Exponential year (A.6.2, 4.7.3)
 
 `Y[-]significandE[exponent]`: `Y17E7` = 170 000 000; `Y-17E7`. Exponent is a
-positive integer power of 10 (4.4.2). Year-only precision.
+positive integer power of 10 (4.4.2), so `Y17000E0` is refused, and `Y17E07`
+with its leading zero (D20). It is the year component as `Y17000` is:
+`Y17E7-04`, `?Y17E7`. Within ±9999 it prints in four digits: `Y1E3` is `1000`.
 
 ### 4.2 Significant digits on years (A.6.3, 4.4.3, 4.7.4)
 
@@ -186,7 +203,13 @@ positive integer power of 10 (4.4.2). Year-only precision.
 - `Y3388E2S3` — exponential year: some year 338000–338999, estimated 338800
 Precision counts significant digits **from the left** of the resolved value
 (4.4.3).
-Precision must be ≥1 and ≤ number of digits of the value (D7).
+Precision must be ≥1 and ≤ number of digits of the value (D7), with no leading
+zero (D20). A four-digit year counts the zeros it writes, so `Y12S1` is
+`0012S3`, and both are 0010 to 0019.
+
+A month and a day may follow: `1950S2-04-12` is 12 April of some year from 1900
+to 1999. The date needs one valid completion among those years (D11), so
+`1950S2-02-29` is valid and `1900S4-02-29` is not.
 
 ### 4.3 Extended sub-year groupings (A.6.4, 4.8.1)
 
@@ -323,7 +346,9 @@ components;
 8. Interval endpoints: L0 plain dates; L1 + qualified dates, dates with an L1
    `X` shape, `..`, empty; L2 + partially qualified dates, `X` anywhere,
    `..`-bounded endpoints (10.6).
-9. `Y`-prefix only with |year| > 9999 (D1); no month/day after it.
+9. `Y`-prefix with any year but zero (D1); after the `Y`, the `E` and the `S`,
+   a positive integer without leading zeros (D20). A month and a day may
+   follow a year of any form.
 10. Sets non-empty, comma-separated, no spaces, `..` per 6.3, before, after or
     between dates and dates with a time of day, never intervals, and the two
     in order (D27, D18); braces balanced.
@@ -344,11 +369,13 @@ There are two levels, and each is asked for by its own name:
   answers it, and so does the `level` of a summary, which the CLI's `info` and
   the wasm `parse` print beside that form.
 
-The level of a text is never below that of its value. They differ where a text
-writes as group or individual qualification (8.4.4, 8.4.5: L2 by A.6.6) what
-complete qualification (8.4.1, 8.4.2: L1 by A.5.4) can say: `?1985`,
+The level of a text is never below that of its value. They differ in two places.
+A text writes as group or individual qualification (8.4.4, 8.4.5: L2 by A.6.6)
+what complete qualification (8.4.1, 8.4.2: L1 by A.5.4) can say: `?1985`,
 `?1985-?04-?12` and `2015-02?-?28` are level 2 as texts and level 1 as values.
-A text in canonical form has one level.
+Or it writes with a `Y` (L1 by A.5.2), or a `Y` and an `E` (L2 by A.6.2), a year
+that four digits can (D1): `Y1985` is level 1 and `Y1E3` level 2 as texts, and
+both are level 0 as values. A text in canonical form has one level.
 
 The features of each level:
 
@@ -366,8 +393,20 @@ The features of each level:
 Where the ISO text is ambiguous or silent, these are the canonical behaviors
 of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
 
-- **D1 — `Y1985`:** 4.7.2 says the Y-form "should" (not "shall") be used only
-  beyond ±9999. LoC EDTF requires >4 digits. Decision: reject `Y1985`. Document.
+- **D1 — `Y1985`:** withdrawn (#635). It refused a letter-prefixed year within
+  ±9999, and D31 a month after one, reading the "should" of 4.7.2 as a
+  requirement on the Library of Congress's wording. A "should" recommends (§1):
+  4.7.2 admits the form, and says that the one of ISO 8601-1 "should be used"
+  instead. So `Y1985` is the value `1985` and prints as it, and a year in any
+  form is the year of a date: 4.7.2 defines "a substitute for the [year] time
+  scale component", and 4.7.3 and 4.7.4 each a year component. A month, a
+  sub-year code and a day may follow it, a qualifier stands on either side of
+  it (4.5, 8.4.5), and such a date is an interval's end, a range's end, a
+  member of a set and the date of a date and time. `negi` is a positive or
+  negative integer, so `Y0` is refused. Rejected: a value of its own for
+  `Y1985`, which would make two texts of one year unequal; and no qualifier to
+  the left, because 8.3.2 a writes `[YYYY]`, which is the component 4.7.2
+  substitutes for.
 - **D2 — `-0000`:** not defined anywhere; year before 0000 is `-0001`. Reject.
 - **D3 — leap second `:60`:** read only where it can be the last second of a
   day of UTC. P1 4.3.10 admits `60` as the last second of a clock minute "with
@@ -398,7 +437,10 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   endpoint). Interop: edtf.js accepts `/` and `../..`; must-rejects in the
   interop corpus.
 - **D7 — significant digits bounds:** e.g. `1950S5` (precision > digit count) or
-  `1950S0`. Spec silent. Proposal: require 1 ≤ S ≤ digits(value).
+  `1950S0`. Spec silent. Proposal: require 1 ≤ S ≤ digits(value). The years
+  of a negative year stop at -0001, as they do for unspecified digits (D21):
+  4.4.1.2 makes it a number of years prior to year zero, and 4.4.3 gives the
+  value as `[negi]`. `-0050S2` is -0099 to -0001, and `0050S2` 0000 to 0099.
 - **D8 — withdrawn: range notation stands alone.** This decision required
   braces around `..1984`, `1984..`, `1670..1673` and a list of them, and called
   the examples of A.6.5 shorthand, because the Library of Congress page shows
@@ -456,12 +498,11 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   runs into the next year, which is no division of one calendar year and is
   written as an interval; an option that names the hemisphere, since a bound
   is a property of the text; and an unknown bound, since the year is known.
-- **D13 — negative years beyond 4 digits without `Y`:** `-12345` — 4.4.1.2 lifts
-  the old restriction generally, but EDTF's L1 feature list pairs "negative
-  year"
-  with the 4-digit implicit form and provides `Y-…` for longer. Proposal:
-  4-digit
-  `-YYYY` only; longer requires `Y-`.
+- **D13 — years beyond 4 digits without `Y`:** `12345` and `-12345` are
+  refused. A year without the letter is `[YYYY]`, four digits (P1 4.3.2), and
+  the negative year is that component with a sign (4.4.1.2 a). P1 4.4 allows
+  more digits by mutual agreement only, which no text of the profile states;
+  4.7.2 gives the longer year a form "not requiring mutual consent".
 - **D14 — masked months match calendar months only:** `X`-masked month
   candidates are drawn from 01–12 (9.2.2 Example 6 reads `X2` as Feb/Dec, not
   22/32); sub-year codes 21–41 must be written explicitly. So `2X` as a month
@@ -510,8 +551,12 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   original. We follow §4.4.3: `Y171010000S3` → 171000000–171999999. Interop:
   python-edtf's expected estimate range for `Y171010000S3` is
   171000000–171999999 — independent agreement with this reading.
-- **D20 — no leading zeros in Y-year significands:** `Y018470` and
-  `Y08470847E1` are invalid. Leading zeros are mandatory padding for
+- **D20 — no leading zeros after `Y`, `E` or `S`:** `Y018470`,
+  `Y08470847E1`, `Y17E07` and `1950S02` are invalid. An exponent is "a
+  positive integer" (4.4.2) and a count of significant digits is `[i]`
+  (4.4.3), so `Y17000E0` is invalid too. 4.3.2 allows zeros before `[i]` "in
+  the explicit forms of time scale components", which the profile does not
+  use (A.3). Leading zeros are mandatory padding for
   four-digit years (P1 4.5) but carry no information after `Y`, and they
   desynchronize the S-digit budget from the value: `Y08470847E1S9` counted 9
   written digits, yet its canonical zero-stripped form `Y8470847E1S9` has a
@@ -568,8 +613,9 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   unspecified-digit completions (9.2.2 reads `1560-X2` as "either February
   or December"), and significant-digit year sweeps (4.4.3) — and
   `values()` enumerates those and nothing else. Every other date
-  expression is a singleton yielding itself verbatim, a date and time in a set
-  included. Intervals are never enumerable: Clause 10 contains no enumeration
+  expression is a singleton yielding itself verbatim, and so is a date and
+  time whose year carries no significant digits (D26), in a set as alone.
+  Intervals are never enumerable: Clause 10 contains no enumeration
   language — an interval denotes one continuous extent, and "the days inside
   it" is invented semantics of the Clause-14 kind this profile rejects
   (`bounds()` serves that consumer). A set with an interval member (D9) is
@@ -592,10 +638,12 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   `156X` yields 1560..=1569; `1985-0X-31` yields the five 31-day months
   among 01–09 (only valid completions, D11); `XXXX-XX-XX` streams all
   ~3.65M proleptic-Gregorian days lazily; `1950S2` yields 1900..=1999
-  (4.4.3, D19 reading). Masked months draw from 01–12 (D14). A masked
-  negative year ascends too, so its magnitudes fall: `-01XX` yields -0199
-  to -0100, and `-000X` ends at -0001, since `-0000` is no year (D2).
-  edtf.js's issue #19 loses the sign when it steps `-22XX`.
+  (4.4.3, D19 reading), and `1950S2-02-29` the leap days of those years. A
+  date and time yields its time on each value of its date. Masked months
+  draw from 01–12 (D14). A masked negative year ascends too, so its magnitudes
+  fall: `-01XX` yields -0199 to -0100, and `-000X` and `-0009S3` end at -0001,
+  since `-0000` is no year (D2). edtf.js's issue #19 loses the sign when it
+  steps `-22XX`.
 - **D27 — what a range applies to, and which ranges expand:** 6.3 writes its
   three forms `[".."][expr]`, `[expr][".."]` and `[expr1][".."][expr2]`, and
   3.2.2 defines `expr` as "any date and time expression". So whether a range is
@@ -683,20 +731,20 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   `YearKind` is a description `Year::new` checks, not a value. The rules
   sit with the type that holds every field they read:
   - a year: digits 0–9, any of which may be unspecified, with a minus
-    sign or without, and never `-0000`; a `Y` year lies beyond ±9999 (D1)
-    and within D30's range, with a non-zero significand; significant
-    digits are 1–4 on a four-digit year and at most the written digits on
-    a `Y` year (D20), and never on a masked one;
-  - a date: only a four-digit year without significant digits carries a
-    month; the month is 01–12 or a sub-year code 21–41, a masked month
-    matches a calendar month (D14); a day needs a month, never sits under
-    a sub-year code, and has at least one valid calendar completion
-    (D11);
+    sign or without, and never `-0000`; a `Y` year is within D30's range,
+    its significand and its exponent not zero, and one within ±9999 is built
+    as the four-digit year it is (D1), so that a `Y` year in the model lies
+    beyond; significant digits are 1–4 on a four-digit year and at most the
+    digits of the value on a `Y` year (D20), and never on a masked one;
+  - a date: its year takes any form; the month is 01–12 or a sub-year code
+    21–41, a masked month matches a calendar month (D14); a day needs a month,
+    never sits under a sub-year code, and has at least one valid calendar
+    completion (D11);
   - a time and its shift: hour 00–23, minute 00–59, second 00–60, and 60
     under a shift only at 23:59 UTC (D3); a shift within ±23:59, an
     hours-only shift a whole number of hours;
-  - a date-time: its date is a plain, complete, unqualified
-    `YYYY-MM-DD` (A.4.3), its year negative or not (D17);
+  - a date-time: its date is complete, unqualified and without unspecified
+    digits (A.4.3), its year in any form (D1, D17);
   - an interval: `date..` only at the end and `..date` only at the start
     (10.6), one end dated (D6), the end not before the start (D18);
   - a set: at least one element; a range that stands alone: at least one

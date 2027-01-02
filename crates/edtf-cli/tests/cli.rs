@@ -232,7 +232,7 @@ fn from_julian_month_and_negative_year() {
 /// `10000-03-14/10001-03-14` and exited 0; the last reported a shape
 /// error for a year of the right shape.
 #[test]
-fn from_julian_refuses_results_without_an_edtf_spelling() {
+fn from_julian_refuses_results_past_four_digit_years() {
     for input in [
         "10000-01-01",
         "9999-12-31",

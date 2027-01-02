@@ -288,9 +288,9 @@ fn a_signed_masked_year_is_a_stated_year() {
 }
 
 #[test]
-fn strictly_past_the_four_digit_years_has_no_form() {
+fn strictly_past_the_four_digit_years_is_refused() {
     // N8: the unit past the edge is a month or a day in a year that only the
-    // `Y` form writes, and that form carries neither (ISO 8601-2 4.7.2).
+    // `Y` form writes. Core reads one; the normaliser writes none.
     for input in [
         "after 9999-12",
         "after 9999-12-31",
@@ -303,12 +303,18 @@ fn strictly_past_the_four_digit_years_has_no_form() {
         refused(input, NoMatchReason::OutOfGrammar);
     }
     // One unit short of the edge, a year alone, and the rows that step no
-    // unit each have a form.
+    // unit are each written.
     ok("after 9999-11", "[9999-12..]", 2);
     ok("after 9999", "[Y10000..]", 2);
     ok("no later than 9999-12", "[..9999-12]", 2);
     ok("no earlier than 9999-12", "[9999-12..]", 2);
     ok("since 9999-12", "9999-12/..", 1);
+    // A month that takes its year from the date beside it is one it writes
+    // (N16), and a text that is EDTF as it stands is not.
+    refused("June or Y17000", NoMatchReason::ImpossibleDate);
+    ok("Y12345-04-12", "Y12345-04-12", 1);
+    ok("no later than Y12345-04", "[..Y12345-04]", 2);
+    refused("before Y12345-04", NoMatchReason::OutOfGrammar);
 }
 
 #[test]

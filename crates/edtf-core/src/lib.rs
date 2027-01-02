@@ -107,8 +107,9 @@ pub fn is_valid(input: &str) -> bool {
 /// A system that supports this level reads the text. The value of the text
 /// can be at a lower level, that of its canonical form: [`Edtf::level`]
 /// answers for the value. The two differ where a text qualifies in parts
-/// what it could qualify as a whole: `?1985` is level 2, and its value, whose
-/// canonical form is `1985?`, level 1.
+/// what it could qualify as a whole (`?1985` is level 2, and its value, whose
+/// canonical form is `1985?`, level 1), and where it writes with a letter a
+/// year that four digits can (`Y1985` is level 1, and its value level 0).
 #[must_use = "the parsed value is not kept: only the text's level, or that it has none, is returned"]
 pub fn level(input: &str) -> Option<u8> {
     parser::parse(input).ok().map(|read| read.level)

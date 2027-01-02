@@ -17,6 +17,9 @@
 //! - Unspecified digits bound to the full set of matching completions; `XXXX`
 //!   is "a four-digit year" (ISO 8601-2 §9.2.1.2 c 4), so it bounds to
 //!   0000-01-01..9999-12-31, and `-XXXX` to -9999-01-01..-0001-12-31.
+//! - A year with significant digits bounds to every year they leave open
+//!   (ISO 8601-2 §4.4.3), and a date under it to those years' days. The years
+//!   of a negative year end at -0001 (§4.4.1.2).
 //! - A season (codes 21-32) bounds to the calendar year it divides, since ISO
 //!   gives it no months; a quarter, quadrimester or semestral (33-41) bounds to
 //!   its months (`docs/spec-notes.md` D12).
@@ -281,42 +284,117 @@ pub(crate) fn completion_span(
     month: Option<DateField>,
     day: Option<DateField>,
 ) -> Option<(BoundDate, BoundDate)> {
+    /// A leap year, which has every day that any year has.
+    const LEAP_YEAR: i64 = 2000;
+
     let in_year = |y| span_in_year(y, month, day);
-    match (year.kind(), year.value()) {
-        (_, Some(value)) => {
-            let Some(kept) = year.significant_digits() else {
-                return in_year(value);
-            };
-            let (first, last) = significant_range(value, kept, year.width())?;
-            let ((earliest, _), (_, latest)) = (in_year(first)?, in_year(last)?);
-            Some((earliest, latest))
-        }
-        (YearKind::Standard { negative, digits }, None) => {
-            let years = matching_years(negative, digits)?;
-            let (earliest, _) = years.clone().find_map(in_year)?;
-            let (_, latest) = years.rev().find_map(in_year)?;
-            Some((earliest, latest))
-        }
-        // Only a four-digit year is masked.
-        (_, None) => None,
+    if let (Some(value), None) = (year.value(), year.significant_digits()) {
+        return in_year(value);
+    }
+    // A day no leap year has is in no year, and the years may be 10^17: with
+    // it refused here, each search below ends by the first leap year it meets.
+    in_year(LEAP_YEAR)?;
+    let mut years = Years::of(year);
+    let (earliest, _) = years.clone().find_map(in_year)?;
+    let (_, latest) = years.by_ref().rev().find_map(in_year)?;
+    Some((earliest, latest))
+}
+
+/// The years a year may be, in order from either end: those its unspecified
+/// digits match, or those its significant digits leave open. A year that is
+/// neither is the one year it names.
+#[derive(Debug, Clone)]
+pub(crate) struct Years {
+    /// The years not yet answered, those the mask does not match among them.
+    range: RangeInclusive<i64>,
+    /// The four digits to match, `None` for any digit.
+    mask: [Option<u8>; 4],
+}
+
+impl Years {
+    /// The years `year` may be.
+    pub(crate) fn of(year: &Year) -> Self {
+        /// Every digit open, which any year matches.
+        const ANY: [Option<u8>; 4] = [None; 4];
+
+        let (negative, digits) = match year.kind() {
+            YearKind::Standard { negative, digits } => (negative, digits),
+            YearKind::Big { value }
+            | YearKind::Exponential {
+                significand: value,
+                exponent: _,
+            } => (value < 0, ANY),
+        };
+        let (smallest, largest, mask) = year.value().map_or_else(
+            || (filled(digits, 0), filled(digits, 9), digits),
+            |value| {
+                let width = year.width();
+                let kept = year.significant_digits().unwrap_or(width);
+                let (low, high) = significant_range(value, kept, width);
+                (low, high, ANY)
+            },
+        );
+        let range = if negative {
+            negative_years(smallest, largest)
+        } else {
+            smallest..=largest
+        };
+        Self { range, mask }
     }
 }
 
-/// The year range denoted by a value with `S<kept>` significant digits
-/// over a `width`-digit form (ISO 8601-2 §4.4.3): keep the leading
-/// `kept` digits, sweep the rest 0..9. A year has at most 18 digits
-/// (decision D30), so the sweep tops out at `10^18 - 1` and fits `i64`;
-/// `None` is a range outside `i64`, or more digits kept than the form has.
-fn significant_range(value: i64, kept: u32, width: u32) -> Option<(i64, i64)> {
-    let modulus = 10_i64.checked_pow(width.checked_sub(kept)?)?;
-    let magnitude = value.checked_abs()?;
-    let low = magnitude.checked_sub(magnitude.rem_euclid(modulus))?;
-    let high = low.checked_add(modulus.checked_sub(1)?)?;
-    if value < 0 {
-        Some((high.checked_neg()?, low.checked_neg()?))
-    } else {
-        Some((low, high))
+impl Iterator for Years {
+    type Item = i64;
+
+    fn next(&mut self) -> Option<i64> {
+        let mask = self.mask;
+        self.range.find(|year| matches_mask(*year, mask))
     }
+}
+
+impl DoubleEndedIterator for Years {
+    fn next_back(&mut self) -> Option<i64> {
+        let mask = self.mask;
+        self.range.rfind(|year| matches_mask(*year, mask))
+    }
+}
+
+/// The years of a negative year whose magnitude runs from `smallest` to
+/// `largest`. A negative year is a number of years before year zero (ISO
+/// 8601-2 §4.4.1.2) and `-0000` is no year (D2), so the last is -0001.
+fn negative_years(smallest: i64, largest: i64) -> RangeInclusive<i64> {
+    // A magnitude is at most 10^18 - 1 (D30), so neither end saturates.
+    largest.saturating_neg()..=smallest.max(1).saturating_neg()
+}
+
+/// The magnitude of four digits, `free` in the place of each open one.
+fn filled(digits: [Option<u8>; 4], free: u8) -> i64 {
+    // Four digits fit `i64`, so no step saturates.
+    digits.iter().fold(0_i64, |leading, digit| {
+        leading
+            .saturating_mul(10)
+            .saturating_add(i64::from(digit.unwrap_or(free)))
+    })
+}
+
+/// Whether the last four digits of `year` are those of `mask`.
+fn matches_mask(year: i64, mask: [Option<u8>; 4]) -> bool {
+    let magnitude = year.unsigned_abs();
+    [1000, 100, 10, 1].iter().zip(mask).all(|(place, digit)| {
+        digit.is_none_or(|d| u64::from(d) == magnitude.div_euclid(*place).rem_euclid(10))
+    })
+}
+
+/// The magnitudes of `value` with `kept` significant digits over a
+/// `width`-digit form (ISO 8601-2 §4.4.3): keep the leading `kept` digits,
+/// sweep the rest 0..9.
+const fn significant_range(value: i64, kept: u32, width: u32) -> (i64, i64) {
+    // A year has at most 18 digits (D30) and at least `kept`, so the sweep
+    // tops out at 10^18 - 1 and no step saturates.
+    let modulus = 10_i64.saturating_pow(width.saturating_sub(kept));
+    let magnitude = value.saturating_abs();
+    let low = magnitude.saturating_sub(magnitude.rem_euclid(modulus));
+    (low, low.saturating_add(modulus.saturating_sub(1)))
 }
 
 /// First and last month a sub-year grouping can touch (docs/spec-notes.md
@@ -337,35 +415,6 @@ const fn grouping_months(code: u8) -> Option<(u8, u8)> {
         41 => (7, 12),
         _ => return None,
     })
-}
-
-/// The years a masked four-digit year matches, in order from either end.
-fn matching_years(
-    negative: bool,
-    digits: [Option<u8>; 4],
-) -> Option<impl DoubleEndedIterator<Item = i64> + Clone> {
-    // The masked positions all 0 give the smallest magnitude, all 9 the
-    // largest.
-    let filled = |free: u8| {
-        digits.iter().try_fold(0_i64, |year, digit| {
-            year.checked_mul(10)?
-                .checked_add(i64::from(digit.unwrap_or(free)))
-        })
-    };
-    let (smallest, largest) = (filled(0)?, filled(9)?);
-    let years = if negative {
-        // `-0000` is no year (D2), so the last before zero is -0001.
-        largest.checked_neg()?..=smallest.max(1).checked_neg()?
-    } else {
-        smallest..=largest
-    };
-    let matches = move |year: &i64| {
-        let magnitude = year.unsigned_abs();
-        [1000, 100, 10, 1].iter().zip(digits).all(|(place, digit)| {
-            digit.is_none_or(|d| u64::from(d) == magnitude.div_euclid(*place).rem_euclid(10))
-        })
-    };
-    Some(years.filter(matches))
 }
 
 /// Earliest and latest day within year `y` matching a date's month and day,
@@ -554,16 +603,7 @@ fn later(a: Bound, b: Bound) -> Bound {
 /// by calling the private function a caller would have to misuse.
 #[cfg(test)]
 mod tests {
-    use super::{BoundDate, grouping_months, last_day, significant_range};
-
-    // The sign split sits exactly at zero: year 0 sweeps upward like any
-    // non-negative year, and a negative year mirrors its magnitude's sweep,
-    // both ends negated, so the range still reads low to high.
-    #[test]
-    fn significant_range_splits_on_the_sign_at_zero() {
-        assert_eq!(significant_range(0, 2, 4), Some((0, 99)));
-        assert_eq!(significant_range(-1985, 2, 4), Some((-1999, -1900)));
-    }
+    use super::{BoundDate, grouping_months, last_day};
 
     // `grouping_months` answers for the 21..=41 codes validation admits;
     // anything else has no months rather than a wrong month pair.

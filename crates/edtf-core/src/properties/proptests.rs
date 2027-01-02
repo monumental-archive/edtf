@@ -20,6 +20,7 @@
 //! asks for a value they refuse fails the test it feeds, with their reason.
 
 use alloc::{
+    format,
     string::{String, ToString as _},
     vec,
     vec::Vec,
@@ -90,14 +91,17 @@ fn mask<const N: usize>(mut digits: [Option<u8>; N], bits: [bool; N]) -> [Option
 /// What the constructors answered for a generated value.
 type Built<T> = Result<T, ValueError>;
 
-/// A year with its significant digits and qualifier.
+/// A year with its significant digits, as many as its form has or fewer, and
+/// its qualifier.
 ///
 /// # Errors
 ///
 /// The rule the arguments break, which means the generator is wrong.
 fn year_of(kind: YearKind, significant_digits: Option<u32>, qualifier: Qualifier) -> Built<Year> {
     let year = Year::new(kind)?;
-    let counted = significant_digits.map_or(Ok(year), |count| year.with_significant_digits(count));
+    let counted = significant_digits.map_or(Ok(year), |asked| {
+        year.with_significant_digits(asked.min(year.width()))
+    });
     Ok(counted?.with_qualifier(qualifier))
 }
 
@@ -163,60 +167,51 @@ fn sig_standard_year() -> impl Strategy<Value = Built<Year>> {
     )
 }
 
-/// `Y`-prefixed year: |value| > 9999, significant digits within the digit
-/// count.
-#[expect(
-    clippy::arithmetic_side_effects,
-    reason = "the magnitude has at most 13 digits, far inside i64"
-)]
+/// A whole number above zero with at most 13 digits, as often one a four-digit
+/// year can write as one beyond it.
+fn magnitude() -> impl Strategy<Value = i64> {
+    prop_oneof![1_i64..=9999, 10_000_i64..=9_999_999_999_999]
+}
+
+/// `Y`-prefixed year of any value.
 fn big_year() -> impl Strategy<Value = Built<Year>> {
     (
-        10_000_i64..=9_999_999_999_999,
+        magnitude(),
         any::<bool>(),
         option::of(1_u32..=13),
         qualifier(),
     )
         .prop_map(|(magnitude, negative, count, qualifier)| {
-            let digit_count = magnitude.ilog10() + 1;
+            let value = with_sign(magnitude, negative);
+            year_of(YearKind::Big { value }, count, qualifier)
+        })
+}
+
+/// `Y…E…` year of any value.
+fn exp_year() -> impl Strategy<Value = Built<Year>> {
+    (
+        1_i64..=999_999,
+        any::<bool>(),
+        1_u32..=12,
+        option::of(1_u32..=18),
+        qualifier(),
+    )
+        .prop_map(|(magnitude, negative, exponent, count, qualifier)| {
+            let significand = with_sign(magnitude, negative);
             year_of(
-                YearKind::Big {
-                    value: if negative { -magnitude } else { magnitude },
+                YearKind::Exponential {
+                    significand,
+                    exponent,
                 },
-                count.map(|asked| asked.min(digit_count)),
+                count,
                 qualifier,
             )
         })
 }
 
-/// `Y…E…` year: non-zero significand, |value| > 9999, significant digits
-/// within significand digits + exponent.
-#[expect(
-    clippy::arithmetic_side_effects,
-    reason = "a six-digit significand and an exponent up to 12 stay far inside i128"
-)]
-fn exp_year() -> impl Strategy<Value = Built<Year>> {
-    (
-        1_i64..=999_999,
-        any::<bool>(),
-        0_u32..=12,
-        option::of(1_u32..=18),
-        qualifier(),
-    )
-        .prop_filter(
-            "|value| must exceed 9999",
-            |&(magnitude, _, exponent, _, _)| i128::from(magnitude) * 10_i128.pow(exponent) > 9999,
-        )
-        .prop_map(|(magnitude, negative, exponent, count, qualifier)| {
-            let digit_count = magnitude.ilog10() + 1 + exponent;
-            year_of(
-                YearKind::Exponential {
-                    significand: if negative { -magnitude } else { magnitude },
-                    exponent,
-                },
-                count.map(|asked| asked.min(digit_count)),
-                qualifier,
-            )
-        })
+/// A year of any form with every digit written.
+fn written_year() -> impl Strategy<Value = Built<Year>> {
+    prop_oneof![sig_standard_year(), big_year(), exp_year()]
 }
 
 /// A concrete, valid calendar (year, month, day) triple.
@@ -227,19 +222,18 @@ fn ymd() -> impl Strategy<Value = (u16, u8, u8)> {
     })
 }
 
-fn year_only_date() -> impl Strategy<Value = Built<Date>> {
-    prop_oneof![
-        4 => standard_year(),
-        1 => sig_standard_year(),
-        1 => big_year(),
-        1 => exp_year(),
-    ]
-    .prop_map(|year| Date::new(year?, None, None))
+/// A year of any form, its digits written or not.
+fn any_year() -> impl Strategy<Value = Built<Year>> {
+    prop_oneof![4 => standard_year(), 3 => written_year()]
 }
 
-/// Standard year plus an explicit sub-year grouping code 21-41 (no day).
+fn year_only_date() -> impl Strategy<Value = Built<Date>> {
+    any_year().prop_map(|year| Date::new(year?, None, None))
+}
+
+/// A year of any form plus an explicit sub-year grouping code 21-41 (no day).
 fn season_date() -> impl Strategy<Value = Built<Date>> {
-    (standard_year(), 21_u8..=41, qualifier()).prop_map(|(year, code, qualifier)| {
+    (any_year(), 21_u8..=41, qualifier()).prop_map(|(year, code, qualifier)| {
         Date::new(year?, Some(field_of(field_digits(code), qualifier)?), None)
     })
 }
@@ -268,13 +262,43 @@ fn month_day_date() -> impl Strategy<Value = Built<Date>> {
         )
 }
 
+/// A month and a day of the year `year` states, which are valid in it.
+fn day_in(year: &Year, month: u8, day: u8) -> u8 {
+    let leap = year.value().is_some_and(is_leap);
+    day.min(last_day(month, leap))
+}
+
+/// Year-month or year-month-day under a year of any form with every digit
+/// written. The day is one of the year as stated, which is among the years its
+/// significant digits leave open, so every mask of it is valid (D11).
+fn written_year_date() -> impl Strategy<Value = Built<Date>> {
+    (
+        (written_year(), 1_u8..=12, 1_u8..=31),
+        any::<bool>(),
+        any::<[bool; 2]>(),
+        any::<[bool; 2]>(),
+        (qualifier(), qualifier()),
+    )
+        .prop_map(|((built, m, asked), with_day, mbits, dbits, (mq, dq))| {
+            let year = built?;
+            let d = day_in(&year, m, asked);
+            let day = with_day.then(|| field_of(mask(field_digits(d), dbits), dq));
+            Date::new(
+                year,
+                Some(field_of(mask(field_digits(m), mbits), mq)?),
+                day.transpose()?,
+            )
+        })
+}
+
 /// Any date. On the heap, since most of the other strategies hold several: by
 /// value, two of `edtf` all but fill the stack of a test's thread.
 fn date() -> BoxedStrategy<Built<Date>> {
     prop_oneof![
         2 => year_only_date(),
         1 => season_date(),
-        4 => month_day_date(),
+        3 => month_day_date(),
+        2 => written_year_date(),
     ]
     .boxed()
 }
@@ -314,11 +338,18 @@ fn time() -> impl Strategy<Value = Built<Time>> {
     })
 }
 
-/// A date-time: a plain, complete, unqualified date, its year possibly
-/// negative, and a time of day.
+/// A date-time: a complete, unqualified date with every digit written, under
+/// a year of any form, and a time of day.
 fn datetime() -> impl Strategy<Value = Built<DateTime>> {
-    (ymd(), any::<bool>(), time()).prop_map(|((y, m, d), negative, time)| {
-        DateTime::new(plain_date(signed(y, negative), m, d, 2)?, time?)
+    let any_form = prop_oneof![
+        plain_year().prop_map(Year::from_value),
+        written_year().prop_map(|built| Ok(built?.with_qualifier(Qualifier::default()))),
+    ];
+    (any_form, 1_u8..=12, 1_u8..=31, time()).prop_map(|(built, m, asked, time)| {
+        let year = built?;
+        let day = DateField::from_value(day_in(&year, m, asked))?;
+        let date = Date::new(year, Some(DateField::from_value(m)?), Some(day))?;
+        DateTime::new(date, time?)
     })
 }
 
@@ -354,7 +385,7 @@ fn interval() -> impl Strategy<Value = Built<Interval>> {
 
 /// A concrete, unqualified, unmasked date at the given precision
 /// (0 = year, 1 = month, 2 = day) — the only shape of a range's end that
-/// expands (D27). Years may be negative (never -0000).
+/// expands (D27).
 ///
 /// # Errors
 ///
@@ -365,39 +396,53 @@ fn plain_date(y: i64, m: u8, d: u8, precision: u8) -> Built<Date> {
     Date::new(Year::from_value(y)?, month.transpose()?, day.transpose()?)
 }
 
-/// A year with its sign.
-#[expect(
-    clippy::arithmetic_side_effects,
-    reason = "the negation of a u16 fits i64"
-)]
+/// A magnitude with its sign.
+const fn with_sign(magnitude: i64, negative: bool) -> i64 {
+    if negative {
+        magnitude.saturating_neg()
+    } else {
+        magnitude
+    }
+}
+
+/// A year up to 9999 with its sign.
 fn signed(year: u16, negative: bool) -> i64 {
-    let magnitude = i64::from(year);
-    if negative { -magnitude } else { magnitude }
+    with_sign(i64::from(year), negative)
+}
+
+/// The value of a year, as often one of four digits as one beyond them.
+fn plain_year() -> impl Strategy<Value = i64> {
+    prop_oneof![
+        -9999_i64..=9999,
+        (magnitude(), any::<bool>()).prop_map(|(year, negative)| with_sign(year, negative)),
+    ]
+}
+
+/// A year's value and a month and day of it.
+fn plain_ymd() -> impl Strategy<Value = (i64, u8, u8)> {
+    (plain_year(), 1_u8..=12, 1_u8..=31)
+        .prop_map(|(y, m, asked)| (y, m, asked.min(last_day(m, is_leap(y)))))
 }
 
 /// A span that expands (D27): both ends concrete, unqualified, non-season,
 /// same-precision, compare-and-swapped into order at that precision.
 fn expanding_span() -> impl Strategy<Value = Built<RangeSpan>> {
-    (ymd(), ymd(), any::<(bool, bool)>(), 0_u8..=2).prop_map(
-        |((y1, m1, d1), (y2, m2, d2), (neg1, neg2), precision)| {
-            let one = (signed(y1, neg1), m1, d1);
-            let other = (signed(y2, neg2), m2, d2);
-            let key = |(y, m, d): (i64, u8, u8)| match precision {
-                0 => (y, 0, 0),
-                1 => (y, m, 0),
-                _ => (y, m, d),
-            };
-            let (first, last) = if key(one) <= key(other) {
-                (one, other)
-            } else {
-                (other, one)
-            };
-            RangeSpan::new(
-                plain_date(first.0, first.1, first.2, precision)?.into(),
-                plain_date(last.0, last.1, last.2, precision)?.into(),
-            )
-        },
-    )
+    (plain_ymd(), plain_ymd(), 0_u8..=2).prop_map(|(one, other, precision)| {
+        let key = |(y, m, d): (i64, u8, u8)| match precision {
+            0 => (y, 0, 0),
+            1 => (y, m, 0),
+            _ => (y, m, d),
+        };
+        let (first, last) = if key(one) <= key(other) {
+            (one, other)
+        } else {
+            (other, one)
+        };
+        RangeSpan::new(
+            plain_date(first.0, first.1, first.2, precision)?.into(),
+            plain_date(last.0, last.1, last.2, precision)?.into(),
+        )
+    })
 }
 
 /// What a `..` applies to: any date, or a date and time (ISO 8601-2 6.3).
@@ -622,6 +667,8 @@ fn mutated_valid_input() -> impl Strategy<Value = String> {
         "2004-06~-11",
         "?2004-06-~11",
         "Y3388E2S3",
+        "~Y12345S3-04-12?",
+        "1950S2-04-12",
         "156X-12-25",
         "1985-04-12T23:20:30+04:30",
         "..2004-06-01/2004-06-20..",
@@ -645,8 +692,77 @@ fn mutated_valid_input() -> impl Strategy<Value = String> {
     })
 }
 
+/// A `Y` year of any value as a text, with what may stand around it: an
+/// exponent, significant digits, a qualifier on each side, and a month or a
+/// sub-year code, and a day, after it.
+fn prefixed_year_text() -> impl Strategy<Value = String> {
+    const QUALIFIERS: [&str; 4] = ["", "?", "~", "%"];
+    (
+        (magnitude(), any::<bool>()),
+        option::of(1_u32..=5),
+        option::of(1_u32..=18),
+        (select(&QUALIFIERS), select(&QUALIFIERS)),
+        option::of((1_u8..=41, option::of(1_u8..=31))),
+    )
+        .prop_map(|((year, negative), exponent, count, (left, right), rest)| {
+            let value = with_sign(year, negative);
+            let power = exponent.map_or_else(String::new, |tens| format!("E{tens}"));
+            let digits = count.map_or_else(String::new, |kept| format!("S{kept}"));
+            let after = match rest {
+                None => String::new(),
+                Some((month, None)) => format!("-{month:02}"),
+                Some((month, Some(day))) => format!("-{month:02}-{day:02}"),
+            };
+            format!("{left}Y{value}{power}{digits}{right}{after}")
+        })
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(2048))]
+
+    /// A letter-prefixed year keeps every rule, whatever its value is and
+    /// whatever stands around it.
+    #[test]
+    fn a_prefixed_year_keeps_every_rule(input in prefixed_year_text()) {
+        check(&input);
+    }
+
+    /// A `Y` text is the year of its value, and its `S` counts the digits it
+    /// writes: each one not counted is free (4.7.2, 4.7.4).
+    #[test]
+    fn a_prefixed_year_is_the_year_it_writes(
+        (year, negative) in (magnitude(), any::<bool>()),
+        dropped in 0_usize..=13,
+    ) {
+        let digits = year.to_string();
+        let kept = digits.len().saturating_sub(dropped).max(1);
+        let sign = if negative { "-" } else { "" };
+        let plain = Edtf::parse(&format!("Y{sign}{digits}"));
+        let stated = Date::new(
+            Year::from_value(with_sign(year, negative)).expect("a year in range"),
+            None,
+            None,
+        );
+        prop_assert_eq!(plain, Ok(Edtf::Date(stated.expect("a year is a date"))));
+
+        let counted = Edtf::parse(&format!("Y{sign}{digits}S{kept}")).expect("a year and a count");
+        let ends = ['0', '9'].map(|free| {
+            let filled: String = digits
+                .char_indices()
+                .map(|(place, digit)| if place < kept { digit } else { free })
+                .collect();
+            with_sign(filled.parse().expect("digits"), negative)
+        });
+        let bounds = counted.bounds();
+        let (first, last) = (ends.into_iter().min(), ends.into_iter().max());
+        prop_assert_eq!(
+            (bounds.earliest, bounds.latest),
+            (
+                Bound::Date(BoundDate::new(first.expect("two"), 1, 1).expect("a day")),
+                Bound::Date(BoundDate::new(last.expect("two"), 12, 31).expect("a day")),
+            )
+        );
+    }
 
     /// Strings of the grammar's own characters keep every rule.
     #[test]
@@ -715,6 +831,45 @@ proptest! {
         let got: Vec<Edtf> = set.values().expect("a set of dates enumerates").collect();
         let want: Vec<Edtf> = dates.into_iter().map(Edtf::Date).collect();
         prop_assert_eq!(got, want, "{}", set);
+    }
+
+    /// The digits of a four-digit year that are not significant are any digit,
+    /// as unspecified ones are (4.4.3, 4.6.3): a date under `1950S2` has the
+    /// bounds and the values of the same date under `19XX`.
+    #[test]
+    fn significant_digits_leave_the_others_unspecified(
+        ((y, m, d), negative) in (ymd(), any::<bool>()),
+        kept in 1_usize..=4,
+        code in option::of(prop_oneof![2 => Just(None), 1 => (21_u8..=41).prop_map(Some)]),
+        (mbits, dbits) in any::<([bool; 2], [bool; 2])>(),
+    ) {
+        let counted = year_of(
+            standard_kind(y, negative, [false; 4]),
+            u32::try_from(kept).ok(),
+            Qualifier::default(),
+        );
+        let open = [0_usize, 1, 2, 3].map(|place| place >= kept);
+        let masked = year_of(standard_kind(y, negative, open), None, Qualifier::default());
+        let field = |digits| field_of(digits, Qualifier::default()).expect("two digits");
+        // A year, a year and a sub-year code, or a date with masks of its own.
+        let (month, day) = match code {
+            None => (None, None),
+            Some(Some(grouping)) => (Some(field(field_digits(grouping))), None),
+            Some(None) => (
+                Some(field(mask(field_digits(m), mbits))),
+                Some(field(mask(field_digits(d), dbits))),
+            ),
+        };
+        let [one, other] = [counted, masked].map(|year| {
+            Edtf::Date(
+                Date::new(year.expect("a year"), month, day).expect("a date"),
+            )
+        });
+        prop_assert_eq!(one.bounds(), other.bounds(), "{} and {}", one, other);
+        let values = |date: &Edtf| -> Vec<Edtf> {
+            date.values().expect("a date enumerates").take(VALUES_CAP).collect()
+        };
+        prop_assert_eq!(values(&one), values(&other), "{} and {}", one, other);
     }
 
     /// Mask completions equal brute-force enumeration of the whole digit

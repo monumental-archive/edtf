@@ -1036,6 +1036,11 @@ fn a_year_of_fewer_significant_digits_is_no_one_year() {
     ok("June or 1950S4", "[1950-06,1950S4]");
     ok("1950S4 - 60", "1950S4/1960");
     ambiguous("winter 1941 - 1942S4", &["1941-24", "1941-24/1942S4"]);
+    // A season is one of that year's too (N13).
+    ambiguous("1915S4 - 21", &["1915S4-21", "1915S4/1921"]);
+    // So a month and a day under it are of that year, and under fewer
+    // digits of any: the first 31 December is that of 1900.
+    ok("before 1950S2-12-31", "[..1900-12-30]");
 }
 
 /// A range is reversed by the days each side can be (D18), and refused as an

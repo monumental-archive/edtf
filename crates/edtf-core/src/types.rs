@@ -65,10 +65,12 @@ impl ValueError {
     pub(crate) const NEGATIVE_ZERO: &'static str = "-0000 is not a valid year";
     /// D30: one supported year range.
     pub(crate) const YEAR_RANGE: &'static str = "year out of supported range";
-    /// D1: a `Y` year is one no four-digit year can spell.
-    pub(crate) const Y_TOO_SMALL: &'static str = "Y-prefixed years require |year| > 9999";
-    /// ISO 8601-2 4.7.3: a significand of zero denotes no year.
-    pub(crate) const EXPONENT_ZERO: &'static str = "exponential year significand cannot be zero";
+    /// ISO 8601-2 4.7.2: `[negi]` is a positive or a negative integer.
+    pub(crate) const Y_ZERO: &'static str = "a Y-prefixed year cannot be zero";
+    /// ISO 8601-2 4.4.2: a significand is `[negi]`, which is never zero.
+    pub(crate) const SIGNIFICAND_ZERO: &'static str = "exponential year significand cannot be zero";
+    /// ISO 8601-2 4.4.2: an exponent is `[i]`, a positive integer.
+    pub(crate) const EXPONENT_ZERO: &'static str = "exponential year exponent cannot be zero";
     /// ISO 8601-2 4.4.3: `S` is a precision on known digits.
     pub(crate) const SIGNIFICANT_MASKED: &'static str =
         "significant digits cannot combine with unspecified digits";
@@ -80,11 +82,6 @@ impl ValueError {
         "significant digits exceed the year's digit count";
     /// A month or day digit outside 0-9.
     pub(crate) const FIELD_DIGIT: &'static str = "date field digits must be 0-9";
-    /// ISO 8601-2 4.4.3: a significant-digit year has no month or day.
-    pub(crate) const SIGNIFICANT_YEAR_ONLY: &'static str =
-        "significant-digit years are year-precision only";
-    /// ISO 8601-2 4.7.2: a `Y` year has no month or day.
-    pub(crate) const Y_YEAR_ONLY: &'static str = "Y-prefixed years are year-precision only";
     /// A day is a day of some month.
     pub(crate) const DAY_WITHOUT_MONTH: &'static str = "a day requires a month";
     /// A month is a calendar month or a sub-year code (ISO 8601-2 4.8).
@@ -105,9 +102,9 @@ impl ValueError {
     pub(crate) const LEAP_SECOND: &'static str = "second 60 must fall at 23:59:60 UTC";
     /// An hours-only shift (`±hh`) has no minutes to spell.
     pub(crate) const SHIFT_HOURS_ONLY: &'static str = "an hours-only time shift has no minutes";
-    /// A.4.3: a date-time's date is a plain, complete, unqualified date.
+    /// A.4.3: a date-time's date is complete, unqualified and unmasked.
     pub(crate) const DATETIME_DATE: &'static str =
-        "a date-time's date must be a complete, unqualified YYYY-MM-DD date";
+        "a date-time's date must be complete, unqualified and without unspecified digits";
     /// D6: an interval has at least one dated end.
     pub(crate) const INTERVAL_UNDATED: &'static str = "interval needs at least one dated endpoint";
     /// D18: an interval's end does not precede its start.
@@ -180,8 +177,9 @@ impl Qualifier {
 
 /// The three syntactic forms a calendar year can take.
 ///
-/// A description, not a value: [`Year::new`] checks one and [`Year::kind`]
-/// reads one back.
+/// A description, not a value: [`Year::new`] builds the year one describes,
+/// and [`Year::kind`] gives the form of a year, which is four digits wherever
+/// those can write its value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_enums,
@@ -196,16 +194,18 @@ pub enum YearKind {
         /// The four digits, most significant first; `None` is an `X`.
         digits: [Option<u8>; 4],
     },
-    /// `Y`-prefixed year beyond ±9999 (ISO 8601-2 §4.7.2).
+    /// `Y`-prefixed year (ISO 8601-2 §4.7.2). That of a [`Year`] is beyond
+    /// ±9999.
     Big {
         /// The signed year value.
         value: i64,
     },
-    /// `Y…E…` exponential year (ISO 8601-2 §4.7.3).
+    /// `Y…E…` exponential year (ISO 8601-2 §4.7.3). That of a [`Year`] is
+    /// beyond ±9999.
     Exponential {
         /// Signed significand; the year is `significand × 10^exponent`.
         significand: i64,
-        /// Power-of-ten exponent.
+        /// Power-of-ten exponent, 1 or more.
         exponent: u32,
     },
 }
@@ -224,15 +224,26 @@ pub struct Year {
 }
 
 impl Year {
-    /// A year of the given form, unqualified and without significant digits.
+    /// The year `kind` describes, unqualified and without significant digits.
+    ///
+    /// A `Y` year within ±9999 is the four-digit year of its value, the form
+    /// ISO 8601-2 §4.7.2 recommends there, so [`Year::kind`] answers
+    /// [`YearKind::Standard`] for it.
+    ///
+    /// ```
+    /// use edtf_core::{Year, YearKind};
+    ///
+    /// let prefixed = Year::new(YearKind::Big { value: 1985 });
+    /// assert_eq!(prefixed, Year::from_value(1985));
+    /// ```
     ///
     /// # Errors
     ///
-    /// [`ValueError`] when a digit is outside 0-9, the year is `-0000`, a
-    /// significand is zero, or a `Y` year's value is not beyond ±9999 or is
-    /// past the supported range (decision D30).
+    /// [`ValueError`] when a digit is outside 0-9, the year is `-0000`, a `Y`
+    /// year, a significand or an exponent is zero, or a year is past the
+    /// supported range (decision D30).
     pub fn new(kind: YearKind) -> Result<Self, ValueError> {
-        let value = match kind {
+        match kind {
             YearKind::Standard { negative, digits } => {
                 // Four digits fit `i64`, so only an `X` leaves no magnitude.
                 let mut magnitude = Some(0_i64);
@@ -244,37 +255,52 @@ impl Year {
                         leading.checked_mul(10)?.checked_add(i64::from(d))
                     });
                 }
-                match (negative, magnitude) {
+                let value = match (negative, magnitude) {
                     (true, Some(0)) => return Err(ValueError::new(ValueError::NEGATIVE_ZERO)),
                     (true, Some(before_zero)) => before_zero.checked_neg(),
                     (true, None) | (false, _) => magnitude,
-                }
+                };
+                Ok(Self::plain(kind, value))
             }
-            YearKind::Big { value } => Some(y_value(value)?),
+            YearKind::Big { value: 0 } => Err(ValueError::new(ValueError::Y_ZERO)),
+            YearKind::Big { value } => Self::from_value(value),
+            YearKind::Exponential {
+                significand: 0,
+                exponent: _,
+            } => Err(ValueError::new(ValueError::SIGNIFICAND_ZERO)),
+            YearKind::Exponential {
+                significand: _,
+                exponent: 0,
+            } => Err(ValueError::new(ValueError::EXPONENT_ZERO)),
             YearKind::Exponential {
                 significand,
                 exponent,
             } => {
-                if significand == 0 {
-                    return Err(ValueError::new(ValueError::EXPONENT_ZERO));
-                }
-                let product = 10_i64
+                let written_out = 10_i64
                     .checked_pow(exponent)
-                    .and_then(|p| significand.checked_mul(p))
-                    .ok_or(ValueError::new(ValueError::YEAR_RANGE))?;
-                Some(y_value(product)?)
+                    .and_then(|power| significand.checked_mul(power))
+                    .ok_or(ValueError::new(ValueError::YEAR_RANGE))
+                    .and_then(Self::from_value)?;
+                Ok(match written_out.kind {
+                    YearKind::Standard {
+                        negative: _,
+                        digits: _,
+                    } => written_out,
+                    YearKind::Big { value: _ }
+                    | YearKind::Exponential {
+                        significand: _,
+                        exponent: _,
+                    } => Self {
+                        kind,
+                        ..written_out
+                    },
+                })
             }
-        };
-        Ok(Self {
-            kind,
-            value,
-            significant_digits: None,
-            qualifier: Qualifier::default(),
-        })
+        }
     }
 
-    /// The year `value` in the one form that spells it: four digits within
-    /// ±9999, `Y`-prefixed beyond (ISO 8601-2 §4.7.2).
+    /// The year `value` in its canonical form: four digits within ±9999,
+    /// `Y`-prefixed beyond (ISO 8601-2 §4.7.2).
     ///
     /// # Errors
     ///
@@ -287,8 +313,23 @@ impl Year {
                 negative: value < 0,
                 digits: [digit(1000), digit(100), digit(10), digit(1)],
             })
+        } else if (-MAX_YEAR_MAGNITUDE..=MAX_YEAR_MAGNITUDE).contains(&value) {
+            Ok(Self::plain(YearKind::Big { value }, Some(value)))
         } else {
-            Self::new(YearKind::Big { value })
+            Err(ValueError::new(ValueError::YEAR_RANGE))
+        }
+    }
+
+    /// A year of a checked form and its value, and nothing more.
+    const fn plain(kind: YearKind, value: Option<i64>) -> Self {
+        Self {
+            kind,
+            value,
+            significant_digits: None,
+            qualifier: Qualifier {
+                uncertain: false,
+                approximate: false,
+            },
         }
     }
 
@@ -320,6 +361,28 @@ impl Year {
             significant_digits: Some(count),
             ..self
         })
+    }
+
+    /// This year with the first `count` digits of its value significant, as an
+    /// `S` after a `Y` counts them (ISO 8601-2 §4.7.4 b, c).
+    ///
+    /// A four-digit year writes zeros before a smaller value, and each counts
+    /// as one digit more: `Y12S1` is `0012S3`, and both are 0010 to 0019.
+    ///
+    /// # Errors
+    ///
+    /// [`ValueError`] when `count` is zero or more than the digits of the
+    /// year's value. A masked year has no value, and so no digit of one.
+    pub(crate) fn with_significant_digits_of_value(self, count: u32) -> Result<Self, ValueError> {
+        let digits = self
+            .value
+            .map_or(0, |value| decimal_digits(value.unsigned_abs()));
+        if !(1..=digits).contains(&count) {
+            return Err(ValueError::new(ValueError::SIGNIFICANT_COUNT));
+        }
+        // At most three zeros lead a four-digit year, so no step saturates.
+        let leading_zeros = self.width().saturating_sub(digits);
+        self.with_significant_digits(count.saturating_add(leading_zeros))
     }
 
     /// This year with its qualifier replaced by `qualifier`.
@@ -400,22 +463,6 @@ impl Year {
             | (_, None) => 4,
         }
     }
-}
-
-/// A `Y` year's value, checked against the one supported range (D30) and
-/// against the four-digit range it must lie beyond (D1).
-///
-/// # Errors
-///
-/// [`ValueError`] naming whichever of the two ranges `value` misses.
-fn y_value(value: i64) -> Result<i64, ValueError> {
-    if !(-MAX_YEAR_MAGNITUDE..=MAX_YEAR_MAGNITUDE).contains(&value) {
-        return Err(ValueError::new(ValueError::YEAR_RANGE));
-    }
-    if (-9999..=9999).contains(&value) {
-        return Err(ValueError::new(ValueError::Y_TOO_SMALL));
-    }
-    Ok(value)
 }
 
 /// Number of decimal digits in `v` (at least one, for zero).
@@ -530,18 +577,17 @@ impl Date {
     ///
     /// # Errors
     ///
-    /// [`ValueError`] when a `Y` or significant-digit year carries a month,
-    /// a day has no month, the month is neither 01-12 nor a sub-year code
-    /// 21-41 (a masked month must match a calendar month, D14), a sub-year
-    /// code carries a day, or no completion of the components is a real
-    /// calendar day (D11).
+    /// [`ValueError`] when a day has no month, the month is neither 01-12 nor
+    /// a sub-year code 21-41 (a masked month must match a calendar month,
+    /// D14), a sub-year code carries a day, or no completion of the components
+    /// is a real calendar day (D11).
     pub fn new(
         year: Year,
         month: Option<DateField>,
         day: Option<DateField>,
     ) -> Result<Self, ValueError> {
         if let Some(m) = month {
-            Self::check_month(&year, m)?;
+            Self::check_month(m)?;
         }
         match (month, day) {
             (None, Some(_)) => return Err(ValueError::new(ValueError::DAY_WITHOUT_MONTH)),
@@ -560,29 +606,16 @@ impl Date {
         })
     }
 
-    /// The month rules a date checks before its day: only a four-digit year
-    /// without significant digits has months, and a month is 01-12, a sub-year
-    /// code 21-41, or a mask matching some calendar month (D14).
+    /// The month rules a date checks before its day: a month is 01-12, a
+    /// sub-year code 21-41, or a mask matching some calendar month (D14).
     ///
     /// The parser asks this of a refused date, to place a month error at the
     /// month.
     ///
     /// # Errors
     ///
-    /// [`ValueError`] naming the month rule `m` breaks under `year`.
-    pub(crate) fn check_month(year: &Year, m: DateField) -> Result<(), ValueError> {
-        if !matches!(
-            year.kind,
-            YearKind::Standard {
-                negative: _,
-                digits: _
-            }
-        ) {
-            return Err(ValueError::new(ValueError::Y_YEAR_ONLY));
-        }
-        if year.significant_digits.is_some() {
-            return Err(ValueError::new(ValueError::SIGNIFICANT_YEAR_ONLY));
-        }
+    /// [`ValueError`] naming the month rule `m` breaks.
+    pub(crate) fn check_month(m: DateField) -> Result<(), ValueError> {
         match m.value() {
             Some(v) if !((1..=12).contains(&v) || (21..=41).contains(&v)) => {
                 Err(ValueError::new(ValueError::MONTH_RANGE))
@@ -854,11 +887,9 @@ impl DateTime {
     ///
     /// # Errors
     ///
-    /// [`ValueError`] unless `date` is a plain, complete, unqualified
-    /// `YYYY-MM-DD` date: a four-digit year, negative or not (D17), a
-    /// calendar month and a day, no unspecified digit and no qualifier.
+    /// [`ValueError`] unless `date` is complete, with no unspecified digit
+    /// and no qualifier. Its year may take any form a year has (D1, D17).
     pub fn new(date: Date, time: Time) -> Result<Self, ValueError> {
-        // Only a four-digit year carries a day, so the precision tells both.
         let plain = date.precision() == Precision::Day
             && !date.has_unspecified()
             && !date.is_uncertain()
@@ -1498,15 +1529,42 @@ mod tests {
         assert_eq!(date, Err(ValueError::new(ValueError::SUB_YEAR_DAY)));
     }
 
-    /// Only a four-digit year carries a month, so a `Y` year has no leap
-    /// day, one divisible by 400 included.
+    /// A `Y` year's February ends by the one leap rule.
     #[test]
-    fn a_y_year_has_no_leap_day() {
-        let date = Date::new(
-            Year::new(YearKind::Big { value: 20_000 }).expect("a year beyond 9999"),
-            DateField::from_value(2).ok(),
-            DateField::from_value(29).ok(),
+    fn a_y_year_has_its_own_leap_day() {
+        let leap_day = |value| {
+            Date::new(
+                Year::new(YearKind::Big { value })?,
+                DateField::from_value(2).ok(),
+                DateField::from_value(29).ok(),
+            )
+            .map(drop)
+        };
+        assert_eq!(leap_day(20_000), Ok(()));
+        assert_eq!(
+            leap_day(12_345),
+            Err(ValueError::new(ValueError::DAY_RANGE))
         );
-        assert_eq!(date, Err(ValueError::new(ValueError::Y_YEAR_ONLY)));
+    }
+
+    /// An `S` after a `Y` counts the digits of the value alone, and a masked
+    /// year has no value to count.
+    #[test]
+    fn significant_digits_of_a_value_leave_out_leading_zeros() {
+        let counted =
+            |year: Result<Year, ValueError>, count| year?.with_significant_digits_of_value(count);
+        let twelve = Year::from_value(12);
+        let refused = Err(ValueError::new(ValueError::SIGNIFICANT_COUNT));
+        assert_eq!(
+            counted(twelve, 1),
+            twelve.and_then(|y| y.with_significant_digits(3))
+        );
+        assert_eq!(counted(twelve, 0), refused);
+        assert_eq!(counted(twelve, 3), refused);
+        let masked = Year::new(YearKind::Standard {
+            negative: false,
+            digits: [None; 4],
+        });
+        assert_eq!(counted(masked, 1), refused);
     }
 }
