@@ -343,6 +343,157 @@ fn century_parts_are_decade_rounded_one_of_ranges() {
     ok("early 2nd century BC", "[-0199..-0170]", 2);
 }
 
+/// N1: every wording of each part, a quarter among them, and a part word
+/// before a shorter period, which is dropped and noted.
+#[test]
+fn a_part_of_a_century_reads_in_every_wording() {
+    for (input, expected) in [
+        ("beginning of the 19th century", "[1800..1829]"),
+        ("beginning of the 20th century", "[1900..1929]"),
+        ("start of the 19th century", "[1800..1829]"),
+        ("start of 19th century", "[1800..1829]"),
+        ("middle of the 19th century", "[1830..1869]"),
+        ("end of the 19th century", "[1870..1899]"),
+        ("end of 19th century", "[1870..1899]"),
+        ("first half of the 19th century", "[1800..1849]"),
+        ("1st half of the 19th century", "[1800..1849]"),
+        ("2nd half of the 19th century", "[1850..1899]"),
+        ("2nd half of 19th century", "[1850..1899]"),
+        ("first quarter of the 19th century", "[1800..1824]"),
+        ("1st quarter of the 19th century", "[1800..1824]"),
+        ("second quarter of the 19th century", "[1825..1849]"),
+        ("2nd quarter of the 19th century", "[1825..1849]"),
+        ("third quarter of the 19th century", "[1850..1874]"),
+        ("3rd quarter of the 19th century", "[1850..1874]"),
+        ("fourth quarter of the 19th century", "[1875..1899]"),
+        ("4th quarter of 19th century", "[1875..1899]"),
+        ("last quarter of the 19th century", "[1875..1899]"),
+    ] {
+        ok(input, expected, 2);
+        assert_eq!(notes_of(input), [Note::CenturyPart], "{input:?}");
+    }
+    // A quarter takes an era and a qualifier as every part does.
+    ok("last quarter of the 2nd century BC", "[-0124..-0100]", 2);
+    ok(
+        "circa first quarter of the 19th century",
+        "[1800~..1824~]",
+        2,
+    );
+    for (input, expected, level) in [
+        ("early 1850s", "185X", 1),
+        ("early 1850", "1850", 0),
+        ("mid-1850", "1850", 0),
+        ("end of 1850", "1850", 0),
+        ("beginning of 1850", "1850", 0),
+        ("first half of the 1850s", "185X", 1),
+        ("early June 1940", "1940-06", 0),
+        ("end of June 1940", "1940-06", 0),
+        ("first half of June 1940", "1940-06", 0),
+        ("last quarter of June 1940", "1940-06", 0),
+    ] {
+        ok(input, expected, level);
+        assert_eq!(notes_of(input), [Note::ModifierDropped], "{input:?}");
+    }
+    // Two parts of one period read as their spelled-out form does.
+    for (input, whole, expected, level) in [
+        (
+            "mid to late 1850s",
+            "mid 1850s to late 1850s",
+            "185X/185X",
+            1,
+        ),
+        ("mid or late 1850s", "mid 1850s or late 1850s", "185X", 1),
+        (
+            "early to mid 1850",
+            "early 1850 to mid 1850",
+            "1850/1850",
+            0,
+        ),
+        (
+            "early or mid June 1940",
+            "early June 1940 or mid June 1940",
+            "1940-06",
+            0,
+        ),
+        (
+            "first to last quarter of the 19th century",
+            "first quarter of the 19th century to last quarter of the 19th century",
+            "18XX/18XX",
+            1,
+        ),
+        (
+            "beginning or end of the 19th century",
+            "beginning of the 19th century or end of the 19th century",
+            "[1800..1829,1870..1899]",
+            2,
+        ),
+    ] {
+        ok(input, expected, level);
+        assert_eq!(normalize(input), normalize(whole), "{input:?}");
+    }
+    for input in [
+        "fifth quarter of the 19th century",
+        "turn of the 20th century",
+        // ISO 8601-2 4.8.1 names a half and a quarter of a year exactly.
+        "the first half of 1939",
+        "second half 1940",
+        "fourth quarter of 1940",
+        "first or second half of 1939",
+        "first to second half of 1939",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
+/// N1: where the last item of a list is a range, its start says what the part
+/// before it is of, and not its end.
+#[test]
+fn a_part_before_a_range_is_of_the_period_that_starts_it() {
+    for (input, whole, expected) in [
+        (
+            "early or mid 19th century to 20th century",
+            "early 19th century or mid 19th century to 20th century",
+            "[1800..1829,18XX/19XX]",
+        ),
+        (
+            "early or mid 19th to 20th century",
+            "early 19th century or mid 19th century to 20th century",
+            "[1800..1829,18XX/19XX]",
+        ),
+        (
+            "early or late 18th century to mid 19th century",
+            "early 18th century or late 18th century to mid 19th century",
+            "[1700..1729,17XX/18XX]",
+        ),
+        (
+            "early or mid 1850 to 1860",
+            "early 1850 or mid 1850 to 1860",
+            "[1850,1850/1860]",
+        ),
+        (
+            "early or mid 1850s to 1860s",
+            "early 1850s or mid 1850s to 1860s",
+            "[185X,185X/186X]",
+        ),
+        (
+            "early or mid to late 19th century",
+            "early 19th century or mid 19th century to late 19th century",
+            "[1800..1829,18XX/18XX]",
+        ),
+    ] {
+        ok(input, expected, 2);
+        assert_eq!(normalize(input), normalize(whole), "{input:?}");
+    }
+}
+
+/// The notes of the one reading of `input`; none for any other outcome.
+fn notes_of(input: &str) -> Vec<Note> {
+    match normalize(input) {
+        Outcome::Normalized(n) => n.notes,
+        Outcome::Ambiguous(_) | Outcome::NoMatch { reason: _ } => Vec::new(),
+    }
+}
+
 #[test]
 fn a_qualified_century_part_keeps_its_part() {
     // N1: the qualifier is on both ends of the part's range (N10), and a

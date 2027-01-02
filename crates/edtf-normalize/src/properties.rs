@@ -56,8 +56,8 @@
 //!     a spring or an autumn is the second alone ([`check_cross_year_season`],
 //!     N17).
 //! 15. What a range or a list writes once reads as if every item had it: an
-//!     era, the word "century", the ordinal after a part of a century, and the
-//!     century of a decade ([`check_written_once`], N1, N2, N6, N20).
+//!     era, the word "century", the period after a part word, and the century
+//!     of a decade ([`check_written_once`], N1, N2, N6, N20).
 //! 16. One text has one numeric order: two all-numeric dates joined by a
 //!     range sign or "or" are both read day first or both month first, in
 //!     every reading ([`check_one_order`], N5).

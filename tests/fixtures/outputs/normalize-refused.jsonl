@@ -49,7 +49,11 @@
 {"lang":"en","input":"day in Spring 1849","reason":"outOfGrammar"}
 {"lang":"en","input":"decade in 1800s","reason":"outOfGrammar"}
 {"lang":"en","input":"decade somewhere during the 1800s","reason":"outOfGrammar"}
+{"lang":"en","input":"early 12 June 1940","reason":"outOfGrammar"}
 {"lang":"en","input":"early and mid 19th century","reason":"outOfGrammar"}
+{"lang":"en","input":"early spring 1940","reason":"outOfGrammar"}
+{"lang":"en","input":"fifth quarter of the 19th century","reason":"outOfGrammar"}
+{"lang":"en","input":"fourth quarter of 1940","reason":"outOfGrammar"}
 {"lang":"en","input":"from 1600 to 1670..1673","reason":"outOfGrammar"}
 {"lang":"en","input":"from 1914-21? to 1930","reason":"outOfGrammar"}
 {"lang":"en","input":"from 1918 to 1914 or 1920","reason":"impossibleDate"}
@@ -61,7 +65,9 @@
 {"lang":"en","input":"notcirca 1860","reason":"outOfGrammar"}
 {"lang":"en","input":"some year from 1670 to April 1673","reason":"outOfGrammar"}
 {"lang":"en","input":"some year up to 1985","reason":"outOfGrammar"}
+{"lang":"en","input":"the first half of 1939","reason":"outOfGrammar"}
 {"lang":"en","input":"this isn't a date","reason":"outOfGrammar"}
+{"lang":"en","input":"turn of the 20th century","reason":"outOfGrammar"}
 {"lang":"en","input":"undated","reason":"explicitNoDate"}
 {"lang":"en","input":"unknown","reason":"explicitNoDate"}
 {"lang":"ru","input":"","reason":"outOfGrammar"}

@@ -33,6 +33,22 @@ pub(crate) enum Span {
     FirstHalf,
     /// Last five decades ("second half", "вторая половина").
     SecondHalf,
+    /// First twenty-five years ("first quarter").
+    FirstQuarter,
+    /// Second twenty-five years ("second quarter").
+    SecondQuarter,
+    /// Third twenty-five years ("third quarter").
+    ThirdQuarter,
+    /// Last twenty-five years ("fourth quarter", "last quarter").
+    FourthQuarter,
+}
+
+impl Span {
+    /// Whether it is a third, which ISO 8601 has no form for in a period
+    /// shorter than a century, and not a half or a quarter.
+    pub(crate) const fn is_third(self) -> bool {
+        matches!(self, Self::Early | Self::Mid | Self::Late)
+    }
 }
 
 /// What a before/after phrase means (N8). Each row of a language's
@@ -156,7 +172,8 @@ pub(crate) struct Lang {
     pub century_words: &'static [&'static str],
     /// Decade suffixes strippable from digits ("1860s", "1980-е").
     pub decade_suffixes: &'static [&'static str],
-    /// Part-of-century modifier phrases ("early", "первая половина").
+    /// Part words, read before a century or a shorter period ("early",
+    /// "первая половина", N1).
     pub modifiers: &'static [(&'static [&'static str], Span)],
     /// Before/after phrases read before their operand and what each means,
     /// longest phrase first (N8).
@@ -388,12 +405,26 @@ static EN: Lang = Lang {
     decade_suffixes: &["'s", "s"],
     modifiers: &[
         (&["first", "half"], Span::FirstHalf),
+        (&["1st", "half"], Span::FirstHalf),
         (&["second", "half"], Span::SecondHalf),
+        (&["2nd", "half"], Span::SecondHalf),
         (&["latter", "half"], Span::SecondHalf),
+        (&["first", "quarter"], Span::FirstQuarter),
+        (&["1st", "quarter"], Span::FirstQuarter),
+        (&["second", "quarter"], Span::SecondQuarter),
+        (&["2nd", "quarter"], Span::SecondQuarter),
+        (&["third", "quarter"], Span::ThirdQuarter),
+        (&["3rd", "quarter"], Span::ThirdQuarter),
+        (&["fourth", "quarter"], Span::FourthQuarter),
+        (&["4th", "quarter"], Span::FourthQuarter),
+        (&["last", "quarter"], Span::FourthQuarter),
         (&["early"], Span::Early),
+        (&["beginning"], Span::Early),
+        (&["start"], Span::Early),
         (&["middle"], Span::Mid),
         (&["mid"], Span::Mid),
         (&["late"], Span::Late),
+        (&["end"], Span::Late),
     ],
     open_phrases: &[
         (&["on", "or", "before"], Open::OnOrBefore),
