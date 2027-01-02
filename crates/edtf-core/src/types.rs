@@ -801,13 +801,12 @@ impl Time {
     /// at 23:59:60 UTC, where a leap second is (decision D3). With no shift
     /// the time may be that one at any hour and minute.
     pub const fn with_shift(self, shift: Option<TimeShift>) -> Result<Self, ValueError> {
-        if self.second == 60
-            && let Some(known) = shift
-            && !self.is_in_last_utc_minute(known)
-        {
-            return Err(ValueError::new(ValueError::LEAP_SECOND));
+        match shift {
+            Some(known) if self.second == 60 && !self.is_in_last_utc_minute(known) => {
+                Err(ValueError::new(ValueError::LEAP_SECOND))
+            }
+            _ => Ok(Self { shift, ..self }),
         }
-        Ok(Self { shift, ..self })
     }
 
     /// Whether the hour and minute, at `shift` from UTC, are 23:59 in UTC.
