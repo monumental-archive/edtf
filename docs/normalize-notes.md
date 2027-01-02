@@ -452,7 +452,7 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   expression ends with an EDTF interval, a set or a range that stands alone,
   mark included, it is read with the mark that value's own, and only where
   that gives no reading is the mark the expression's. So "no earlier than
-  1914/1918~" is `[1914..]`, "1863 or 1914/1918~" is `1863` or `1914/1918~`,
+  1914/1918~" is `[1914..]`, "1863 or 1914/1918~" is `[1863,1914/1918~]`,
   "1914 or ..1985~" is `[1914,..1985~]`, and "the 1985-04/1990~" is
   `1985-04/1990~`, while in "June 1985-04/1990~" the same word is the end of
   a prose range, `1985-06~/1990-04~`. EDTF follows ISO's rule, where a mark
@@ -497,36 +497,48 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   symbol inside the text ("1914?-21") is EDTF's own, and the text passes
   through (N10).
 
-- **N14 — alternatives are one set, and dead readings poison:**
-  "1863 or 1864" ("1863 или 1864") → `[1863,1864]`, ISO's one-of set
-  (ISO 8601-2 6.2), which says exactly what was written: one of these.
-  python-edtf silently keeps the first. When every alternative is a date,
-  a one-of set or a range that stands alone (whose elements are taken in
-  place), the result is one set
-  in written order, `Normalized`, with `OrAlternatives`: "1863 or before
-  1850" → `[1863,..1849]`, "1863 or early 19th century" →
+- **N14 — alternatives are one set, and dead readings poison:** "1863 or 1864"
+  ("1863 или 1864") → `[1863,1864]`, ISO's one-of set (ISO 8601-2 6.2), which
+  says exactly what was written: one of these. python-edtf silently keeps the
+  first. 6.2 takes any date and time expression as a member, so when every
+  alternative is a date, a date and time, an interval, or a one-of set or a
+  range that stands alone (whose elements are taken in place), the result is
+  one set in written order, `Normalized`, with `OrAlternatives`: "from 1914 to
+  1918 or 1920" → `[1914/1918,1920]`, "1914 or 1985-04-12T23:20:30" →
+  `[1914,1985-04-12T23:20:30]`, "until 1900 or 1950" → `[../1900,1950]`, "1863
+  or before 1850" → `[1863,..1849]`, "1863 or early 19th century" →
   `[1863,1800..1829]`, "1914 or [1667,1668]" → `[1914,1667,1668]`, "1914 or
   [1985/1990,2000]" → `[1914,1985/1990,2000]`, "1863 or ..1850" →
-  `[1863,..1850]`. Equal elements are written once, and a set left with one
-  plain date is that date ("1914 or 1914" → `1914`). An element that another
-  element contains is kept as written ("no later than 1914 or 1914" →
+  `[1863,..1850]`. Equal elements are written once, and a list left with one
+  date, date and time or interval is that value ("1914 or 1914" → `1914`,
+  "1914/1918 or 1914/1918" → `1914/1918`). An element that another element
+  contains is kept as written ("no later than 1914 or 1914" →
   `[..1914,1914]`): ISO 8601-2 6.2 asks only for "one member of the set",
   dropping a contained element would need a rule across precisions and
-  qualifiers that ISO does not give, and the set says what the prose says. Year
-  inheritance (N16) and qualifiers apply before the set is built ("circa 1863 or
-  1864" → `[1863~,1864~]`). An alternative with several readings gives one set
-  per combination ("1863 or 1900s" → `[1863,190X]` or `[1863,19XX]`), up to the
-  64 combinations N19 lists. When any alternative is itself a period (an
-  interval), a datetime or an all-members set, each alternative is reported as a
-  reading: "from 1914 to 1918 or 1920" is `1914/1918` or `1920`. "or" separates
-  whole alternatives, except inside a before/after phrase of N8's table, where
-  no date follows the "or". It never binds inside a range, and any number of
-  alternatives is read. When any reading of an input dies at the calendar check
-  ("31 June 1940 or 1 July 1940", a reversed range like "1918-1914" or "1910s to
-  1900s"), or has no form, the whole input fails closed — promoting the survivor
-  would fake certainty the prose never had. Recorded so it is not re-proposed:
-  the set was first rejected here as "a different claim" from two plain
-  readings; ISO 8601-2 6.2 and 6.3 make it the claim.
+  qualifiers that ISO does not give, and the set says what the prose says.
+  Year inheritance (N16) and qualifiers apply before the set is built ("circa
+  1863 or 1864" → `[1863~,1864~]`, "circa 1914-1918 or 1920" →
+  `[1914~/1918~,1920~]`); a period neither gives nor takes a year ("June or
+  1914-1918" → `[XXXX-06,1914/1918]`). An alternative with several readings
+  gives one set per combination ("1863 or 1900s" → `[1863,190X]` or
+  `[1863,19XX]`), up to the 64 combinations N19 lists. One case has no single
+  expression: an all-members set is no date and time expression, so it is no
+  member of a set (6.1, 6.2), and a list that holds one reports each
+  alternative as a reading ("1914 or {1667,1668}" is `1914` or `{1667,1668}`).
+  "or" separates whole alternatives, except inside a before/after phrase of
+  N8's table, where no date follows the "or". It never binds inside a range,
+  and any number of alternatives is read. When any reading of an input dies at
+  the calendar check ("31 June 1940 or 1 July 1940", a reversed range like
+  "1918-1914" or "1910s to 1900s"), or has no form, the whole input fails
+  closed — promoting the survivor would fake certainty the prose never had.
+  Recorded so it is not re-proposed: the set was first rejected here as "a
+  different claim" from two plain readings; ISO 8601-2 6.2 and 6.3 make it the
+  claim. Recorded for the same reason: a list that held a period or a date and
+  time was reported as a reading for each alternative only while the core's
+  sets held dates alone. Each of those readings is wrong by itself, since the
+  prose claims one of them and not which, and the years of the period written
+  out (`[1914..1918,1920]`) would name one year of the five, where the prose
+  names the whole period.
 
 - **N15 — Roman-numeral centuries (Russian):** "XIX век", "XIX в.",
   "XVII-XIX вв." parse as centuries, including with Cyrillic lookalike
@@ -637,16 +649,18 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   "30 February 1985" are too many readings, not an impossible date, while
   a list with an alternative outside the grammar stays out of grammar
   (N11). What is counted is the combinations, not the distinct answers
-  among them: seven copies of "01/02/1985" are refused. A list that holds
-  a period reports each alternative as a reading (N14), so its readings
-  add up and are not held by the bound: 65 periods give 65 readings, each
-  one written by the author. An option that
-  settles the ambiguity (N5, N6) leaves one combination, and the input
-  reads. Recorded so it is not re-proposed: producing readings lazily
-  still needs every combination to know whether one fails (N14); one
-  answer per kind of ambiguity assumes the writer keeps one numeric
-  order; a limit the caller sets gives one input two answers; and the
-  first 64 alone would drop readings without saying so.
+  among them: seven copies of "01/02/1985" are refused. A list that holds a
+  period is counted as any list is: 65 periods, each with one reading, are one
+  combination and one set. A list that holds an all-members set, and no other,
+  reports each alternative as a reading (N14), so there the readings of each
+  combination add up, and the sum is not held by the bound: 65 such sets give
+  65 readings, each one written by the author. An option that settles the
+  ambiguity (N5, N6) leaves one combination, and the input reads. Recorded so
+  it is not re-proposed: producing readings lazily still needs every
+  combination to know whether one fails (N14); one answer per kind of
+  ambiguity assumes the writer keeps one numeric order; a limit the caller
+  sets gives one input two answers; and the first 64 alone would drop readings
+  without saying so.
 
 ## 4. Test ceremony
 
@@ -677,15 +691,15 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   (`src/properties/proptests.rs`) builds its atoms from every row of every
   language's tables and its compositions from every range pair, "or" word
   and before/after phrase, so a new row or language is covered without a
-  new test. No rule has options of its own: each takes those it runs
-  under, and the engine draws them whole, any language, any numeric order
-  or none, and any of the hundred default centuries or none. The
-  `normalize` fuzz target takes the same options from its input, with the
-  text, and drives the same checks over them. The constructive tests live
-  there too: for every century 2 to 20, century parts partition ISO's
-  century exactly as one-of ranges; for every century 2 to 99 BC, the mask
-  holds exactly the century's years, and the 1st is the set of its own
-  (N2); and BC years.
+  new test. Periods and dates with a time of day are drawn beside them. No
+  rule has options of its own: each takes those it runs under, and the engine
+  draws them whole, any language, any numeric order or none, and any of the
+  hundred default centuries or none. The `normalize` fuzz target takes the
+  same options from its input, with the text, and drives the same checks over
+  them. The constructive tests live there too: for every century 2 to 20,
+  century parts partition ISO's century exactly as one-of ranges; for every
+  century 2 to 99 BC, the mask holds exactly the century's years, and the 1st
+  is the set of its own (N2); and BC years.
 - `src/outputs.rs` — the outputs record (`tests/fixtures/outputs/`): what
   every row of every language's tables reads as, with the inputs no row
   yields from `tests/fixtures/natlang/normalize-inputs.json`. Every note,

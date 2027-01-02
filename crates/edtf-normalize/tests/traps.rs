@@ -547,7 +547,7 @@ fn a_marked_colliding_code_reads_as_the_spaced_one() {
     ambiguous("1914-21? or earlier", &["[..1914-21?]", "[..1921?]"]);
     ambiguous(
         "1914-21? or 1930",
-        &["[1914-21?,1930]", "1914?/1921?", "1930"],
+        &["[1914-21?,1930]", "[1914?/1921?,1930]"],
     );
     refused("from 1914-21? to 1930", NoMatchReason::OutOfGrammar);
     ambiguous("no earlier than 1914-21?", &["[1914-21?..]", "[1914?..]"]);
@@ -584,8 +584,38 @@ fn or_alternatives() {
     );
     ambiguous("1863 or 1900s", &["[1863,190X]", "[1863,19XX]"]);
     ok("1914 or 1914", "1914", 0);
-    // An alternative that is itself a period: each alternative is a reading.
-    ambiguous("from 1914 to 1918 or 1920", &["1914/1918", "1920"]);
+}
+
+/// An interval and a date and time are date and time expressions, which ISO
+/// 8601-2 6.2 takes as members of a set (N14).
+#[test]
+fn an_or_list_with_a_period_is_one_set() {
+    ok("from 1914 to 1918 or 1920", "[1914/1918,1920]", 2);
+    ok(
+        "1914 or 1985-04-12T23:20:30",
+        "[1914,1985-04-12T23:20:30]",
+        2,
+    );
+    ok("until 1900 or 1950", "[../1900,1950]", 2);
+    // A list left with one member is that member.
+    ok("1914/1918 or 1914/1918", "1914/1918", 0);
+    ok("[1914/1918] or 1914/1918", "1914/1918", 0);
+    ok(
+        "1985-04-12T23:20:30 or 1985-04-12T23:20:30",
+        "1985-04-12T23:20:30",
+        0,
+    );
+    // A period takes the list's qualifier, and neither gives nor takes a
+    // year (N10, N16).
+    ok("circa 1914-1918 or 1920", "[1914~/1918~,1920~]", 2);
+    ok("June or 1914-1918", "[XXXX-06,1914/1918]", 2);
+    // An all-members set is no date and time expression, so it is no member.
+    ambiguous("1914 or {1667,1668}", &["1914", "{1667,1668}"]);
+    ambiguous(
+        "1914/1918 or {1667,1668} or 1920",
+        &["1914/1918", "{1667,1668}", "1920"],
+    );
+    refused("from 1918 to 1914 or 1920", NoMatchReason::ImpossibleDate);
 }
 
 /// A range that stands alone is read where a set is, by the same rows
@@ -860,7 +890,7 @@ fn a_signed_year_after_a_month_is_read_inside_any_construct() {
     ambiguous("circa January -0500", &["-0500-01~", "0500-01~/0500~"]);
     ambiguous(
         "January -0500 or 1900",
-        &["[-0500-01,1900]", "0500-01/0500", "1900"],
+        &["[-0500-01,1900]", "[0500-01/0500,1900]"],
     );
     // A range's end is no range, so there the hyphen is the sign alone.
     ok("from January -0500 to 1900", "-0500-01/1900", 1);

@@ -43,6 +43,7 @@
 {"lang":"en","input":"decade somewhere during the 1800s","reason":"outOfGrammar"}
 {"lang":"en","input":"from 1600 to 1670..1673","reason":"outOfGrammar"}
 {"lang":"en","input":"from 1914-21? to 1930","reason":"outOfGrammar"}
+{"lang":"en","input":"from 1918 to 1914 or 1920","reason":"impossibleDate"}
 {"lang":"en","input":"month in 1872","reason":"outOfGrammar"}
 {"lang":"en","input":"n.d","reason":"explicitNoDate"}
 {"lang":"en","input":"n.d.","reason":"explicitNoDate"}
