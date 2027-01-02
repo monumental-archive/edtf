@@ -4,8 +4,11 @@
 {"lang":"en","input":"-1985-04-1","out":[{"edtf":"-1985-04-01","level":1,"notes":[{"name":"numericUnambiguous","decision":"N5"}]}]}
 {"lang":"en","input":"-1985-4 BC","out":[{"edtf":"-1985/-0003","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"-1985/4","out":[{"edtf":"-1985-04","level":1,"notes":[]}]}
+{"lang":"en","input":"000","out":[{"edtf":"0000","level":0,"notes":[]}]}
+{"lang":"en","input":"0000 June","out":[{"edtf":"0000-06","level":0,"notes":[]}]}
 {"lang":"en","input":"04/04/1985","out":[{"edtf":"1985-04-04","level":0,"notes":[{"name":"numericOrderIrrelevant","decision":"N5"}]}]}
 {"lang":"en","input":"1 AD","out":[{"edtf":"0001","level":0,"notes":[]}]}
+{"lang":"en","input":"1 June 0000","out":[{"edtf":"0000-06-01","level":0,"notes":[]}]}
 {"lang":"en","input":"1,000,000 BC","out":[{"edtf":"Y-999999","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"1/2/1914 - 18","out":[{"edtf":"1914-02-01/1918","level":0,"reading":"day-month-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5"},{"name":"elidedEndYear","decision":"N4"}]},{"edtf":"1914-01-02/1918","level":0,"reading":"month-day-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5"},{"name":"elidedEndYear","decision":"N4"}]}]}
 {"lang":"en","input":"10 - AD 50","out":[{"edtf":"0010/0050","level":0,"notes":[{"name":"eraDistributed","decision":"N20"}]}]}
@@ -272,6 +275,7 @@
 {"lang":"en","input":"Feb 1812 approx","out":[{"edtf":"1812-02~","level":1,"notes":[]}]}
 {"lang":"en","input":"February 5, 1941-42","out":[{"edtf":"1941-02-05/1942","level":0,"notes":[{"name":"elidedEndYear","decision":"N4"}]}]}
 {"lang":"en","input":"January - 0500","out":[{"edtf":"0500-01/0500","level":0,"notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
+{"lang":"en","input":"January -0000","out":[{"edtf":"0000-01/0000","level":0,"notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
 {"lang":"en","input":"January -0500","out":[{"edtf":"-0500-01","level":1,"reading":"hyphen as the year's sign","notes":[]},{"edtf":"0500-01/0500","level":0,"reading":"hyphen as a range separator","notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
 {"lang":"en","input":"January 12 or 13, 1940","out":[{"edtf":"[1940-01-12,1940-01-13]","level":2,"notes":[{"name":"endpointYearDistributed","decision":"N16"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"January 12","out":[{"edtf":"XXXX-01-12","level":2,"notes":[{"name":"missingYearMasked","decision":"N9"}]}]}
@@ -282,7 +286,11 @@
 {"lang":"en","input":"January 2008","out":[{"edtf":"2008-01","level":0,"notes":[]}]}
 {"lang":"en","input":"January","out":[{"edtf":"XXXX-01","level":2,"notes":[{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"en","input":"January-0500","out":[{"edtf":"-0500-01","level":1,"reading":"hyphen as the year's sign","notes":[]},{"edtf":"0500-01/0500","level":0,"reading":"hyphen as a range separator","notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
+{"lang":"en","input":"June 000","out":[{"edtf":"0000-06","level":0,"notes":[]}]}
+{"lang":"en","input":"June 0000","out":[{"edtf":"0000-06","level":0,"notes":[]}]}
+{"lang":"en","input":"June 1, 0000","out":[{"edtf":"0000-06-01","level":0,"notes":[]}]}
 {"lang":"en","input":"June 12,500 BC","out":[{"edtf":"-0499-06-12","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
+{"lang":"en","input":"June 17,000","out":[{"edtf":"0000-06-17","level":0,"notes":[]}]}
 {"lang":"en","input":"June 20000 BC","out":[{"edtf":"Y-19999-06","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"June 500 BC","out":[{"edtf":"-0499-06","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"June 500 or July 490 BC","out":[{"edtf":"[-0499-06,-0489-07]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"orAlternatives","decision":"N14"}]}]}
@@ -290,6 +298,7 @@
 {"lang":"en","input":"June or 1914-1918","out":[{"edtf":"[XXXX-06,1914/1918]","level":2,"notes":[{"name":"missingYearMasked","decision":"N9"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"June or July-September 1940","out":[{"edtf":"[1940-06,1940-07/1940-09]","level":2,"notes":[{"name":"endpointYearDistributed","decision":"N16"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"June or Y17000","out":[{"edtf":"[Y17000-06,Y17000]","level":2,"notes":[{"name":"endpointYearDistributed","decision":"N16"},{"name":"orAlternatives","decision":"N14"}]}]}
+{"lang":"en","input":"June to July 0000","out":[{"edtf":"0000-06/0000-07","level":0,"notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
 {"lang":"en","input":"June-July -0500","out":[{"edtf":"-0500-06/-0500-07","level":1,"notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
 {"lang":"en","input":"June-July 1940","out":[{"edtf":"1940-06/1940-07","level":0,"notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
 {"lang":"en","input":"June-July 500 BC","out":[{"edtf":"-0499-06/-0499-07","level":1,"notes":[{"name":"endpointYearDistributed","decision":"N16"},{"name":"astronomicalYear","decision":"N3"}]}]}
@@ -357,6 +366,7 @@
 {"lang":"en","input":"before 500 or 490 BC","out":[{"edtf":"[..-0500,-0489]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"beforeAfter","decision":"N8"},{"name":"eraDistributed","decision":"N20"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"before January 10000 BC","out":[{"edtf":"[..Y-10000-12]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"before January 1928","out":[{"edtf":"[..1927-12]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"before June 0000","out":[{"edtf":"[..0000-05]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"before June 500 BC","out":[{"edtf":"[..-0499-05]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"before [1914/1918]","out":[{"edtf":"[..1913]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"before about the 1900s","out":[{"edtf":"[..1899~]","level":2,"notes":[{"name":"decadeAmbiguity","decision":"N6"},{"name":"beforeAfter","decision":"N8"}]}]}
@@ -654,6 +664,8 @@
 {"lang":"en","input":"southern winter 1985","out":[{"edtf":"1985-32","level":2,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
 {"lang":"en","input":"southern winter","out":[{"edtf":"XXXX-32","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"en","input":"spring -0500","out":[{"edtf":"-0500-21","level":1,"reading":"hyphen as the year's sign","notes":[{"name":"seasonCode","decision":"N7"}]},{"edtf":"0500-21/0500","level":1,"reading":"hyphen as a range separator","notes":[{"name":"seasonCode","decision":"N7"},{"name":"endpointYearDistributed","decision":"N16"}]}]}
+{"lang":"en","input":"spring 0000 - 0001","out":[{"edtf":"0000-21/0001","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"en","input":"spring 0000","out":[{"edtf":"0000-21","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
 {"lang":"en","input":"spring 1985","out":[{"edtf":"1985-21","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
 {"lang":"en","input":"spring 500 BC","out":[{"edtf":"-0499-21","level":1,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"spring of 1985","out":[{"edtf":"1985-21","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
@@ -944,6 +956,7 @@
 {"lang":"ru","input":"июля 1985","out":[{"edtf":"1985-07","level":0,"notes":[]}]}
 {"lang":"ru","input":"июн 1985","out":[{"edtf":"1985-06","level":0,"notes":[]}]}
 {"lang":"ru","input":"июне 1985","out":[{"edtf":"1985-06","level":0,"notes":[]}]}
+{"lang":"ru","input":"июнь 0000 года","out":[{"edtf":"0000-06","level":0,"notes":[]}]}
 {"lang":"ru","input":"июнь 1985","out":[{"edtf":"1985-06","level":0,"notes":[]}]}
 {"lang":"ru","input":"июнь 500 г. до н. э.","out":[{"edtf":"-0499-06","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"ru","input":"июнь/июль 1940","out":[{"edtf":"1940-06/1940-07","level":0,"reading":"solidus as a range separator","notes":[{"name":"endpointYearDistributed","decision":"N16"}]},{"edtf":"[1940-06,1940-07]","level":2,"reading":"solidus as \"or\"","notes":[{"name":"endpointYearDistributed","decision":"N16"},{"name":"orAlternatives","decision":"N14"}]}]}

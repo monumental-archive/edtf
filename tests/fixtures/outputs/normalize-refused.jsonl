@@ -1,4 +1,8 @@
 {"lang":"en","input":"","reason":"outOfGrammar"}
+{"lang":"en","input":"-0000 June","reason":"outOfGrammar"}
+{"lang":"en","input":"-0000","reason":"outOfGrammar"}
+{"lang":"en","input":"0 BC","reason":"outOfGrammar"}
+{"lang":"en","input":"0000 BC","reason":"outOfGrammar"}
 {"lang":"en","input":"100000","reason":"outOfGrammar"}
 {"lang":"en","input":"1000000000000000000 AD","reason":"outOfGrammar"}
 {"lang":"en","input":"12 April 1985 at 23:20","reason":"outOfGrammar"}
@@ -37,6 +41,7 @@
 {"lang":"en","input":"510-08 BC","reason":"impossibleDate"}
 {"lang":"en","input":"80s or 80s or 80s or 80s or 80s or 80s or 80s","reason":"tooManyReadings"}
 {"lang":"en","input":"90","reason":"outOfGrammar"}
+{"lang":"en","input":"AD 0","reason":"outOfGrammar"}
 {"lang":"en","input":"AD 12 January 500","reason":"outOfGrammar"}
 {"lang":"en","input":"April 31 - 5 BC","reason":"impossibleDate"}
 {"lang":"en","input":"April 31 or 5 BC","reason":"impossibleDate"}
@@ -44,6 +49,9 @@
 {"lang":"en","input":"February 30, 1985","reason":"impossibleDate"}
 {"lang":"en","input":"February 5, 1710–11","reason":"outOfGrammar"}
 {"lang":"en","input":"February 5, 1940 or 6","reason":"outOfGrammar"}
+{"lang":"en","input":"June 0","reason":"outOfGrammar"}
+{"lang":"en","input":"June 00","reason":"outOfGrammar"}
+{"lang":"en","input":"June 0000 BC","reason":"outOfGrammar"}
 {"lang":"en","input":"June 2004, the day approximate","reason":"outOfGrammar"}
 {"lang":"en","input":"June-July-1940","reason":"outOfGrammar"}
 {"lang":"en","input":"a day in about Spring 1849?","reason":"outOfGrammar"}
@@ -81,6 +89,7 @@
 {"lang":"en","input":"some year up to 1985","reason":"outOfGrammar"}
 {"lang":"en","input":"the century 1950 to 2049","reason":"outOfGrammar"}
 {"lang":"en","input":"the decade 1900 to 1910","reason":"outOfGrammar"}
+{"lang":"en","input":"the year 0","reason":"outOfGrammar"}
 {"lang":"en","input":"the year 17,00","reason":"outOfGrammar"}
 {"lang":"en","input":"this isn't a date","reason":"outOfGrammar"}
 {"lang":"en","input":"turn of the 20th century","reason":"outOfGrammar"}

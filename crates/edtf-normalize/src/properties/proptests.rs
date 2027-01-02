@@ -537,8 +537,8 @@ fn numeric_dates() -> impl Strategy<Value = [NumericDate; 2]> {
             select(vec!['/', '.', '-']),
         )
     };
-    (1000_u16..=9990, 0_u16..=2, date(), date()).prop_map(|(year, gap, left, right)| {
-        [(left, year), (right, year.saturating_add(gap))].map(
+    (plain_year(), 0_u16..=2, date(), date()).prop_map(|((year, _), gap, left, right)| {
+        [(left, year), (right, year.saturating_add(gap).min(9999))].map(
             |((month, day, day_first, separator), stated)| {
                 let (first, second) = if day_first {
                     (day, month)
@@ -729,23 +729,23 @@ fn numbers(number: u64, lang: &Lang) -> Vec<String> {
 }
 
 /// An astronomical year in every way the language writes it where the text
-/// around it says that it is a year: with each era before year one (N3), or in
-/// four digits or more.
+/// around it says that it is a year: with each era before year one, or in four
+/// digits or more from year zero on (N3).
 fn year_texts(year: i64, language: Language) -> Vec<String> {
     let lang = lang_for(language);
     if let Some(back) = 1_u64
         .checked_add_signed(year.saturating_neg())
         .filter(|_| year < 1)
     {
+        let bare = (year == 0).then(|| String::from("0000"));
         let eras = lang.eras.iter().filter(|(_, era)| era.bc);
-        return eras
-            .flat_map(|(row, _)| {
-                let era = row.join(" ");
-                numbers(back, lang)
-                    .into_iter()
-                    .map(move |number| format!("{number} {era}"))
-            })
-            .collect();
+        let in_eras = eras.flat_map(|(row, _)| {
+            let era = row.join(" ");
+            numbers(back, lang)
+                .into_iter()
+                .map(move |number| format!("{number} {era}"))
+        });
+        return bare.into_iter().chain(in_eras).collect();
     }
     if year <= 9999 {
         return vec![format!("{year:04}")];
@@ -762,13 +762,26 @@ fn named_year_forms(year: i64, language: Language) -> Vec<String> {
         .collect()
 }
 
-/// A year of each size, before year one and after it.
+/// A year of each size, before year one and after it, and year zero, which has
+/// a text with an era and one without.
 fn any_year() -> impl Strategy<Value = i64> {
     prop_oneof![
+        1 => Just(0),
         3 => -9999_i64..=9999,
         1 => 10_000..LAST_BC,
         1 => (10_000..LAST_BC).prop_map(i64::saturating_neg),
     ]
+}
+
+/// A year from 0 to 9999 and its text without an era: four digits, or three
+/// where they hold it (N3). Year zero and the years that three digits hold are
+/// drawn more often than their number gives.
+fn plain_year() -> impl Strategy<Value = (u16, String)> {
+    prop_oneof![1 => Just(0), 2 => 1_u16..=999, 5 => 1000_u16..=9999].prop_flat_map(|year| {
+        let three = (year < 1000).then(|| format!("{year:03}"));
+        let texts: Vec<String> = iter::once(format!("{year:04}")).chain(three).collect();
+        (Just(year), select(texts))
+    })
 }
 
 /// The date that `edtf` is.
@@ -824,22 +837,22 @@ fn worded_unknown() -> impl Strategy<Value = (String, Edtf)> {
         let whole = select(named_year_forms(year, Language::English));
         whole.prop_flat_map(move |text| worded(unknown_forms(unit, &text, Language::English), date))
     });
+    let years = prop_oneof![1 => Just(0), 7 => -9999_i64..=9999];
     // After a month, a number with a comma may be a day and a year.
-    let in_month =
-        (-9999_i64..=9999, select(months())).prop_flat_map(move |(year, (number, name, _))| {
-            let stated = Year::from_value(year).expect("core holds the year");
-            let month = DateField::from_value(number).expect("a month has two digits");
-            let date = Date::new(stated, Some(month), Some(open)).expect("every month has a day");
-            let texts = year_texts(year, Language::English)
-                .into_iter()
-                .filter(|text| !text.contains(','));
-            select(texts.collect::<Vec<String>>()).prop_flat_map(move |text| {
-                worded(
-                    unknown_forms(Unit::Day, &format!("{name} {text}"), Language::English),
-                    date,
-                )
-            })
-        });
+    let in_month = (years, select(months())).prop_flat_map(move |(year, (number, name, _))| {
+        let stated = Year::from_value(year).expect("core holds the year");
+        let month = DateField::from_value(number).expect("a month has two digits");
+        let date = Date::new(stated, Some(month), Some(open)).expect("every month has a day");
+        let texts = year_texts(year, Language::English)
+            .into_iter()
+            .filter(|text| !text.contains(','));
+        select(texts.collect::<Vec<String>>()).prop_flat_map(move |text| {
+            worded(
+                unknown_forms(Unit::Day, &format!("{name} {text}"), Language::English),
+                date,
+            )
+        })
+    });
     let unknown = date_of("XXXX");
     prop_oneof![
         4 => in_year,
@@ -1455,6 +1468,7 @@ proptest! {
         }
     }
 
+    /// The two pairs that hold year zero are drawn more often than another.
     #[test]
     fn a_season_of_two_adjacent_years_has_its_readings(
         (options, season) in any_options().prop_flat_map(|options| {
@@ -1462,7 +1476,7 @@ proptest! {
             let parts = parts_of_year(lang.groupings, lang.modifiers);
             (Just(options), select(parts))
         }),
-        year in -9999_i16..=9998
+        year in prop_oneof![1 => -1_i16..=0, 7 => -9999_i16..=9998]
     ) {
         let observation = observe_cross_year_season(&season, year, options);
         check_cross_year_season(&observation.expect("both years are written"));
@@ -1477,14 +1491,14 @@ proptest! {
     #[test]
     fn a_part_of_a_year_is_its_value(
         options in any_options(),
-        (code, year, form) in (21_u8..=41, 1000_u16..=9999).prop_flat_map(|(code, year)| {
-            let forms = grouping_forms(code, &format!("{year}"), Language::English);
+        (code, year, form) in (21_u8..=41, plain_year()).prop_flat_map(|(code, (year, text))| {
+            let forms = grouping_forms(code, &text, Language::English);
             (Just(code), Just(year), select(forms))
         }),
         (lead, mark) in select(vec![("", ""), ("circa ", "~"), ("possibly ", "?"), ("", "%")])
     ) {
         let trail = if lead.is_empty() { mark } else { "" };
-        let value = Edtf::parse(&format!("{year}-{code}{mark}")).expect("the part is EDTF");
+        let value = Edtf::parse(&format!("{year:04}-{code}{mark}")).expect("the part is EDTF");
         check_phrase(&observe_phrase(&format!("{lead}{form}{trail}"), &value, en(options)));
     }
 
@@ -1710,15 +1724,15 @@ fn months() -> Vec<(u8, &'static str, &'static str)> {
 
 proptest! {
     #[test]
-    fn plain_years_round_trip(options in any_options(), year in 100_u16..=9999) {
-        assert_normalized(&format!("{year}"), &format!("{year:04}"), options);
+    fn plain_years_round_trip(options in any_options(), (year, text) in plain_year()) {
+        assert_normalized(&text, &format!("{year:04}"), options);
     }
 
     #[test]
-    fn circa_years(options in any_options(), year in 100_u16..=9999) {
+    fn circa_years(options in any_options(), (year, text) in plain_year()) {
         let expected = format!("{year:04}~");
-        assert_normalized(&format!("circa {year}"), &expected, en(options));
-        assert_normalized(&format!("\u{43e}\u{43a}\u{43e}\u{43b}\u{43e} {year}"), &expected, ru(options));
+        assert_normalized(&format!("circa {text}"), &expected, en(options));
+        assert_normalized(&format!("\u{43e}\u{43a}\u{43e}\u{43b}\u{43e} {text}"), &expected, ru(options));
     }
 
     #[test]
@@ -1771,32 +1785,32 @@ proptest! {
     #[test]
     fn month_year_forms(
         options in any_options(),
-        year in 1000_u16..=9999, (number, english, russian) in select(months())
+        (year, text) in plain_year(), (number, english, russian) in select(months())
     ) {
         let expected = format!("{year:04}-{number:02}");
-        assert_normalized(&format!("{english} {year}"), &expected, en(options));
-        assert_normalized(&format!("{russian} {year} \u{433}\u{43e}\u{434}\u{430}"), &expected, ru(options));
+        assert_normalized(&format!("{english} {text}"), &expected, en(options));
+        assert_normalized(&format!("{russian} {text} \u{433}\u{43e}\u{434}\u{430}"), &expected, ru(options));
     }
 
     #[test]
     fn unambiguous_numeric_dates(
         options in any_options(),
-        year in 1000_u16..=9999, month in 1_u8..=12, day in 13_u8..=28
+        (year, _) in plain_year(), month in 1_u8..=12, day in 13_u8..=28
     ) {
         // A day over 12 proves the order; up to 28 it is valid in every
-        // month (N5).
+        // month. A year has four digits there (N5).
         let expected = format!("{year:04}-{month:02}-{day:02}");
-        assert_normalized(&format!("{day}/{month}/{year}"), &expected, en(options));
-        assert_normalized(&format!("{day}.{month}.{year}"), &expected, ru(options));
+        assert_normalized(&format!("{day}/{month}/{year:04}"), &expected, en(options));
+        assert_normalized(&format!("{day}.{month}.{year:04}"), &expected, ru(options));
     }
 
     #[test]
     fn ambiguous_numeric_dates_report_both_unless_an_order_is_given(
         options in any_options(),
-        year in 1000_u16..=9999, first in 1_u8..=12, second in 1_u8..=12
+        (year, _) in plain_year(), first in 1_u8..=12, second in 1_u8..=12
     ) {
         prop_assume!(first != second);
-        let input = format!("{first}/{second}/{year}");
+        let input = format!("{first}/{second}/{year:04}");
         let day_first = format!("{year:04}-{second:02}-{first:02}");
         let month_first = format!("{year:04}-{first:02}-{second:02}");
         let expected = match options.numeric_order {
@@ -1808,43 +1822,41 @@ proptest! {
     }
 
     #[test]
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "a four-digit year and a span of 500 fit u16"
-    )]
-    fn year_ranges(options in any_options(), start in 1000_u16..=9998, span in 1_u16..=500) {
-        let end = (start + span).min(9999);
+    fn year_ranges(options in any_options(), mut ends in [plain_year(), plain_year()]) {
+        ends.sort();
+        let [(start, from), (end, to)] = ends;
         let expected = format!("{start:04}/{end:04}");
-        assert_normalized(&format!("from {start} to {end}"), &expected, en(options));
-        assert_normalized(&format!("\u{441} {start} \u{43f}\u{43e} {end}"), &expected, ru(options));
+        assert_normalized(&format!("from {from} to {to}"), &expected, en(options));
+        assert_normalized(&format!("\u{441} {from} \u{43f}\u{43e} {to}"), &expected, ru(options));
     }
 
     #[test]
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "a year from 1000 to 9998 has both neighbours in u16"
-    )]
-    fn before_after_exclude_the_year(options in any_options(), year in 1000_u16..=9998) {
+    fn before_after_exclude_the_year(options in any_options(), (year, text) in plain_year()) {
         // N8: strictly before and after are one-of sets that exclude the
         // year; "until" and "since" are periods that reach it.
-        let before = format!("[..{:04}]", year - 1);
-        let after = format!("[{:04}..]", year + 1);
-        assert_normalized(&format!("before {year}"), &before, en(options));
-        assert_normalized(&format!("after {year}"), &after, en(options));
-        assert_normalized(&format!("until {year}"), &format!("../{year:04}"), en(options));
-        assert_normalized(&format!("since {year}"), &format!("{year:04}/.."), en(options));
-        assert_normalized(&format!("\u{434}\u{43e} {year}"), &before, ru(options));
-        assert_normalized(&format!("\u{43f}\u{43e}\u{441}\u{43b}\u{435} {year}"), &after, ru(options));
+        let beside = |step| {
+            let neighbour = Year::from_value(i64::from(year).saturating_add(step));
+            let stated = neighbour.expect("core holds the year");
+            Date::new(stated, None, None).expect("a year is a date")
+        };
+        let before = format!("[..{}]", beside(-1));
+        let after = format!("[{}..]", beside(1));
+        assert_normalized(&format!("before {text}"), &before, en(options));
+        assert_normalized(&format!("after {text}"), &after, en(options));
+        assert_normalized(&format!("until {text}"), &format!("../{year:04}"), en(options));
+        assert_normalized(&format!("since {text}"), &format!("{year:04}/.."), en(options));
+        assert_normalized(&format!("\u{434}\u{43e} {text}"), &before, ru(options));
+        assert_normalized(&format!("\u{43f}\u{43e}\u{441}\u{43b}\u{435} {text}"), &after, ru(options));
     }
 
     #[test]
     fn every_numeric_outcome_is_honest(
         options in any_options(),
-        year in 1000_u16..=9999, month in 1_u8..=12, day in 1_u8..=31
+        (year, _) in plain_year(), month in 1_u8..=12, day in 1_u8..=31
     ) {
         // Over arbitrary numeric input, valid or not (February 30 and
         // friends fail closed).
-        check_honest(&observe_honest(&format!("{day}/{month}/{year}"), options));
+        check_honest(&observe_honest(&format!("{day}/{month}/{year:04}"), options));
     }
 }
 
@@ -2035,7 +2047,7 @@ fn a_year_is_written_in_each_way() {
     assert_eq!(year_texts(44, english), ["0044"]);
     assert_eq!(year_texts(9999, english), ["9999"]);
     assert_eq!(year_texts(10_000, english), ["10000", "10,000"]);
-    assert_eq!(year_texts(0, english), ["1 bce", "1 bc"]);
+    assert_eq!(year_texts(0, english), ["0000", "1 bce", "1 bc"]);
     assert_eq!(
         year_texts(-999, english),
         ["1000 bce", "1,000 bce", "1000 bc", "1,000 bc"]
