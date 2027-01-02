@@ -244,6 +244,49 @@ fn one_range(kind: SetKind, item: RangeItem) -> Expr {
     Expr::Set(kind, vec![SetElement::Range(item)])
 }
 
+/// The mask of the years from the first of `years` to its last, which share
+/// their first `shared` digits: `190X` for "1900 to 1909" as a decade (N2).
+///
+/// Only a run that a mask holds exactly has one: after the shared digits the
+/// first year has zeros and the last has nines. The two may be written with
+/// fewer digits than four, since the name of the run says what they are.
+fn year_group(shared: usize, years: &[Token<'_>], lang: &Lang) -> Option<Expr> {
+    let separates = |t: &Token<'_>| {
+        let word = |&(lead, sep): &(Option<&str>, &str)| lead.is_none() && t.is(sep, Stops::Kept);
+        t.is_hyphen() || lang.range_pairs.iter().any(word)
+    };
+    let digits_of = |t: &Token<'_>| {
+        let year = year_num(t).or_else(|| Some(t.whole_number()?.value))?;
+        let YearKind::Standard {
+            negative: false,
+            digits,
+        } = year_of(year)?.kind()
+        else {
+            return None;
+        };
+        Some(digits)
+    };
+    let written: Vec<&Token<'_>> = years.iter().filter(|t| !t.is_blank()).take(4).collect();
+    let [first, separator, last] = *written.as_slice() else {
+        return None;
+    };
+    let (mut mask, end) = (digits_of(first)?, digits_of(last)?);
+    let whole = (0..).zip(mask).zip(end).all(|((at, from), to)| {
+        if at < shared {
+            from == to
+        } else {
+            (from, to) == (Some(0), Some(9))
+        }
+    });
+    if !whole || !separates(separator) {
+        return None;
+    }
+    for open in mask.iter_mut().skip(shared) {
+        *open = None;
+    }
+    Some(checked(masked_date(false, mask)))
+}
+
 /// An interval expression between two dates, or the impossible reading
 /// when the end precedes the start (D18).
 fn interval(a: Date, b: Date) -> Expr {
@@ -622,7 +665,7 @@ fn with_era<'text>(tokens: &[Token<'text>], bc: bool) -> Option<Vec<Token<'text>
         return Some(dated);
     }
     let first = dated.first_mut()?;
-    plain(first).filter(|digits| digits.width > 2)?;
+    first.whole_number().filter(|digits| digits.width > 2)?;
     first.kind = first.in_era(bc)?;
     Some(dated)
 }
@@ -633,14 +676,14 @@ fn with_era<'text>(tokens: &[Token<'text>], bc: bool) -> Option<Vec<Token<'text>
 /// What a decade token denotes, before a century is chosen.
 #[derive(Clone, Copy)]
 enum DecadeParse {
-    /// "1860s", "1980-е": the century's two digits and the tens digit.
+    /// "1860s", "980s", "1980-е": the century's two digits and the tens digit.
     Exact {
         /// The two leading digits (18).
         hundreds: u8,
         /// The tens digit (6), never 0.
         tens: u8,
     },
-    /// "1900s": decade `190X` or century `19XX`, by the two leading digits
+    /// "1900s", "500s": decade `190X` or century `19XX`, by the two leading digits
     /// (N6).
     CenturyAmbig(u8),
     /// "80s", "80-е" — tens digit only; century unknown (N6).
@@ -655,7 +698,7 @@ fn decade_tok(t: &Token<'_>) -> Option<DecadeParse> {
     }
     let tens = u8::try_from(value / 10 % 10).ok()?;
     match width {
-        4 => {
+        3 | 4 => {
             let hundreds = u8::try_from(value / 100).ok()?;
             Some(if tens == 0 {
                 DecadeParse::CenturyAmbig(hundreds)
@@ -675,12 +718,14 @@ fn decade_single(parse: DecadeParse, settled: Settled) -> Option<Reading> {
     Some(match parse {
         DecadeParse::Exact { hundreds, tens } => one(decade_date(hundreds, tens), Vec::new()),
         DecadeParse::CenturyAmbig(hundreds) => {
-            let decade = u16::from(hundreds).checked_mul(10)?;
             vec![
-                ambiguous(decade_date(hundreds, 0), format!("decade ({decade}X)")),
+                ambiguous(
+                    decade_date(hundreds, 0),
+                    format!("decade ({hundreds:02}0X)"),
+                ),
                 ambiguous(
                     Expr::Date(century_date(hundreds, false)?),
-                    format!("century ({hundreds}XX)"),
+                    format!("century ({hundreds:02}XX)"),
                 ),
             ]
         }
@@ -1127,6 +1172,75 @@ fn parse_in_era(
 ) -> Option<Reading> {
     // The noise between an expression and its era ("xix века н. э.").
     let core = trim_trailing(tokens, lang.noise_trailing);
+    if let Some((unit, rest)) = unknown_unit(core, lang) {
+        return parse_unknown(unit, rest, era, settled, lang, in_range);
+    }
+    parse_stated(core, era, settled, lang, in_range)
+}
+
+/// The unit that a date leaves open ("an unknown day in April 1985"), and the
+/// date it is a part of, which the noise between them is not (N9).
+fn unknown_unit<'list, 'text>(
+    tokens: &'list [Token<'text>],
+    lang: &Lang,
+) -> Option<(Unit, &'list [Token<'text>])> {
+    let (phrase, named) = first_word(tokens)?;
+    let rows = lang.unknown_phrases;
+    rows.iter().find(|row| phrase.is_row(row, Stops::Kept))?;
+    let (unit, rest) = first_word(named)?;
+    Some((
+        table_value(unit, lang.units)?,
+        trim_leading(rest, lang.noise_leading),
+    ))
+}
+
+/// A date with its year, its month or its day unknown: `XXXX`, or the date
+/// that `whole` is with each part after its own down to `unit` unspecified
+/// (N9).
+///
+/// A month is a part of a year, and a day of a year or a month. A season has
+/// neither (N7), and what is unknown is part of no date with an unknown part,
+/// so this reads none inside another.
+fn parse_unknown(
+    unit: Unit,
+    whole: &[Token<'_>],
+    era: Option<bool>,
+    settled: Settled,
+    lang: &Lang,
+    in_range: bool,
+) -> Option<Reading> {
+    if unit == Unit::Year {
+        let year = Date::new(masked_year()?, None, None).ok()?;
+        return (whole.is_empty() && era.is_none()).then(|| one(Expr::Date(year), Vec::new()));
+    }
+    let typed = parse_edtf(whole).filter(|_| era.is_none());
+    let mut reading = typed.or_else(|| parse_stated(whole, era, settled, lang, in_range))?;
+    let open = DateField::new([None, None]).ok()?;
+    for c in &mut reading {
+        let Expr::Date(date) = &c.expr else {
+            return None;
+        };
+        let (month, day) = match (date.precision(), unit) {
+            (Precision::Year, Unit::Month) => (open, None),
+            (Precision::Year, _) => (open, Some(open)),
+            (Precision::Month, Unit::Day) => (date.month()?, Some(open)),
+            _ => return None,
+        };
+        c.expr = checked(Date::new(date.year(), Some(month), day));
+        c.notes.retain(|note| *note != Note::AlreadyValidEdtf);
+    }
+    Some(reading)
+}
+
+/// Match one date-ish expression whose parts are all stated, in the era it
+/// has ([`parse_in_era`]).
+fn parse_stated(
+    core: &[Token<'_>],
+    era: Option<bool>,
+    settled: Settled,
+    lang: &Lang,
+    in_range: bool,
+) -> Option<Reading> {
     let core_words = few_words(core);
     let bc = era == Some(true);
 
@@ -1236,6 +1350,11 @@ fn parse_date(
     in_range: bool,
 ) -> Option<Reading> {
     let year_of_word = |word| year_word(word, in_range);
+    if let Some((name, rest)) = first_word(core) {
+        if let Some(shared) = table_value(name, lang.year_groups) {
+            return Some(one(year_group(shared, rest, lang)?, Vec::new()));
+        }
+    }
     // Decade of an explicit century: "60-е годы XIX века" → 186X (N6).
     if let Some((decade, rest)) = first_word(core) {
         if let Some(DecadeParse::Bare(tens)) = decade_tok(decade) {
@@ -1252,7 +1371,7 @@ fn parse_date(
 
     match *date_words(core, lang).as_slice() {
         [[t]] => {
-            if let Some(y) = year_num(t) {
+            if let Some(y) = year_num(t).or_else(|| t.named_year()) {
                 return Some(one(Expr::Date(date_y(y)?), Vec::new()));
             }
             if let Some(d) = decade_tok(t) {
@@ -1386,12 +1505,15 @@ fn parse_reading(
     parse_operand(tokens, settled, lang)
 }
 
-/// What a before/after phrase opens: a date, a range of units or a two-sided
-/// range (N8).
+/// What a before/after phrase opens: a date, a year by its estimate (N6), a range
+/// of units or a two-sided range (N8).
 ///
 /// A date whose year has a sign after its month, day or season is a range cut
 /// at that hyphen too, and each reading is reported, the sign's first (N4):
-/// "January -0500". Any other text is a date or a range, never both.
+/// "January -0500". Where no range reads, a hyphen written as a sign is that
+/// alone ("an unknown month in -0500"), and one written as a joiner joins
+/// nothing, so there is no reading. Any other text is a date or a range, never
+/// both.
 ///
 /// It has no before/after arm, so a phrase inside another ("before before
 /// 1900") is outside the grammar, however many there are. It is never a range
@@ -1401,6 +1523,9 @@ fn parse_operand(
     settled: Settled,
     lang: &Lang,
 ) -> Result<Option<Reading>, TooManyReadings> {
+    if let Some(reading) = parse_estimate(tokens, settled, lang)? {
+        return Ok(Some(reading));
+    }
     if let Some(reading) = parse_units(tokens, settled, lang)? {
         return Ok(Some(reading));
     }
@@ -2553,6 +2678,78 @@ fn with_end(
     })
 }
 
+/// `tokens`, a range of `unit`s, with each number of more than four digits a
+/// year where the unit says that it is one (N3).
+fn years_of_unit<'text>(unit: Unit, tokens: &[Token<'text>]) -> Vec<Token<'text>> {
+    let mut named = tokens.to_vec();
+    if unit == Unit::Year {
+        for token in &mut named {
+            if let Some(digits) = token.long_number() {
+                token.kind = Kind::NamedYear(digits);
+            }
+        }
+    }
+    named
+}
+
+/// Some year of a range with an estimate of it: "from 1900 to 1999, estimated
+/// to be 1950" is `1950S2` (N6).
+///
+/// The range is the years that a count of significant digits leaves the
+/// estimate (ISO 8601-2 4.4.3), as core bounds it, or there is no reading.
+fn parse_estimate(
+    tokens: &[Token<'_>],
+    settled: Settled,
+    lang: &Lang,
+) -> Result<Option<Reading>, TooManyReadings> {
+    let Some((SetKind::OneMember, Unit::Year, rest)) = unit_phrase(tokens, lang) else {
+        return Ok(None);
+    };
+    let named = years_of_unit(Unit::Year, rest);
+    let states = |t: &Token<'_>| {
+        let rows = lang.estimate_phrases;
+        rows.iter().any(|row| t.is_row(row, Stops::Kept))
+    };
+    let Some([range, estimate]) = sides(&named, states).next() else {
+        return Ok(None);
+    };
+    let Some(mut reading) = unit_ends(Unit::Year, range, settled, lang)? else {
+        return Ok(None);
+    };
+    let year = parse_single(trimmed(estimate), settled, lang, true).and_then(|read| {
+        let [only] = <[Candidate; 1]>::try_from(read).ok()?;
+        let Expr::Date(date) = only.expr else {
+            return None;
+        };
+        is_one_unit(&date, Unit::Year).then(|| date.year())
+    });
+    Ok(year.and_then(|estimated| {
+        for c in &mut reading {
+            c.expr = match operand_ends(&c.expr) {
+                Some(ends) => Expr::Date(rounded(estimated, ends)?),
+                None => Expr::Impossible,
+            };
+        }
+        Some(reading)
+    }))
+}
+
+/// `estimate` with the count of significant digits that leaves it the years
+/// from the first of `ends` to the last; `None` where no count does.
+fn rounded(estimate: Year, ends: (Date, Date)) -> Option<Date> {
+    let years = Edtf::Interval(
+        Interval::new(
+            IntervalEndpoint::Date(ends.0),
+            IntervalEndpoint::Date(ends.1),
+        )
+        .ok()?,
+    );
+    (1..)
+        .map_while(|count| estimate.with_significant_digits(count).ok())
+        .filter_map(|year| Date::new(year, None, None).ok())
+        .find(|date| Edtf::Date(*date).bounds() == years.bounds())
+}
+
 /// A range in a set, by its unit (N8): "some year from 1670 to 1673" is
 /// `[1670..1673]`, "every year from 1670 to 1673" is `{1670..1673}`, and
 /// "every year up to 1985" is `{..1985}`.
@@ -2567,7 +2764,8 @@ fn parse_units(
     let Some((kind, unit, rest)) = unit_phrase(tokens, lang) else {
         return Ok(None);
     };
-    let open = framed(rest, lang.unit_opens).filter(|_| kind == SetKind::AllMembers);
+    let named = years_of_unit(unit, rest);
+    let open = framed(&named, lang.unit_opens).filter(|_| kind == SetKind::AllMembers);
     if let Some((side, inner)) = open {
         let found = with_end(inner, settled, lang, |d| {
             let item = match side {
@@ -2578,7 +2776,7 @@ fn parse_units(
         })?;
         return Ok(found.map(|reading| with_note(reading, Note::BeforeAfter)));
     }
-    let Some(mut reading) = unit_ends(unit, rest, settled, lang)? else {
+    let Some(mut reading) = unit_ends(unit, &named, settled, lang)? else {
         return Ok(None);
     };
     for c in &mut reading {

@@ -68,9 +68,11 @@
 //!     word names (N8), an interval whose end is said to be unknown has that
 //!     end empty (N4), a part of a year is its code in that year (N7), a day
 //!     with a time of day is the two (N21), and a date with clauses about its
-//!     parts is that date with each part's own qualifier (N10). A list joined
-//!     by "and" with a side that is a one-of set has no value, and is refused
-//!     (N14).
+//!     parts is that date with each part's own qualifier (N10). So are the words
+//!     for a decade, a century and a millennium by their years (N2), for a date
+//!     with an unknown part (N9), for a year beyond four digits (N3) and for a
+//!     year with significant digits (N6). A list joined by "and" with a side
+//!     that is a one-of set has no value, and is refused (N14).
 
 use core::iter;
 
@@ -490,6 +492,71 @@ fn era_inputs(eras: &[(&[&str], Era)]) -> Vec<RowInputs> {
         .collect()
 }
 
+/// The language's words for `unit`.
+fn unit_names(unit: Unit, lang: &Lang) -> impl Iterator<Item = &'static str> {
+    let units = lang.units.iter().filter(move |row| row.1 == unit);
+    units.map(|row| row.0)
+}
+
+/// "Decade `first` to `last`" for the years that share their first `shared`
+/// digits, by each name and each range sign the language has for it (N2).
+fn year_group_forms([first, last]: [&str; 2], shared: usize, language: Language) -> Vec<String> {
+    let lang = lang_for(language);
+    let bare = range_templates(lang.range_pairs)
+        .into_iter()
+        .filter(|[before, _]| before.is_empty());
+    let signs: Vec<String> = bare.map(|[_, between]| between).collect();
+    lang.year_groups
+        .iter()
+        .filter(|row| row.1 == shared)
+        .flat_map(|(name, _)| {
+            signs
+                .iter()
+                .map(move |sign| format!("{name} {first}{sign}{last}"))
+        })
+        .collect()
+}
+
+/// "An unknown `unit` in `whole`", with each noise word of the language that may
+/// stand between them, or with none; a year is part of nothing (N9).
+fn unknown_forms(unit: Unit, whole: &str, language: Language) -> Vec<String> {
+    let lang = lang_for(language);
+    let mut forms = Vec::new();
+    for phrase in lang.unknown_phrases {
+        for name in unit_names(unit, lang) {
+            let opened = format!("{} {name}", phrase.join(" "));
+            if !whole.is_empty() {
+                forms.extend(
+                    lang.noise_leading
+                        .iter()
+                        .map(|noise| format!("{opened} {noise} {whole}")),
+                );
+            }
+            forms.push(format!("{opened} {whole}").trim_end().into());
+        }
+    }
+    forms
+}
+
+/// "Some year from `start` to `end`, estimated to be `estimate`", once per row
+/// of each table it is made of (N6).
+fn estimate_forms(ends: [&str; 2], estimate: &str, language: Language) -> Vec<String> {
+    let lang = lang_for(language);
+    let [start, end] = ends;
+    let mut forms = Vec::new();
+    for template in unit_templates(lang.quantifiers, lang.units) {
+        if (template.kind, template.unit) != (SetKind::OneMember, Unit::Year) {
+            continue;
+        }
+        for (lead, sep) in lang.unit_ranges {
+            let range = format!("{} {lead} {start} {sep} {end}", template.phrase);
+            let rows = lang.estimate_phrases.iter();
+            forms.extend(rows.map(|row| format!("{range}, {} {estimate}", row.join(" "))));
+        }
+    }
+    forms
+}
+
 /// Two years, two months or two days, in order.
 const fn unit_sample(unit: Unit) -> [&'static str; 2] {
     match unit {
@@ -671,6 +738,77 @@ fn doubt_inputs(
         .collect()
 }
 
+/// A run of years by each of its names, with each range sign (N2).
+fn year_group_inputs(groups: &[(&str, usize)], language: Language) -> Vec<RowInputs> {
+    groups
+        .iter()
+        .map(|&(name, shared)| {
+            let last = match shared {
+                1 => "1999",
+                2 => "1099",
+                _ => "1009",
+            };
+            RowInputs {
+                row: name.into(),
+                inputs: year_group_forms(["1000", last], shared, language),
+            }
+        })
+        .collect()
+}
+
+/// A year after each word of `leading`, and before each of `trailing`.
+fn edge_inputs(leading: [&[&str]; 3], trailing: [&[&str]; 3]) -> Vec<RowInputs> {
+    let before = row_inputs(leading.concat(), |word| vec![format!("{word} 1985")]);
+    let after = row_inputs(trailing.concat(), |word| vec![format!("1985 {word}")]);
+    [before, after].concat()
+}
+
+/// Each lookalike letter in the numeral of a century, before `century` (N15).
+fn roman_inputs(letters: &[(char, char)], century: &str) -> Vec<RowInputs> {
+    row_inputs(letters.iter().map(|row| row.0), |letter| {
+        lookalike_numerals(letters)
+            .into_iter()
+            .filter(|numeral| numeral.contains(letter))
+            .map(|numeral| format!("{numeral} {century}"))
+            .collect()
+    })
+}
+
+/// A year with commas between its groups of digits, where `written` says that
+/// the language does so (N3).
+fn grouped_inputs(written: bool) -> Vec<RowInputs> {
+    row_inputs(written.then_some("year 170,000,000"), |year| {
+        vec![year.into()]
+    })
+}
+
+/// A date with each of its parts unknown, by each phrase for it (N9).
+fn unknown_inputs(phrases: &[&[&str]], language: Language) -> Vec<RowInputs> {
+    row_inputs(phrases.iter().map(|row| row.join(" ")), |phrase| {
+        [
+            (Unit::Year, ""),
+            (Unit::Month, "1985"),
+            (Unit::Day, "1985"),
+            (Unit::Day, "1985-04"),
+        ]
+        .into_iter()
+        .filter_map(|(unit, whole)| {
+            let mut forms = unknown_forms(unit, whole, language).into_iter();
+            forms.rfind(|form| form.starts_with(phrase))
+        })
+        .collect()
+    })
+}
+
+/// A year with an estimate, by each phrase for it (N6).
+fn estimate_inputs(phrases: &[&[&str]], language: Language) -> Vec<RowInputs> {
+    row_inputs(phrases.iter().map(|row| row.join(" ")), |phrase| {
+        let mut forms = estimate_forms(["1900", "1999"], "1950", language);
+        forms.retain(|form| form.contains(phrase));
+        forms
+    })
+}
+
 /// Inputs from every row of every table of `language`, at least one a row,
 /// and one from every range sign. The language reads each, but for an
 /// explicit "no date" (N12).
@@ -711,6 +849,10 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
         unit_ranges,
         unit_opens,
         unknown_ends,
+        year_groups,
+        unknown_phrases,
+        estimate_phrases,
+        groups_digits,
         range_pairs,
         roman_centuries,
         edtf_letters,
@@ -719,8 +861,6 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
     } = *lang;
     let century = century_words.first().copied().unwrap_or_default();
     let decade = decade_suffixes.first().copied().unwrap_or_default();
-    let leading = |word: &str| vec![format!("{word} 1985")];
-    let trailing = |word: &str| vec![format!("1985 {word}")];
     let ordinal = |word: &str| vec![format!("{word} {century}")];
     [
         row_inputs(months.iter().map(|row| row.0), |month| {
@@ -731,13 +871,9 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
         doubt_inputs(articles, units, doubts),
         row_inputs(ordinal_words.iter().map(|row| row.0), ordinal),
         row_inputs(ordinal_suffixes.iter().copied(), suffixed_centuries),
-        row_inputs(
-            [approx_leading, uncertain_leading, noise_leading].concat(),
-            leading,
-        ),
-        row_inputs(
-            [approx_trailing, uncertain_trailing, noise_trailing].concat(),
-            trailing,
+        edge_inputs(
+            [approx_leading, uncertain_leading, noise_leading],
+            [approx_trailing, uncertain_trailing, noise_trailing],
         ),
         // "~1985" is EDTF, so only the decade shows that a "~" is a prefix.
         row_inputs(approx_attached.iter().copied(), |prefix| {
@@ -757,13 +893,7 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
             vec![format!("{part} 19 {century}")]
         }),
         row_inputs(roman_centuries.then_some("XIX"), ordinal),
-        row_inputs(roman_letters.iter().map(|row| row.0), |letter| {
-            lookalike_numerals(roman_letters)
-                .into_iter()
-                .filter(|numeral| numeral.contains(letter))
-                .map(|numeral| format!("{numeral} {century}"))
-                .collect()
-        }),
+        roman_inputs(roman_letters, century),
         row_inputs(implied_numeric_order.map(|_| "12.04.1985"), |date| {
             vec![date.into()]
         }),
@@ -775,6 +905,10 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
         range_inputs(range_pairs),
         unit_inputs(quantifiers, units, unit_ranges),
         framed_inputs(unit_templates(quantifiers, units), unit_opens, unknown_ends),
+        year_group_inputs(year_groups, language),
+        unknown_inputs(unknown_phrases, language),
+        estimate_inputs(estimate_phrases, language),
+        grouped_inputs(groups_digits),
     ]
     .concat()
 }
@@ -837,7 +971,8 @@ fn named_parts(lang: &Lang) -> Vec<String> {
 /// `day`th of a month.
 ///
 /// They are the year alone, beside each month and part of a year of the
-/// language, beside each month and a day, and in digits alone.
+/// language, beside each month and a day, under an unknown part, and in digits
+/// alone.
 ///
 /// An arm of the engine that reads a year has its forms here, and every rule
 /// over the year of a date takes them from here.
@@ -867,6 +1002,19 @@ pub fn year_forms(language: Language, day: u8) -> Vec<YearForm> {
     for (suffix, &(month, _)) in iter::once("").chain(ordinals).cycle().zip(lang.months) {
         forms.push(word(format!("{day}{suffix} {month} "), String::new()));
         forms.push(word(format!("{month} {day}{suffix}, "), String::new()));
+    }
+    // A part of the date that is unknown, in the year or in a month of it.
+    for part in [Unit::Month, Unit::Day] {
+        let opened = unknown_forms(part, "", language);
+        forms.extend(
+            opened
+                .iter()
+                .map(|phrase| word(format!("{phrase} "), String::new())),
+        );
+        let months = lang.months.iter().filter(|_| part == Unit::Day);
+        for (phrase, &(month, _)) in opened.iter().cycle().zip(months) {
+            forms.push(word(format!("{phrase} {month} "), String::new()));
+        }
     }
     for sign in ["/", ".", "-"] {
         let last = format!("{day}{sign}03{sign}");
@@ -3660,6 +3808,10 @@ mod planted {
             ("every year from onwards", "every year from 1670 onwards"),
             ("from end unknown", "from 1985 end unknown"),
             ("to start unknown", "to 1985 start unknown"),
+            (
+                "estimated to be",
+                "some year from 1900 to 1999, estimated to be 1950",
+            ),
         ] {
             let expected = RowInputs {
                 row: String::from(row),
@@ -3667,6 +3819,38 @@ mod planted {
             };
             assert!(rows.contains(&expected), "{row}");
         }
+    }
+
+    #[test]
+    fn a_date_is_written_in_each_of_its_words() {
+        let english = Language::English;
+        let groups = year_group_forms(["1900", "1909"], 3, english);
+        for form in [
+            "decade 1900 to 1909",
+            "decade 1900 through 1909",
+            "decade 1900-1909",
+        ] {
+            assert!(groups.contains(&String::from(form)), "{groups:?}");
+        }
+        assert!(
+            groups.iter().all(|form| !form.contains("from")),
+            "{groups:?}"
+        );
+        assert_eq!(unknown_forms(Unit::Year, "", english), ["an unknown year"]);
+        let days = unknown_forms(Unit::Day, "1985", english);
+        for form in ["an unknown day in 1985", "an unknown day 1985"] {
+            assert!(days.contains(&String::from(form)), "{days:?}");
+        }
+        assert_eq!(
+            estimate_forms(["1900", "1999"], "1950", english),
+            ["some year from 1900 to 1999, estimated to be 1950"]
+        );
+        // A language without the rows has none of the words.
+        let russian = Language::Russian;
+        assert_eq!(
+            year_group_forms(["1900", "1909"], 3, russian),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

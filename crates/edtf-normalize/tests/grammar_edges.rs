@@ -181,7 +181,9 @@ fn attached_approximate_prefix_requires_digits() {
 #[test]
 fn decade_suffix_needs_digits_and_a_whole_decade() {
     no_match("abcs"); // suffix without digits
-    no_match("180s"); // three-digit "decade" is neither decade nor century
+    no_match("185s"); // no whole decade
+    no_match("18000s"); // no decade of a year of four digits or fewer
+    ok("180s", "018X"); // a decade before the year 1000 (N6)
 }
 
 #[test]

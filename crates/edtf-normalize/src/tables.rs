@@ -167,6 +167,9 @@ const UNCERTAIN_AND_APPROXIMATE: Qualifier = Qualifier {
 
 /// One language's complete table set.
 pub(crate) struct Lang {
+    /// Whether a comma may stand between the groups of three digits of a
+    /// number ("170,000,000", N3).
+    pub groups_digits: bool,
     /// Month names and abbreviations (all grammatical forms), → month 1–12.
     pub months: &'static [(&'static str, u8)],
     /// The names that are a part of a year alone, → sub-year codes 21–39 (N7):
@@ -242,6 +245,16 @@ pub(crate) struct Lang {
     /// What an interval with one unknown end is written with, and which end
     /// (N4).
     pub unknown_ends: &'static [(Frame, UnknownEnd)],
+    /// The words for a run of years that is named by its first and its last
+    /// ("the decade 1900 to 1909"), and how many of a year's four digits all of
+    /// its years share (N2).
+    pub year_groups: &'static [(&'static str, usize)],
+    /// What stands before the unit that a date leaves open ("an unknown day
+    /// in April 1985"), word by word (N9).
+    pub unknown_phrases: &'static [&'static [&'static str]],
+    /// What stands between a range of years and the estimate of the year
+    /// meant ("…, estimated to be 1950"), word by word (N6).
+    pub estimate_phrases: &'static [&'static [&'static str]],
     /// Range phrase pairs: optional leading marker + separator word
     /// ("from … to …", "с … по …").
     pub range_pairs: &'static [(Option<&'static str>, &'static str)],
@@ -356,6 +369,7 @@ pub(crate) const fn season_name(code: u8) -> &'static str {
 
 /// The English table set.
 static EN: Lang = Lang {
+    groups_digits: true,
     months: &[
         ("january", 1),
         ("jan", 1),
@@ -563,6 +577,9 @@ static EN: Lang = Lang {
             UnknownEnd::Start,
         ),
     ],
+    year_groups: &[("decade", 3), ("century", 2), ("millennium", 1)],
+    unknown_phrases: &[&["an", "unknown"]],
+    estimate_phrases: &[&["estimated", "to", "be"]],
     range_pairs: &[
         (Some("from"), "to"),
         (Some("between"), "and"),
@@ -585,6 +602,7 @@ static EN: Lang = Lang {
 
 /// The Russian table set.
 static RU: Lang = Lang {
+    groups_digits: false,
     months: &[
         ("\u{44f}\u{43d}\u{432}\u{430}\u{440}\u{44c}", 1),
         ("\u{44f}\u{43d}\u{432}\u{430}\u{440}\u{44f}", 1),
@@ -907,6 +925,9 @@ static RU: Lang = Lang {
     unit_ranges: &[],
     unit_opens: &[],
     unknown_ends: &[],
+    year_groups: &[],
+    unknown_phrases: &[],
+    estimate_phrases: &[],
     range_pairs: &[
         (Some("\u{441}"), "\u{43f}\u{43e}"),
         (Some("\u{43e}\u{442}"), "\u{434}\u{43e}"),

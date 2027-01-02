@@ -16,11 +16,13 @@
 //! gives what a spaced hyphen gives in its place (N4). A year's sign starts a
 //! word, so "January-0500" is two.
 //!
-//! Four kinds of token hold several words: a table row of several ([`Kind::Phrase`]),
-//! a year with the era written beside it ([`Kind::InEra`], N3), a time of
-//! day with the UTC after it ([`Kind::Time`], N21) and a clause about the
-//! parts of the date before it ([`Kind::Doubt`], N10). An arm that reads a
-//! year so reads its era with it, and none looks for an era.
+//! Five kinds of token hold several words: a table row of several ([`Kind::Phrase`]),
+//! a year with the era written beside it ([`Kind::InEra`], N3), a year of more
+//! than four digits with the word that names it ([`Kind::NamedYear`], N3), a
+//! time of day with the UTC after it ([`Kind::Time`], N21) and a clause about
+//! the parts of the date before it ([`Kind::Doubt`], N10). An arm that reads a
+//! year so reads its era with it, and none looks for an era. A number with
+//! commas between its groups of digits is one token too ([`Kind::Grouped`]).
 
 use core::iter;
 
@@ -173,6 +175,13 @@ pub(crate) enum Kind {
         /// Its suffix, if it has one.
         suffix: Option<Suffix>,
     },
+    /// A number written with a comma between its groups of three digits
+    /// ("170,000,000"), which is a year where the text says so and nothing
+    /// anywhere else (N3).
+    Grouped(Digits),
+    /// A number of more than four digits after the language's word for a year
+    /// ("year 170000000"), which says that it is one (N3).
+    NamedYear(Digits),
     /// A date unit, or any other text core reads as EDTF ([`edtf`] gives the
     /// value).
     ///
@@ -308,6 +317,37 @@ impl<'text> Token<'text> {
         Some((digits, suffix))
     }
 
+    /// Its number, if it is one with no suffix, its digits in groups or not,
+    /// or a year by its name.
+    pub(crate) const fn whole_number(&self) -> Option<Digits> {
+        if let Kind::Number {
+            digits,
+            suffix: None,
+        }
+        | Kind::Grouped(digits)
+        | Kind::NamedYear(digits) = self.kind
+        {
+            Some(digits)
+        } else {
+            None
+        }
+    }
+
+    /// Its number, if it is one of more than four digits, which is a year only
+    /// where the text says so (N3).
+    pub(crate) fn long_number(&self) -> Option<Digits> {
+        self.whole_number().filter(|digits| digits.width > 4)
+    }
+
+    /// The year it is by its name ("year 170000000", N3).
+    pub(crate) const fn named_year(&self) -> Option<i64> {
+        if let Kind::NamedYear(digits) = self.kind {
+            Some(digits.value)
+        } else {
+            None
+        }
+    }
+
     /// Its numbers, if it is a date in digits alone or a number with no
     /// suffix, which may be a year. A year with a sign takes no era (N4).
     fn fields(&self) -> Option<Vec<Digits>> {
@@ -319,8 +359,7 @@ impl<'text> Token<'text> {
         {
             return Some(fields.clone());
         }
-        let (digits, _) = self.number().filter(|(_, suffix)| suffix.is_none())?;
-        Some(vec![digits])
+        Some(vec![self.whole_number()?])
     }
 
     /// Its year, its hyphen and its second number, where that is a sub-year code
@@ -704,11 +743,17 @@ pub(crate) fn lex<'text>(input: &'text str, lang: &Lang) -> Vec<Token<'text>> {
     let phrased = join(input, lexer.tokens, |before, from| {
         phrase_at(before.last(), from, lang).map(|(row, len)| (Kind::Phrase(row), len))
     });
-    let cut = cut_codes(phrased, lang);
+    let grouped = join(input, phrased, |before, from| {
+        grouped_at(before, from, lang)
+    });
+    let cut = cut_codes(grouped, lang);
     let dated = join(input, cut, |before, from| {
         year_at(before.last(), from, lang)
     });
-    let timed = join(input, dated, |_, from| time_at(from, lang));
+    let named = join(input, dated, |before, from| {
+        named_year_at(before.last(), from, lang)
+    });
+    let timed = join(input, named, |_, from| time_at(from, lang));
     let mut tokens = join(input, timed, |before, from| doubt_at(before, from, lang));
     for at in 0..tokens.len() {
         if let Some(sign) = sign_at(&tokens, at, lang) {
@@ -1110,6 +1155,71 @@ fn join<'text>(
     }
 }
 
+/// The number that `tokens` start with, where a comma stands between each two
+/// of its groups of three digits and its language writes it so, and how many
+/// tokens it takes (N3).
+///
+/// It is a word of its own, or follows a hyphen or an approximate prefix. Of
+/// numbers that commas join, all are its groups or none is.
+fn grouped_at(before: &[Token<'_>], tokens: &[Token<'_>], lang: &Lang) -> Option<(Kind, usize)> {
+    let starts = match before {
+        [.., number, comma] if comma.typed == "," => number.number().is_none(),
+        [.., last] => last.is_cut() || last.kind == Kind::Prefix,
+        [] => true,
+    };
+    let (first, mut rest) = tokens.split_first()?;
+    let first_group = first
+        .whole_number()
+        .filter(|group| group.width <= 3 && !first.folded.starts_with('0'));
+    let mut number = first_group.filter(|_| lang.groups_digits && starts)?;
+    while let [comma, next, after_next @ ..] = rest {
+        let Some(group) = next.whole_number().filter(|_| comma.typed == ",") else {
+            break;
+        };
+        number = Digits {
+            value: number
+                .value
+                .checked_mul(1000)?
+                .checked_add(group.value)
+                .filter(|_| group.width == 3)?,
+            width: number.width.checked_add(group.width)?,
+        };
+        rest = after_next;
+    }
+    let len = tokens.len().checked_sub(rest.len())?;
+    let read_apart = len == 3 && day_num(first).is_some() && ends_with_month(before, lang);
+    (len > 1 && ends_word(rest) && !read_apart).then_some((Kind::Grouped(number), len))
+}
+
+/// Whether `tokens` end with the name of a month that has no day before it, so
+/// that the number after them is its day: "June 12,500" is a day and a year.
+fn ends_with_month(tokens: &[Token<'_>], lang: &Lang) -> bool {
+    let mut back = tokens.iter().rev().filter(|token| !token.is_blank());
+    let month = back
+        .next()
+        .and_then(|token| table_value(token, lang.months));
+    month.is_some() && back.next().and_then(day_num).is_none()
+}
+
+/// The language's word for a year that `tokens` start with and the number of
+/// more than four digits after it, as one token, and how many tokens that
+/// takes (N3).
+///
+/// A number with an era beside it is a year's token already.
+fn named_year_at(
+    before: Option<&Token<'_>>,
+    tokens: &[Token<'_>],
+    lang: &Lang,
+) -> Option<(Kind, usize)> {
+    let (word, rest) = tokens.split_first()?;
+    let is_year = |&(name, unit): &(&str, Unit)| unit == Unit::Year && word.heading() == name;
+    let named = before.is_none_or(Token::is_cut) && lang.units.iter().any(is_year);
+    let (number, after_number) = after_blanks(rest).split_first().filter(|_| named)?;
+    let digits = number.long_number()?;
+    let len = tokens.len().checked_sub(after_number.len())?;
+    ends_word(after_number).then_some((Kind::NamedYear(digits), len))
+}
+
 /// `tokens` with every sub-year code that an era follows cut from its year.
 ///
 /// "1985-30" is a date of EDTF alone: in prose its second number is no month,
@@ -1319,9 +1429,8 @@ fn led_year<'list, 'text>(
     rest: &'list [Token<'text>],
 ) -> Option<(Kind, &'list [Token<'text>])> {
     let (year, after_year) = after_blanks(rest).split_first().filter(|_| era.leads)?;
-    year.number()?;
     let kind = Kind::InEra {
-        fields: year.fields()?,
+        fields: vec![year.whole_number()?],
         bc: era.bc,
         leads: true,
     };
@@ -1402,7 +1511,15 @@ fn phrase_at(
         .map(|&(row, _)| (row, Stops::EndIgnored))
         .filter(|&(row, stops)| ends_alternative(tokens, row, stops, lang));
     let doubts = lang.doubts.iter().map(|&(row, _)| (row, Stops::EndIgnored));
-    let undated = lang.explicit_no_date.iter().map(|&row| (row, Stops::Kept));
+    let whole_rows = [
+        lang.explicit_no_date,
+        lang.unknown_phrases,
+        lang.estimate_phrases,
+    ];
+    let kept = whole_rows
+        .concat()
+        .into_iter()
+        .map(|row| (row, Stops::Kept));
     let unit_opens = lang.unit_opens.iter().map(|&(frame, _)| frame);
     let unknown_ends = lang.unknown_ends.iter().map(|&(frame, _)| frame);
     let framed = unit_opens
@@ -1414,7 +1531,7 @@ fn phrase_at(
         .chain(opens)
         .chain(postfixes)
         .chain(doubts)
-        .chain(undated)
+        .chain(kept)
         .chain(framed)
         .filter(|(row, _)| row.len() > 1)
         .filter_map(|(row, stops)| Some((row, row_length(tokens, row, stops)?)))
@@ -2049,6 +2166,8 @@ mod tests {
             ("A.D. 500", (vec![500], false)),
             ("a. d. 500", (vec![500], false)),
             ("Anno Domini 500", (vec![500], false)),
+            ("1,000,000 BC", (vec![1_000_000], true)),
+            ("AD 12,500", (vec![12_500], false)),
             // A date in digits alone holds its year.
             ("15/03/44 BC", (vec![15, 3, 44], true)),
             ("1985-04 BC", (vec![1985, 4], true)),
@@ -2182,6 +2301,87 @@ mod tests {
         }
         // It stands on either side of a range's hyphen, and before a mark.
         assert_eq!(cut(&en("27 BC-AD 14?")), ["27 BC", "-", "AD 14", "?"]);
+    }
+
+    #[test]
+    fn a_number_in_groups_is_one_token() {
+        let grouped = |value, width| Some(Kind::Grouped(Digits { value, width }));
+        for (input, value, width) in [
+            ("1,000", 1000, 4),
+            ("12,500", 12_500, 5),
+            ("170,000,000", 170_000_000, 9),
+            ("999,999,999,999,999,999", 999_999_999_999_999_999, 18),
+        ] {
+            let tokens = en(input);
+            assert_eq!(cut(&tokens), [input]);
+            assert_eq!(kind(&tokens, 0), grouped(value, width), "{input}");
+        }
+        for (input, expected) in [
+            // It is a word, or stands beside a hyphen, a mark or a prefix.
+            ("12,500-10,000", vec!["12,500", "-", "10,000"]),
+            ("c.1,000?", vec!["c.", "1,000", "?"]),
+            ("1,000,june", vec!["1,000", "[,]", "june"]),
+            ("x, 1,000", vec!["x", "[,]", "[ ]", "1,000"]),
+            ("june,45,000", vec!["june", "[,]", "45,000"]),
+            ("x/2,000", vec!["x", "/", "2", "[,]", "000"]),
+            ("1,000/x", vec!["1", "[,]", "000", "/", "x"]),
+            // All of the numbers are its groups, or none is.
+            ("1", vec!["1"]),
+            ("1, 000", vec!["1", "[,]", "[ ]", "000"]),
+            ("1,,000", vec!["1", "[,,]", "000"]),
+            ("1,00", vec!["1", "[,]", "00"]),
+            ("1,0000", vec!["1", "[,]", "0000"]),
+            ("1,000,00", vec!["1", "[,]", "000", "[,]", "00"]),
+            ("1000,000", vec!["1000", "[,]", "000"]),
+            ("1000,100,000", vec!["1000", "[,]", "100", "[,]", "000"]),
+            ("01,000", vec!["01", "[,]", "000"]),
+            ("1,000s", vec!["1", "[,]", "000s"]),
+            ("1st,000", vec!["1st", "[,]", "000"]),
+            // After a month with no day, one group follows the day.
+            ("june 12,500", vec!["june", "[ ]", "12", "[,]", "500"]),
+            (
+                "june, 12,500",
+                vec!["june", "[,]", "[ ]", "12", "[,]", "500"],
+            ),
+            ("june 32,500", vec!["june", "[ ]", "32,500"]),
+            ("june 1,000,000", vec!["june", "[ ]", "1,000,000"]),
+            ("12 june 1,500", vec!["12", "[ ]", "june", "[ ]", "1,500"]),
+            ("spring 12,500", vec!["spring", "[ ]", "12,500"]),
+        ] {
+            assert_eq!(cut(&en(input)), expected, "{input}");
+        }
+        // Past the numbers a token holds, its groups are no number.
+        assert_eq!(en("9,999,999,999,999,999,999").len(), 13);
+        // Russian writes its groups apart, and a comma is none of them.
+        assert_eq!(cut(&ru("1,000")), ["1", "[,]", "000"]);
+    }
+
+    #[test]
+    fn a_year_by_its_name_has_more_than_four_digits() {
+        for (input, value, width) in [
+            ("year 12000", 12_000, 5),
+            ("Year, 12000", 12_000, 5),
+            ("year: 170,000,000", 170_000_000, 9),
+        ] {
+            let tokens = en(input);
+            let digits = Digits { value, width };
+            assert_eq!(cut(&tokens), [input]);
+            assert_eq!(kind(&tokens, 0), Some(Kind::NamedYear(digits)), "{input}");
+            assert_eq!(tokens.first().and_then(Token::named_year), Some(value));
+        }
+        for (input, expected) in [
+            ("year 1985", vec!["year", "[ ]", "1985"]),
+            ("year 1,985", vec!["year", "[ ]", "1,985"]),
+            ("month 12000", vec!["month", "[ ]", "12000"]),
+            ("year 12000s", vec!["year", "[ ]", "12000s"]),
+            ("year 12000/x", vec!["year", "[ ]", "12000", "/", "x"]),
+            ("1/year 12000", vec!["1", "/", "year", "[ ]", "12000"]),
+            ("year 12000 bc", vec!["year", "[ ]", "12000 bc"]),
+            ("year", vec!["year"]),
+        ] {
+            assert_eq!(cut(&en(input)), expected, "{input}");
+        }
+        assert_eq!(en("12000").first().and_then(Token::named_year), None);
     }
 
     #[test]
