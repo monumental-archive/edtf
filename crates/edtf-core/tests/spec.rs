@@ -301,6 +301,18 @@ fn model_accessors() {
     );
 }
 
+/// Each of two seasons can be any day of its year (D12), so only their years
+/// can be out of order (D18).
+#[test]
+fn seasons_of_one_year_are_in_order() {
+    for text in ["2012-23/2012-21", "2012-21/2012-23"] {
+        assert_eq!(level(text), Some(1), "{text}");
+    }
+    let refused = Edtf::parse("2013-21/2012-23").expect_err("a later year comes first");
+    assert_eq!(refused.message, "interval end precedes interval start");
+    assert_eq!(refused.offset, 8);
+}
+
 #[test]
 fn error_offsets_point_at_the_problem() {
     fn offset_of(input: &str) -> Option<usize> {

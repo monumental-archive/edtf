@@ -17,8 +17,9 @@
 //! - Unspecified digits bound to the full set of matching completions; `XXXX`
 //!   is "a four-digit year" (ISO 8601-2 §9.2.1.2 c 4), so it bounds to
 //!   0000-01-01..9999-12-31, and `-XXXX` to -9999-01-01..-0001-12-31.
-//! - Season/sub-year boundaries use the fixed month table in
-//!   `docs/spec-notes.md` D12 (ISO leaves seasons location-dependent).
+//! - A season (codes 21-32) bounds to the calendar year it divides, since ISO
+//!   gives it no months; a quarter, quadrimester or semestral (33-41) bounds to
+//!   its months (`docs/spec-notes.md` D12).
 //! - Open interval ends (`..`) are infinite; unknown ends (empty) are
 //!   [`Bound::Unknown`].
 
@@ -318,24 +319,22 @@ fn significant_range(value: i64, kept: u32, width: u32) -> Option<(i64, i64)> {
     }
 }
 
-/// First and last month of each sub-year grouping code (docs/spec-notes.md
-/// D12), or `None` for a code outside 21–41. `wraps` means the grouping ends
-/// in the following year.
-const fn season_months(code: u8) -> Option<(u8, u8, bool)> {
+/// First and last month a sub-year grouping can touch (docs/spec-notes.md
+/// D12), or `None` for a code outside 21–41. A season is some part of its
+/// calendar year, and ISO does not say which; the other groupings have the
+/// months their names count.
+const fn grouping_months(code: u8) -> Option<(u8, u8)> {
     Some(match code {
-        21 | 25 | 31 => (3, 5, false),  // spring (N), autumn (S)
-        22 | 26 | 32 => (6, 8, false),  // summer (N), winter (S)
-        23 | 27 | 29 => (9, 11, false), // autumn (N), spring (S)
-        24 | 28 | 30 => (12, 2, true),  // winter (N), summer (S)
-        33 => (1, 3, false),
-        34 => (4, 6, false),
-        35 => (7, 9, false),
-        36 => (10, 12, false),
-        37 => (1, 4, false),
-        38 => (5, 8, false),
-        39 => (9, 12, false),
-        40 => (1, 6, false),
-        41 => (7, 12, false),
+        21..=32 => (1, 12), // seasons
+        33 => (1, 3),       // quarters
+        34 => (4, 6),
+        35 => (7, 9),
+        36 => (10, 12),
+        37 => (1, 4), // quadrimesters
+        38 => (5, 8),
+        39 => (9, 12),
+        40 => (1, 6), // semestrals
+        41 => (7, 12),
         _ => return None,
     })
 }
@@ -372,8 +371,8 @@ fn matching_years(
 /// Earliest and latest day within year `y` matching a date's month and day,
 /// if the year admits one. Almost every pattern resolves in the first year
 /// asked; only a February 29 that year lacks sends the caller on to the
-/// next completion. A season starts on the first day of its first month and
-/// ends on the last day of its last, in the next year when it wraps (D12).
+/// next completion. A sub-year grouping runs from its first month to its last
+/// (D12).
 fn span_in_year(
     y: i64,
     month_field: Option<DateField>,
@@ -382,22 +381,6 @@ fn span_in_year(
     let Some(month) = month_field else {
         return Some((BoundDate::first_of_year(y), BoundDate::last_of_year(y)));
     };
-    if let Some(code) = month.value().filter(|code| *code > 12) {
-        let (first, last, wraps) = season_months(code)?;
-        let end_year = if wraps { y.checked_add(1)? } else { y };
-        return Some((
-            BoundDate {
-                year: y,
-                month: first,
-                day: 1,
-            },
-            BoundDate {
-                year: end_year,
-                month: last,
-                day: last_day(last, is_leap(end_year))?,
-            },
-        ));
-    }
     let on = |m: u8, day: u8| BoundDate {
         year: y,
         month: m,
@@ -411,7 +394,10 @@ fn span_in_year(
         };
         Some((on(m, first), on(m, last)))
     };
-    let ((earliest, _), (_, latest)) = ends(month_candidates_of(month).filter_map(in_month))?;
+    let ((earliest, _), (_, latest)) = match month.value().and_then(grouping_months) {
+        Some((first, last)) => (in_month(first)?, in_month(last)?),
+        None => ends(month_candidates_of(month).filter_map(in_month))?,
+    };
     Some((earliest, latest))
 }
 
@@ -568,7 +554,7 @@ fn later(a: Bound, b: Bound) -> Bound {
 /// by calling the private function a caller would have to misuse.
 #[cfg(test)]
 mod tests {
-    use super::{BoundDate, last_day, season_months, significant_range};
+    use super::{BoundDate, grouping_months, last_day, significant_range};
 
     // The sign split sits exactly at zero: year 0 sweeps upward like any
     // non-negative year, and a negative year mirrors its magnitude's sweep,
@@ -579,11 +565,12 @@ mod tests {
         assert_eq!(significant_range(-1985, 2, 4), Some((-1999, -1900)));
     }
 
-    // `season_months` answers for the 21..=41 codes validation admits;
+    // `grouping_months` answers for the 21..=41 codes validation admits;
     // anything else has no months rather than a wrong month pair.
     #[test]
-    fn season_months_is_none_for_a_code_outside_the_table() {
-        assert_eq!(season_months(42), None);
+    fn grouping_months_is_none_for_a_code_outside_the_table() {
+        assert_eq!(grouping_months(20), None);
+        assert_eq!(grouping_months(42), None);
     }
 
     /// A fixture day, built by the constructor itself.

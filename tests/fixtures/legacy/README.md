@@ -22,3 +22,7 @@ Known edtf.js-isms already spotted (do NOT carry over):
   in the corpus's `invalid` list: edtf.js ends a shift at +14:00. ISO 8601-1
   4.3.13 makes a shift an hour of 00 to 23 and a minute of 00 to 59, so we
   accept it, and its row is no longer in that list.
+- `"2001-21"` and `"2001-24"` have months in edtf-golden.json, and had those of
+  the northern hemisphere in the corpus. ISO 8601-2 3.1.3.1 and 4.8.1 give a
+  season none, so its bounds are its year's (spec-notes D12), and the corpus
+  rows say so.

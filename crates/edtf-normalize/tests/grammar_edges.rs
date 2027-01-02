@@ -1048,13 +1048,14 @@ fn a_reversed_range_is_an_impossible_date() {
         "from 1950S2 to 1890",
         "from 195X to 1940",
         "1943 - winter 1941",
+        "1942 - winter 1941",
     ] {
         no_match_because(input, Options::default(), NoMatchReason::ImpossibleDate);
     }
     // Some year from 1900 to 1999 does not come after 1940.
     ok("from 1950S2 to 1940", "1950S2/1940");
-    // The winter of 1941 ends in 1942 (D12).
-    ok("1942 - winter 1941", "1942/1941-24");
+    // A season can be any part of its year (D12).
+    ok("autumn 1941 - spring 1941", "1941-23/1941-21");
 }
 
 #[test]

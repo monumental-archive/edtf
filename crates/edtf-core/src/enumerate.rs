@@ -344,22 +344,23 @@ fn in_calendar(year: i64, month: Option<u8>, day: Option<u8>) -> bool {
         .is_none_or(|(m, d)| BoundDate::new(year, m, d).is_ok())
 }
 
-/// Whether a year has the sign of `mask` and every digit it specifies.
+/// Whether a year has every digit `mask` specifies. The years of a mask's span
+/// have its sign.
 fn completes(year: i64, mask: &Year) -> bool {
     match (built(Year::from_value(year)).kind(), mask.kind()) {
         (
-            YearKind::Standard { negative, digits },
             YearKind::Standard {
-                negative: sign,
-                digits: pattern,
+                digits,
+                negative: _,
             },
-        ) => {
-            negative == sign
-                && digits
-                    .iter()
-                    .zip(pattern)
-                    .all(|(digit, specified)| specified.is_none() || *digit == specified)
-        }
+            YearKind::Standard {
+                digits: pattern,
+                negative: _,
+            },
+        ) => digits
+            .iter()
+            .zip(pattern)
+            .all(|(digit, specified)| specified.is_none() || *digit == specified),
         _ => false,
     }
 }
@@ -436,8 +437,6 @@ impl RangeWalk {
 
 #[cfg(test)]
 mod tests {
-    use alloc::string::{String, ToString as _};
-
     use super::*;
 
     /// Enumeration rebuilds values from valid ones, so a constructor's
@@ -448,22 +447,5 @@ mod tests {
     fn a_refused_rebuild_panics_naming_the_rule() {
         let refused: Result<Date, ValueError> = Err(ValueError::new(ValueError::DAY_WITHOUT_MONTH));
         let _refused = built(refused);
-    }
-
-    /// A winter ends in the year after its own (D12), and that year is not
-    /// a completion: neither the next decade's first year, nor one past the
-    /// four-digit form, nor year zero, which has no sign.
-    #[test]
-    fn a_masked_winter_stops_at_the_mask() {
-        let last = |input| {
-            Edtf::parse(input).map(|masked| {
-                masked
-                    .values()
-                    .map(|values| values.last().map(|value| value.to_string()))
-            })
-        };
-        assert_eq!(last("199X-24"), Ok(Ok(Some(String::from("1999-24")))));
-        assert_eq!(last("XXXX-24"), Ok(Ok(Some(String::from("9999-24")))));
-        assert_eq!(last("-000X-24"), Ok(Ok(Some(String::from("-0001-24")))));
     }
 }

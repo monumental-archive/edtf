@@ -203,6 +203,11 @@ fn masked_year_composes_with_season_codes() {
     assert_eq!(springs.len(), 10);
     assert_eq!(springs.first().map(String::as_str), Some("2000-21"));
     assert_eq!(springs.last().map(String::as_str), Some("2009-21"));
+    // A winter too is of the years its mask admits: none past the four-digit
+    // form, and no year zero below a sign (D2).
+    let winters = values_of("-000X-24").expect("a masked winter enumerates");
+    assert_eq!(winters.len(), 9);
+    assert_eq!(winters.last().map(String::as_str), Some("-0001-24"));
 }
 
 #[test]

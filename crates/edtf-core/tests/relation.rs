@@ -62,13 +62,16 @@ fn y_years() {
     assert_rel("Y171010000S3", "Y17E7", &[After], Some(After));
 }
 
+/// A season can be any part of its year (D12), so it is ordered only against
+/// what lies outside that year.
 #[test]
-fn seasons_order() {
-    // Northern spring (Mar-May) vs northern autumn (Sep-Nov), same year.
-    assert_rel("2001-21", "2001-23", &[Before], Some(Before));
-    // Northern winter 2001 wraps into 2002 (D12): Dec 2001 - Feb 2002,
-    // strictly after spring 2001.
-    assert_rel("2001-24", "2001-21", &[After], Some(After));
+fn a_season_is_ordered_by_its_year() {
+    assert_rel("2001-21", "2002", &[Before], Some(Before));
+    assert_rel("2002-24", "2001-21", &[After], Some(After));
+    assert_rel("2001-21", "2001-10", &ALL, None);
+    assert_rel("2001-21", "2001-23", &ALL, None);
+    // A quarter has its months.
+    assert_rel("2001-33", "2001-10", &[Before], Some(Before));
 }
 
 #[test]

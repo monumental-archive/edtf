@@ -495,13 +495,13 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
 
 - **N17 — cross-year winters are ambiguous:** "winter 1941-42" (also
   "-1942", "зима 1941-1942 гг.") names either ONE winter spanning the year
-  boundary — EDTF's code 24 wraps, so `1941-24` already covers Dec 1941 –
-  Feb 1942 — or winter 1941 through the whole of 1942. Both readings are
+  boundary, written with EDTF's code 24 and the year it begins in
+  (`1941-24`), or winter 1941 through the whole of 1942. Both readings are
   reported (`CrossYearSeason`), N13-style. The one-winter reading needs the
   end to be the one year after the winter's: a non-adjacent end year
   ("winter 1941-45"), or one with fewer significant digits than its digits
   ("winter 1941 - 1942S2" → `1941-24/1942S2`), has only the range reading.
-  Winter is the only emitted season that wraps; the others compose as plain
+  Winter is the only season so named; the others compose as plain
   ranges.
 
 - **N18 — EDTF letters in either case or script:** EDTF notation is read

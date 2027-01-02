@@ -275,8 +275,9 @@ week/day-of-month/day-of-year; `X*` (explicit-form-only construct, 4.6.2).
 - For range queries (`edtf_min`/`edtf_max` style): every expression denotes a
   time
   interval on the axis (a year = its whole year, `1985-XX-XX` = the year's days,
-  `195X` = 1950–1959, `2001-21` = a fuzzy season — season boundaries are
-  location/custom dependent per 3.1.3.1; define a documented convention, D12).
+  `195X` = 1950–1959, `2001-21` = somewhere in 2001 — a season is a division of
+  its calendar year, and which days it has depends on location and custom,
+  3.1.3.1, D12).
 
 ## 7. Validation rules checklist (drawn from both parts)
 
@@ -383,10 +384,27 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
 - **D11 — partially unspecified consistency:** must `1985-0X-31` admit at least
   one valid completion (X∈{1,3,5,7,8} works), and is `1985-02-3X` (no valid
   completion) invalid? Spec silent. Proposal: require ≥1 valid completion.
-- **D12 — numeric bounds for seasons/sub-year codes** when computing min/max for
-  range queries: define fixed conventional boundaries (e.g. 21=Mar–May in N-hem
-  convention or the LoC convention) and document that ISO leaves them
-  location-dependent (3.1.3.1).
+- **D12 — a season is bounded by its year, the other groupings by their
+  months** (amended, #636): a season, codes 21 to 32, runs from the first day
+  of the calendar year it divides to the last, so `2001-21` and `2001-28` are
+  each 2001-01-01 to 2001-12-31. 3.1.3.1 defines a season as one of four
+  intervals a calendar year is divided into, and notes that one date "may
+  represent different seasons depending on local customs or location". 4.8.1
+  lists 21 to 24 as independent of location, and gives 25 to 32 a hemisphere
+  and no months. So the year is the one bound that is false nowhere. Codes 33
+  to 41 have the months the standard gives them: 4.8.1 states their lengths,
+  5.3 Example 4 makes `2018-34` the second three-month period of 2018, and
+  5.4.1 Example 6 makes `2018-40` the interval `2018-01-01/2018-06-30`. It
+  follows that no relation of a season to a date in its year is definite
+  (D23), and that `2012-23/2012-21` is in order while `2013-21/2012-23` is not
+  (D18). This decision bounded each season by months of the northern
+  hemisphere before, which put a southern record in the wrong half of its year
+  and stated relations as definite that were false. Rejected: those months as
+  a convention; months by hemisphere for 25 to 32, since the standard names
+  neither the meteorological nor the astronomical reckoning; a winter that
+  runs into the next year, which is no division of one calendar year and is
+  written as an interval; an option that names the hemisphere, since a bound
+  is a property of the text; and an unknown bound, since the year is known.
 - **D13 — negative years beyond 4 digits without `Y`:** `-12345` — 4.4.1.2 lifts
   the old restriction generally, but EDTF's L1 feature list pairs "negative
   year"

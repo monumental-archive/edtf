@@ -88,21 +88,24 @@ fn the_ends_of_a_masked_month_or_day_are_calendar_days() {
     }
 }
 
+/// D12: a season is somewhere in the calendar year it divides, wherever it
+/// was written (3.1.3.1, 4.8.1). The other groupings have their months.
 #[test]
-fn season_bounds_full_table() {
-    assert_bounds("2001-21", "2001-03-01", "2001-05-31"); // spring
-    assert_bounds("2001-22", "2001-06-01", "2001-08-31"); // summer
-    assert_bounds("2001-23", "2001-09-01", "2001-11-30"); // autumn
-    assert_bounds("2001-24", "2001-12-01", "2002-02-28"); // winter wraps; 2002 common
-    assert_bounds("2003-24", "2003-12-01", "2004-02-29"); // wraps into leap year
-    assert_bounds("2001-29", "2001-09-01", "2001-11-30"); // southern spring
-    assert_bounds("2001-30", "2001-12-01", "2002-02-28"); // southern summer wraps
-    assert_bounds("2001-33", "2001-01-01", "2001-03-31"); // Q1
-    assert_bounds("2001-36", "2001-10-01", "2001-12-31"); // Q4
-    assert_bounds("2001-37", "2001-01-01", "2001-04-30"); // quadrimester 1
-    assert_bounds("2001-39", "2001-09-01", "2001-12-31"); // quadrimester 3
-    assert_bounds("2001-40", "2001-01-01", "2001-06-30"); // semestral 1
-    assert_bounds("2001-41", "2001-07-01", "2001-12-31"); // semestral 2
+fn a_season_is_bounded_by_its_year() {
+    for code in 21_u8..=32 {
+        assert_bounds(&format!("2001-{code}"), "2001-01-01", "2001-12-31");
+    }
+    assert_bounds("2001-33", "2001-01-01", "2001-03-31"); // quarters
+    assert_bounds("2001-34", "2001-04-01", "2001-06-30");
+    assert_bounds("2001-35", "2001-07-01", "2001-09-30");
+    assert_bounds("2001-36", "2001-10-01", "2001-12-31");
+    assert_bounds("2001-37", "2001-01-01", "2001-04-30"); // quadrimesters
+    assert_bounds("2001-38", "2001-05-01", "2001-08-31");
+    assert_bounds("2001-39", "2001-09-01", "2001-12-31");
+    assert_bounds("2001-40", "2001-01-01", "2001-06-30"); // semestrals
+    assert_bounds("2001-41", "2001-07-01", "2001-12-31");
+    // A masked year bounds a season by its first and last completion.
+    assert_bounds("200X-24", "2000-01-01", "2009-12-31");
 }
 
 #[test]
