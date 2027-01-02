@@ -479,3 +479,30 @@ fn a_hyphen_number_suffix_is_not_the_end_of_a_date_unit() {
     );
     ok("1000-1980-е", "1000/198X", 1);
 }
+
+/// N21: the digits of a time of day are no language's. Its words, and those of
+/// the parts of a year and of a clause about a date's parts, are the table's.
+#[test]
+fn a_time_of_day_has_no_words() {
+    ok("12 апреля 1985 23:20:30", "1985-04-12T23:20:30", 0);
+    ok("12 апреля 1985 г., 23:20:30", "1985-04-12T23:20:30", 0);
+    for input in [
+        "12 апреля 1985 at 23:20:30",
+        "12 апреля 1985 23:20:30 UTC",
+        "Q1 1985",
+        "1985, the year uncertain",
+    ] {
+        no_match(input);
+    }
+}
+
+/// N1, N7: one row says what a half is of a century and of a year.
+#[test]
+fn a_half_is_of_a_century_or_of_a_year() {
+    ok("первая половина XIX века", "[1800..1849]", 2);
+    ok("первая половина 1940 года", "1940-40", 2);
+    ok("вторая половина 1940 г.", "1940-41", 2);
+    ok("во второй половине 1940 г.", "1940-41", 2);
+    // The table has no row for a quarter.
+    no_match("первая четверть 1940 года");
+}

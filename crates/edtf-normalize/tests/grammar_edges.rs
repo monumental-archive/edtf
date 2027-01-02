@@ -245,12 +245,8 @@ fn a_part_word_before_anything_else_is_refused() {
         "early late 1850",
         "early 1930s BC",
         "early -0500 BC",
-        // A half of a year is no third of one, however the year is written.
-        "first half of 500 BC",
-        "first half of -0500",
+        // A half of a year is no third of one, and is never dropped.
         "first half of 19XX",
-        "first half of 1914-21",
-        "first half of 1914-18",
     ] {
         no_match(input);
     }

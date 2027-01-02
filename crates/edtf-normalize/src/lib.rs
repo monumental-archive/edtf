@@ -177,7 +177,8 @@ pub enum Note {
     DecadeAmbiguity,
     /// Bare decade resolved by [`Options::default_century`] (N6).
     DefaultCenturyApplied,
-    /// Season name mapped to an ISO 8601-2 sub-year grouping code (N7).
+    /// The name of a season or another part of a year mapped to an ISO 8601-2
+    /// sub-year grouping code (N7).
     SeasonCode,
     /// before/after rendered as a one-of set, `[..1916]` or `[1918..]`, or
     /// "until"/"since" as an open interval, `../X` or `X/..`; or "every year
@@ -312,7 +313,9 @@ impl Note {
             Self::NumericOrderAmbiguous => "day/month order unknowable from the input",
             Self::DecadeAmbiguity => "decade form has more than one plausible reading",
             Self::DefaultCenturyApplied => "bare decade resolved by the configured century",
-            Self::SeasonCode => "season mapped to ISO 8601-2 sub-year grouping code",
+            Self::SeasonCode => {
+                "season or other part of a year mapped to ISO 8601-2 sub-year grouping code"
+            }
             Self::BeforeAfter => "before/after expressed as a set; until/since as an open interval",
             Self::MissingYearMasked => "no year given; year masked as XXXX",
             Self::QualifierDistributed => "whole-expression qualifier applied to every dated end",

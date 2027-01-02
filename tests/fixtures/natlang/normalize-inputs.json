@@ -258,6 +258,34 @@
     {
       "language": "en",
       "input": "80s or 80s or 80s or 80s or 80s or 80s or 80s"
-    }
+    },
+    { "language": "en", "input": "the first quarter of 1939" },
+    { "language": "en", "input": "12th of April 1985" },
+    { "language": "en", "input": "12th of April to 15th of May 1985" },
+    { "language": "en", "input": "q1 to q3 1940" },
+    { "language": "en", "input": "northern winter 1941-42" },
+    { "language": "en", "input": "southern summer 1941-42" },
+    { "language": "en", "input": "southern winter 1941-42" },
+    { "language": "en", "input": "first half or second half of 1940" },
+    {
+      "language": "en",
+      "input": "first half or second half of the 19th century"
+    },
+    { "language": "en", "input": "the first half of the 19th century" },
+    { "language": "en", "input": "12/04/1985 at 23:20:30" },
+    { "language": "en", "input": "12 April 1985 at 23:20:30 UTC-05:00" },
+    { "language": "en", "input": "12 April 1985 at 25:00:00" },
+    { "language": "en", "input": "12 April 1985 at 23:20" },
+    { "language": "en", "input": "12 January -0500 at 10:00:00" },
+    { "language": "en", "input": "11 June 2004, the year and month uncertain" },
+    {
+      "language": "en",
+      "input": "11 June 2004, the year uncertain, the day approximate"
+    },
+    { "language": "en", "input": "1914 to 11 June 2004, the day approximate" },
+    { "language": "en", "input": "1914-21, the year uncertain" },
+    { "language": "en", "input": "the year uncertain 1985" },
+    { "language": "en", "input": "June 2004, the day approximate" },
+    { "language": "ru", "input": "12 апреля 1985 23:20:30" }
   ]
 }

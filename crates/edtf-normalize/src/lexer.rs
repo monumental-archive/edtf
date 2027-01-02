@@ -16,19 +16,21 @@
 //! gives what a spaced hyphen gives in its place (N4). A year's sign starts a
 //! word, so "January-0500" is two.
 //!
-//! Two kinds of token hold several words: a table row of several ([`Kind::Phrase`]),
-//! and a year with the era written beside it ([`Kind::InEra`], N3). An arm
-//! that reads a year so reads its era with it, and none looks for an era.
+//! Four kinds of token hold several words: a table row of several ([`Kind::Phrase`]),
+//! a year with the era written beside it ([`Kind::InEra`], N3), a time of
+//! day with the UTC after it ([`Kind::Time`], N21) and a clause about the
+//! parts of the date before it ([`Kind::Doubt`], N10). An arm that reads a
+//! year so reads its era with it, and none looks for an era.
 
 use core::iter;
 
-use alloc::{string::String, vec, vec::Vec};
+use alloc::{format, string::String, vec, vec::Vec};
 
-use edtf_core::{Edtf, Qualifier};
+use edtf_core::{Edtf, Qualifier, Time};
 
 use crate::{
-    engine::{day_num, elided_end, table_value},
-    tables::{Era, Lang},
+    engine::{day_num, elided_end, grouping, table_value},
+    tables::{Era, Lang, Unit},
 };
 
 // ---------------------------------------------------------------------------
@@ -65,7 +67,8 @@ enum Class {
     /// Ends an abbreviation ("jan."), or separates the fields of a numeric
     /// date. Noise after a word.
     Stop,
-    /// Noise after a leading word ("circa: 1920").
+    /// Separates the fields of a time of day ("23:20:30"). Noise after a
+    /// leading word ("circa: 1920").
     Colon,
     /// EDTF's qualification symbols, with what each says.
     Symbol(Qualifier),
@@ -202,6 +205,17 @@ pub(crate) enum Kind {
         bc: bool,
         /// Whether the era stands before the year ("AD 500").
         leads: bool,
+    },
+    /// A time of day, with the UTC after it and a shift from it included
+    /// ("23:20:30 UTC+04:30", N21); `None` where core refuses it ("25:00:00").
+    Time(Option<Time>),
+    /// What is said of some parts of the date before it ("the year and month
+    /// uncertain", N10). The comma before it is a token of its own.
+    Doubt {
+        /// The parts, as written.
+        parts: Vec<Unit>,
+        /// What is said of each.
+        qualifier: Qualifier,
     },
     /// An approximate prefix written onto a number ("c.1860").
     Prefix,
@@ -429,6 +443,17 @@ impl<'text> Token<'text> {
             (_, [word]) => self.is(word, stops),
             _ => false,
         }
+    }
+
+    /// What the row of `table` that it is means.
+    pub(crate) fn meaning<M>(&self, table: &[(&[&str], M)], stops: Stops) -> Option<M>
+    where
+        M: Copy,
+    {
+        table
+            .iter()
+            .find(|(row, _)| self.is_row(row, stops))
+            .map(|&(_, meaning)| meaning)
     }
 
     /// Whether it is `word`.
@@ -677,10 +702,14 @@ pub(crate) fn lex<'text>(input: &'text str, lang: &Lang) -> Vec<Token<'text>> {
         rest = after_dashes;
     }
     let phrased = join(input, lexer.tokens, |before, from| {
-        phrase_at(before, from, lang).map(|(row, len)| (Kind::Phrase(row), len))
+        phrase_at(before.last(), from, lang).map(|(row, len)| (Kind::Phrase(row), len))
     });
     let cut = cut_codes(phrased, lang);
-    let mut tokens = join(input, cut, |before, from| year_at(before, from, lang));
+    let dated = join(input, cut, |before, from| {
+        year_at(before.last(), from, lang)
+    });
+    let timed = join(input, dated, |_, from| time_at(from, lang));
+    let mut tokens = join(input, timed, |before, from| doubt_at(before, from, lang));
     for at in 0..tokens.len() {
         if let Some(sign) = sign_at(&tokens, at, lang) {
             if let Some(hyphen) = tokens.get_mut(at) {
@@ -822,7 +851,8 @@ impl<'text> Lexer<'text, '_> {
                     fields: None,
                 })
             })
-            .or_else(|| numeric(core));
+            .or_else(|| numeric(core))
+            .or_else(|| is_clock(core).then(|| Kind::Time(time_of(core, ""))));
         if let Some(kind) = whole {
             self.push(kind, core);
             return;
@@ -1014,24 +1044,54 @@ fn numeric(text: &str) -> Option<Kind> {
         })
 }
 
+/// Whether `text` is `fields` numbers of two digits with a colon between
+/// them.
+fn is_two_digit(text: &str, fields: usize) -> bool {
+    let width = |field| digits(field).map(|number| number.width);
+    let mut written = text.split(|c| class(c) == Class::Colon);
+    written
+        .by_ref()
+        .take(fields)
+        .filter_map(width)
+        .eq(iter::repeat_n(2, fields))
+        && written.next().is_none()
+}
+
+/// Whether `text` is written as a complete time of day is: "23:20:30".
+fn is_clock(text: &str) -> bool {
+    is_two_digit(text, 3)
+}
+
+/// The time of day that `clock` is at `shift` from UTC, both as EDTF writes
+/// them, or `None` where core refuses it.
+///
+/// Core reads a time within a date alone, so it is given one of a day. Which
+/// day makes no difference to a time.
+fn time_of(clock: &str, shift: &str) -> Option<Time> {
+    let text: String = clock.chars().chain(shift.chars()).map(ascii).collect();
+    match Edtf::parse(&format!("2000-01-01T{text}")) {
+        Ok(Edtf::DateTime(read)) => Some(read.time()),
+        _ => None,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Tokens of several words
 
 /// `tokens` with every run that `run_at` finds made one token.
 ///
-/// `run_at` is given the token before a place, if there is one, and the
-/// tokens from it on. It says what the run that starts there is and how many
-/// tokens it takes.
+/// `run_at` is given the tokens before a place and those from it on. It says
+/// what the run that starts there is and how many tokens it takes.
 fn join<'text>(
     input: &'text str,
     tokens: Vec<Token<'text>>,
-    run_at: impl Fn(Option<&Token<'text>>, &[Token<'text>]) -> Option<(Kind, usize)>,
+    run_at: impl Fn(&[Token<'text>], &[Token<'text>]) -> Option<(Kind, usize)>,
 ) -> Vec<Token<'text>> {
     let mut joined: Vec<Token<'text>> = Vec::with_capacity(tokens.len());
     let mut rest = tokens.into_iter();
     let mut at = 0_usize;
     loop {
-        let next = match run_at(joined.last(), rest.as_slice()) {
+        let next = match run_at(&joined, rest.as_slice()) {
             Some((kind, len)) => {
                 end_written(&mut joined);
                 let width = rest.by_ref().take(len).map(|token| token.typed.len()).sum();
@@ -1138,6 +1198,100 @@ fn year_at(before: Option<&Token<'_>>, tokens: &[Token<'_>], lang: &Lang) -> Opt
     Some((first.in_era(era.bc)?, len))
 }
 
+/// The time of day that `tokens` start with and the UTC after it, as one
+/// token, and how many tokens that takes (N21).
+///
+/// UTC is a word of its own, alone or with a shift of hours, or of hours and
+/// minutes, written onto it: "UTC", "UTC+04", "UTC-05:00". Any hyphen of the
+/// repertoire is the shift's minus sign.
+fn time_at(tokens: &[Token<'_>], lang: &Lang) -> Option<(Kind, usize)> {
+    let (clock, rest) = tokens.split_first()?;
+    if !matches!(clock.kind, Kind::Time(_)) || !rest.first().is_some_and(Token::is_blank) {
+        return None;
+    }
+    let zone = after_blanks(rest);
+    let word = zone
+        .iter()
+        .take_while(|token| !token.is_blank() && !matches!(token.kind, Kind::Symbol(_)));
+    let len = word.clone().count();
+    let typed: String = word.map(|token| token.typed).collect();
+    let shift = lang.utc_words.iter().find_map(|utc| after(&typed, utc))?;
+    let written = match shift.strip_prefix(|c| c == '+' || is_hyphen(c)) {
+        Some(offset) if is_two_digit(offset, 1) || is_two_digit(offset, 2) => shift,
+        None if shift.is_empty() => "Z",
+        _ => return None,
+    };
+    let taken = tokens.len().checked_sub(zone.len())?.checked_add(len)?;
+    Some((Kind::Time(time_of(clock.typed, written)), taken))
+}
+
+/// The clause that `tokens` start with, as one token, and how many tokens that
+/// takes, where it follows a date and a comma (N10).
+///
+/// It is "the", the parts it is about, joined by "and", and what is said of
+/// them. Elsewhere those words are an expression's own: "before, the year
+/// uncertain 1985" is a qualifier and its year.
+fn doubt_at(before: &[Token<'_>], tokens: &[Token<'_>], lang: &Lang) -> Option<(Kind, usize)> {
+    let (article, mut rest) = whole_word(tokens)?;
+    if !lang.articles.contains(&article.word()) || !follows_date(before, lang) {
+        return None;
+    }
+    let mut parts = Vec::new();
+    loop {
+        let (unit, after_unit) = whole_word(after_blanks(rest))?;
+        parts.push(table_value(unit, lang.units)?);
+        let (next, after_next) = whole_word(after_blanks(after_unit))?;
+        if let Some(qualifier) = next.meaning(lang.doubts, Stops::EndIgnored) {
+            let len = tokens.len().checked_sub(after_next.len())?;
+            return Some((Kind::Doubt { parts, qualifier }, len));
+        }
+        lang.and_words.contains(&next.word()).then_some(())?;
+        rest = after_next;
+    }
+}
+
+/// The word of one token that `tokens` start with, and what follows it.
+fn whole_word<'list, 'text>(
+    tokens: &'list [Token<'text>],
+) -> Option<(&'list Token<'text>, &'list [Token<'text>])> {
+    tokens.split_first().filter(|(_, rest)| ends_word(rest))
+}
+
+/// Whether `before` ends with a comma after a token that can end a date: one
+/// with a number, the name of a month or of a part of a year, or what is
+/// already said of a date. EDTF's own mark may follow the date
+/// ("2004-06-11~").
+fn follows_date(before: &[Token<'_>], lang: &Lang) -> bool {
+    let apart = |token: &Token<'_>| token.is_blank() || matches!(token.kind, Kind::Symbol(_));
+    let Some(at) = before.iter().rposition(|token| !apart(token)) else {
+        return false;
+    };
+    let (date, blanks) = before.split_at(at.saturating_add(1));
+    blanks.iter().any(|token| token.kind == Kind::Comma)
+        && date.last().is_some_and(|last| {
+            matches!(
+                last.kind,
+                Kind::Number {
+                    digits: _,
+                    suffix: _
+                } | Kind::Date {
+                    signed: _,
+                    fields: _
+                } | Kind::Numeric { fields: _ }
+                    | Kind::InEra {
+                        fields: _,
+                        bc: _,
+                        leads: _
+                    }
+                    | Kind::Doubt {
+                        parts: _,
+                        qualifier: _
+                    }
+            ) || table_value(last, lang.months).is_some()
+                || grouping(last, lang).is_some()
+        })
+}
+
 /// The era that stands at the start of `rest`, past any year marker, and what
 /// follows it: an era that leads the year after it is that year's.
 fn following_era<'list, 'text>(
@@ -1176,10 +1330,7 @@ fn led_year<'list, 'text>(
 
 /// The era `token` names, if it is a row of the language's table.
 pub(crate) fn era_of(token: &Token<'_>, lang: &Lang) -> Option<Era> {
-    lang.eras
-        .iter()
-        .find(|(row, _)| token.is_row(row, Stops::Ignored))
-        .map(|&(_, era)| era)
+    token.meaning(lang.eras, Stops::Ignored)
 }
 
 /// Whether a word ends where `rest` follows it: at a cut, at a mark or at the
@@ -1210,14 +1361,14 @@ fn sign_at(tokens: &[Token<'_>], at: usize, lang: &Lang) -> Option<Sign> {
     if before.last().is_none_or(Token::is_cut) {
         return Some(Sign::Apart);
     }
-    let ends_with = |part, table| {
+    let ends_with_month = |part| {
         let last = trimmed(part).last();
-        last.is_some_and(|token| table_value(token, table).is_some())
+        last.is_some_and(|token| table_value(token, lang.months).is_some())
     };
-    let (months, seasons) = (lang.months, lang.seasons);
     let joined = match before {
-        [month @ .., day] if day_num(day).is_some() => ends_with(month, months),
-        name => ends_with(name, months) || ends_with(name, seasons),
+        [month @ .., day] if day_num(day).is_some() => ends_with_month(month),
+        [.., name] if grouping(name, lang).is_some() => true,
+        name => ends_with_month(name),
     };
     joined.then_some(Sign::Joined)
 }
@@ -1233,6 +1384,10 @@ fn phrase_at(
         return None;
     }
     let eras = lang.eras.iter().map(|&(row, _)| (row, Stops::Ignored));
+    let groupings = lang
+        .groupings
+        .iter()
+        .map(|&(row, _)| (row, Stops::EndIgnored));
     let modifiers = lang
         .modifiers
         .iter()
@@ -1246,6 +1401,7 @@ fn phrase_at(
         .iter()
         .map(|&(row, _)| (row, Stops::EndIgnored))
         .filter(|&(row, stops)| ends_alternative(tokens, row, stops, lang));
+    let doubts = lang.doubts.iter().map(|&(row, _)| (row, Stops::EndIgnored));
     let undated = lang.explicit_no_date.iter().map(|&row| (row, Stops::Kept));
     let unit_opens = lang.unit_opens.iter().map(|&(frame, _)| frame);
     let unknown_ends = lang.unknown_ends.iter().map(|&(frame, _)| frame);
@@ -1253,9 +1409,11 @@ fn phrase_at(
         .chain(unknown_ends)
         .flat_map(|frame| [frame.before, frame.after])
         .map(|row| (row, Stops::EndIgnored));
-    eras.chain(modifiers)
+    eras.chain(groupings)
+        .chain(modifiers)
         .chain(opens)
         .chain(postfixes)
+        .chain(doubts)
         .chain(undated)
         .chain(framed)
         .filter(|(row, _)| row.len() > 1)
@@ -1305,6 +1463,8 @@ fn row_length(tokens: &[Token<'_>], row: &[&str], stops: Stops) -> Option<usize>
 #[cfg(test)]
 mod tests {
     use alloc::{format, string::ToString as _, vec};
+
+    use edtf_core::TimeShift;
 
     use super::*;
     use crate::{Language, tables::lang_for};
@@ -1900,6 +2060,99 @@ mod tests {
             assert_eq!(in_era(&ru(input)), Some((vec![44], true)), "{input}");
         }
         assert_eq!(in_era(&ru("79 г. н. э.")), Some((vec![79], false)));
+    }
+
+    #[test]
+    fn a_time_of_day_and_its_utc_are_one_token() {
+        let time = |hour, shift| Time::new(hour, 20, 30, shift).ok();
+        let offset = |minutes, hours_only| TimeShift::offset(minutes, hours_only).ok();
+        for (input, expected) in [
+            ("23:20:30", time(23, None)),
+            ("23:20:30  utc", time(23, Some(TimeShift::UTC))),
+            ("23:20:30 UTC+04:30", time(23, offset(270, false))),
+            ("23:20:30 UTC-05", time(23, offset(-300, true))),
+            ("23:20:30 UTC\u{2212}05:00", time(23, offset(-300, false))),
+            // Core refuses these: they are times that do not exist.
+            ("24:20:30", None),
+            ("23:20:30 UTC+04:60", None),
+            ("23:20:30 UTC-00:00", None),
+        ] {
+            let tokens = en(input);
+            assert_eq!(cut(&tokens), [input]);
+            assert_eq!(kind(&tokens, 0), Some(Kind::Time(expected)), "{input}");
+        }
+        // What is written otherwise is no part of it.
+        for (input, expected) in [
+            ("23:20:30 UTC+4", vec!["23:20:30", "[ ]", "UTC+4"]),
+            ("23:20:30 UTC04", vec!["23:20:30", "[ ]", "UTC04"]),
+            ("23:20:30 CET", vec!["23:20:30", "[ ]", "CET"]),
+            ("23:20:30?", vec!["23:20:30", "?"]),
+            ("23:20:30 UTC?", vec!["23:20:30 UTC", "?"]),
+            ("23:20:30-UTC", vec!["23:20:30", "-", "UTC"]),
+            ("23:20 UTC", vec!["23:20", "[ ]", "UTC"]),
+        ] {
+            assert_eq!(cut(&en(input)), expected, "{input}");
+        }
+        for input in ["23:20", "23:20:30:10", "3:20:30", "23:20:3x", "23.20.30"] {
+            let tokens = en(input);
+            assert!(!matches!(kind(&tokens, 0), Some(Kind::Time(_))), "{input}");
+        }
+    }
+
+    #[test]
+    fn a_clause_after_a_date_and_a_comma_is_one_token() {
+        let doubt = |tokens: &[Token<'_>]| match tokens.last().map(|last| last.kind.clone()) {
+            Some(Kind::Doubt { parts, qualifier }) => {
+                Some((parts, qualifier.uncertain, qualifier.approximate))
+            }
+            _ => None,
+        };
+        for (input, expected) in [
+            ("1985, the year uncertain", (vec![Unit::Year], true, false)),
+            (
+                "12/04/1985, the  day and month approximate",
+                (vec![Unit::Day, Unit::Month], false, true),
+            ),
+            (
+                "44 BC, the year uncertain and approximate",
+                (vec![Unit::Year], true, true),
+            ),
+            (
+                "1985-04, the month uncertain",
+                (vec![Unit::Month], true, false),
+            ),
+            (
+                "2004 June, the month uncertain",
+                (vec![Unit::Month], true, false),
+            ),
+            (
+                "2004 spring, the year uncertain",
+                (vec![Unit::Year], true, false),
+            ),
+            (
+                "2004~ , the year uncertain",
+                (vec![Unit::Year], true, false),
+            ),
+            (
+                "1985, the year uncertain, the day approximate",
+                (vec![Unit::Day], false, true),
+            ),
+        ] {
+            assert_eq!(doubt(&en(input)), Some(expected), "{input}");
+        }
+        for input in [
+            "the year uncertain",
+            ", the year uncertain",
+            "1985 the year uncertain",
+            "before, the year uncertain",
+            "~, the year uncertain",
+            "1985, a year uncertain",
+            "1985, the year, month uncertain",
+            "1985, the year and uncertain",
+            "1985, the year uncertain-ish",
+        ] {
+            assert_eq!(doubt(&en(input)), None, "{input}");
+        }
     }
 
     #[test]

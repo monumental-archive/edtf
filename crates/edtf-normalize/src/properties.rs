@@ -51,10 +51,10 @@
 //!     range separator: after a date's other words it gives the date in the
 //!     negative year and the range, and before them that date alone
 //!     ([`check_signed_year`], N4).
-//! 14. A winter or a summer of two adjacent years is one season across the
-//!     turn of the year, or that season of the first year through the second;
-//!     a spring or an autumn is the second alone ([`check_cross_year_season`],
-//!     N17).
+//! 14. A winter or a summer of two adjacent years, or the one of a hemisphere
+//!     that lies there, is one season across the turn of the year, or that
+//!     season of the first year through the second; any other part of a year is
+//!     the second alone ([`check_cross_year_season`], N17).
 //! 15. What a range or a list writes once reads as if every item had it: an
 //!     era, the word "century", the period after a part word, and the century
 //!     of a decade ([`check_written_once`], N1, N2, N6, N20).
@@ -64,9 +64,12 @@
 //! 17. A phrase written for a value has one reading, and it is the value
 //!     ([`check_phrase`]): a list joined by "and" is the set of all its
 //!     members (N14), a range of units is that range in the set its first
-//!     word names (N8), and an interval whose end is said to be unknown has
-//!     that end empty (N4). A list joined by "and" with a side that is a
-//!     one-of set has no value, and is refused (N14).
+//!     word names (N8), an interval whose end is said to be unknown has that
+//!     end empty (N4), a part of a year is its code in that year (N7), a day
+//!     with a time of day is the two (N21), and a date with clauses about its
+//!     parts is that date with each part's own qualifier (N10). A list joined
+//!     by "and" with a side that is a one-of set has no value, and is refused
+//!     (N14).
 
 use core::iter;
 
@@ -78,8 +81,8 @@ use alloc::{
 };
 
 use edtf_core::{
-    Date, DateField, Edtf, Interval, IntervalEndpoint, RangeItem, RangeOperand, Set, SetElement,
-    SetKind, Year, YearKind,
+    Date, DateField, Edtf, Interval, IntervalEndpoint, Qualifier, RangeItem, RangeOperand, Set,
+    SetElement, SetKind, Year, YearKind,
 };
 
 use crate::{
@@ -87,7 +90,7 @@ use crate::{
     engine::{MAX_COMBINATIONS, list_sides, proved_order, states_era},
     lexer::{DASHES, HYPHENS, Kind, Stops, Token, edtf, lex, words},
     normalize_with,
-    tables::{Era, Frame, Lang, Open, Unit, UnitOpen, UnknownEnd, lang_for},
+    tables::{Era, Frame, Lang, Open, Span, Unit, UnitOpen, UnknownEnd, lang_for},
 };
 
 #[cfg(test)]
@@ -610,6 +613,63 @@ fn range_inputs(pairs: &[(Option<&str>, &str)]) -> Vec<RowInputs> {
         .collect()
 }
 
+/// Every part of a year, with a year and without (N7), and a part of a year and
+/// a day with each of `of_words` after them (N5).
+fn part_inputs(
+    months: &[(&str, u8)],
+    named: &[(&[&str], u8)],
+    of_words: &[&str],
+) -> Vec<RowInputs> {
+    let parts = row_inputs(named.iter().map(|row| row.0.join(" ")), |part| {
+        vec![format!("{part} 1985"), part.into()]
+    });
+    let of_rows = row_inputs(of_words.iter().copied(), |of| {
+        let day = months.iter().take(1);
+        let part = named.iter().take(1);
+        day.map(|(month, _)| format!("12 {of} {month} 1985"))
+            .chain(part.map(|(row, _)| format!("{} {of} 1985", row.join(" "))))
+            .collect()
+    });
+    [parts, of_rows].concat()
+}
+
+/// A time of day after each of `at_words`, and before each of `utc_words` with
+/// each form of a shift (N21).
+fn time_inputs(at_words: &[&str], utc_words: &[&str]) -> Vec<RowInputs> {
+    let at_rows = row_inputs(at_words.iter().copied(), |at| {
+        vec![format!("1985-04-12 {at} 23:20:30")]
+    });
+    let utc_rows = row_inputs(utc_words.iter().copied(), |utc| {
+        ["", "+04:30", "-05"]
+            .map(|shift| format!("1985-04-12 23:20:30 {utc}{shift}"))
+            .into()
+    });
+    [at_rows, utc_rows].concat()
+}
+
+/// Every unit with every row of `doubts`, in a clause after each of `articles`
+/// (N10).
+fn doubt_inputs(
+    articles: &[&str],
+    units: &[(&str, Unit)],
+    doubts: &[(&[&str], Qualifier)],
+) -> Vec<RowInputs> {
+    let clause = |article, unit, said: &[&str]| format!("{article} {unit} {}", said.join(" "));
+    articles
+        .iter()
+        .flat_map(|article| units.iter().map(move |(unit, _)| (article, unit)))
+        .flat_map(|(article, unit)| {
+            doubts
+                .iter()
+                .map(move |(said, _)| clause(article, unit, said))
+        })
+        .map(|row| RowInputs {
+            row: row.clone(),
+            inputs: vec![format!("1985-04-12, {row}")],
+        })
+        .collect()
+}
+
 /// Inputs from every row of every table of `language`, at least one a row,
 /// and one from every range sign. The language reads each, but for an
 /// explicit "no date" (N12).
@@ -621,7 +681,12 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
     let lang = lang_for(language);
     let Lang {
         months,
-        seasons,
+        groupings,
+        of_words,
+        at_words,
+        utc_words,
+        articles,
+        doubts,
         ordinal_words,
         ordinal_suffixes,
         approx_leading,
@@ -660,9 +725,9 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
         row_inputs(months.iter().map(|row| row.0), |month| {
             vec![format!("{month} 1985"), format!("12 {month} 1985")]
         }),
-        row_inputs(seasons.iter().map(|row| row.0), |season| {
-            vec![format!("{season} 1985"), season.into()]
-        }),
+        part_inputs(months, &parts_of_year(groupings, modifiers), of_words),
+        time_inputs(at_words, utc_words),
+        doubt_inputs(articles, units, doubts),
         row_inputs(ordinal_words.iter().map(|row| row.0), ordinal),
         row_inputs(ordinal_suffixes.iter().copied(), suffixed_centuries),
         row_inputs(
@@ -746,8 +811,31 @@ impl YearForm {
     }
 }
 
+/// Every row that names a part of a year, and its sub-year code: those that
+/// name nothing else, and the halves and quarters among the part words (N7).
+fn parts_of_year<'table>(
+    groupings: &[(&'table [&'table str], u8)],
+    modifiers: &[(&'table [&'table str], Span)],
+) -> Vec<(&'table [&'table str], u8)> {
+    let coded = modifiers
+        .iter()
+        .filter_map(|&(row, span)| Some((row, span.sub_year_code()?)));
+    groupings.iter().copied().chain(coded).collect()
+}
+
+/// The name of each month and of each part of a year.
+fn named_parts(lang: &Lang) -> Vec<String> {
+    let months = lang.months.iter().map(|row| row.0.into());
+    let parts = parts_of_year(lang.groupings, lang.modifiers)
+        .into_iter()
+        .map(|row| row.0.join(" "));
+    months.chain(parts).collect()
+}
+
 /// The one list of the date forms the engine builds with a year, on the
-/// `day`th of a month: the year alone, beside each month and season of the
+/// `day`th of a month.
+///
+/// They are the year alone, beside each month and part of a year of the
 /// language, beside each month and a day, and in digits alone.
 ///
 /// An arm of the engine that reads a year has its forms here, and every rule
@@ -762,9 +850,17 @@ pub fn year_forms(language: Language, day: u8) -> Vec<YearForm> {
     };
     let word = |before, after| form(before, YearPlace::Word, after);
     let mut forms = vec![word(String::new(), String::new())];
-    for &(name, _) in lang.months.iter().chain(lang.seasons) {
+    for name in named_parts(lang) {
         forms.push(word(format!("{name} "), String::new()));
         forms.push(word(String::new(), format!(" {name}")));
+    }
+    for &of in lang.of_words {
+        for (part, _) in parts_of_year(lang.groupings, lang.modifiers) {
+            forms.push(word(format!("{} {of} ", part.join(" ")), String::new()));
+        }
+        for (month, _) in lang.months {
+            forms.push(word(format!("{day} {of} {month} "), String::new()));
+        }
     }
     let ordinals = lang.ordinal_suffixes.iter().copied();
     for (suffix, &(month, _)) in iter::once("").chain(ordinals).cycle().zip(lang.months) {
@@ -2212,17 +2308,20 @@ pub struct CrossYearObservation {
     pub forms: Vec<Honesty>,
 }
 
-/// A row of the language's season table with `year` and the year after it, the
-/// second written whole and, where N4 reads it, by its last two digits. The
-/// other range forms give what these do (rule 1).
+/// A row of the language's table of the parts of a year, with `year` and the
+/// year after it.
+///
+/// The second year is written whole and, where N4 reads it, by its last two
+/// digits. The other range forms give what these do (rule 1).
 ///
 /// `None` where either year is beyond ±9999, which prose does not write.
 #[must_use = "an observation asserts nothing until `check_cross_year_season` is given it"]
 pub fn observe_cross_year_season(
-    &(word, code): &(&str, u8),
+    (row, code): &(&[&str], u8),
     year: i16,
     options: Options,
 ) -> Option<CrossYearObservation> {
+    let word = row.join(" ");
     let next = year.checked_add(1)?;
     let written = |value: i16| {
         let sign = if value < 0 { "-" } else { "" };
@@ -2234,7 +2333,7 @@ pub fn observe_cross_year_season(
     let short = (next % 100 > 12).then(|| format!("{word} {first}-{}", next % 100));
     let start = format!("{first}-{code}");
     let through = format!("{start}/{second}");
-    let across = matches!(code, 22 | 24).then(|| format!("{start}/{second}-{code}"));
+    let across = matches!(code, 22 | 24 | 28 | 30).then(|| format!("{start}/{second}-{code}"));
     let forms = iter::once(format!("{word} {first} - {second}"))
         .chain(short)
         .map(|input| observe_honest(&input, options))
@@ -4146,8 +4245,9 @@ mod planted {
     #[test]
     fn every_season_word_across_two_years_is_held_to_its_readings() {
         for options in [en(), ru()] {
-            for season in lang_for(options.language).seasons {
-                let observation = observe_cross_year_season(season, 1941, options)
+            let lang = lang_for(options.language);
+            for season in parts_of_year(lang.groupings, lang.modifiers) {
+                let observation = observe_cross_year_season(&season, 1941, options)
                     .expect("prose writes the years");
                 assert_ne!(observation.forms, [], "{season:?}");
                 check_cross_year_season(&observation);
@@ -4157,12 +4257,13 @@ mod planted {
 
     #[test]
     fn a_season_across_two_years_is_observed_with_the_readings_it_should_give() {
-        let observe = |season, year| observe_cross_year_season(&season, year, en());
+        let observe = |(name, code), year| observe_cross_year_season(&(&[name], code), year, en());
         for (season, expected) in [
             (("spring", 21), vec!["1941-21/1942"]),
             (("summer", 22), vec!["1941-22/1942-22", "1941-22/1942"]),
             (("autumn", 23), vec!["1941-23/1942"]),
             (("winter", 24), vec!["1941-24/1942-24", "1941-24/1942"]),
+            (("q1", 33), vec!["1941-33/1942"]),
         ] {
             let observation = observe(season, 1941).expect("prose writes the years");
             assert_eq!(observation.expected, expected);

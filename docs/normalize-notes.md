@@ -59,7 +59,7 @@ it does not name is a letter of a word.
 | `,` | a comma: separates words, as a space does; inside a set or a range (`..1850,1863..`) it is EDTF's own (N18) |
 | `/` | the solidus of a numeric date (N5) or an interval |
 | `.` | the separator of a numeric date (N5); else noise at the end of a word ("jan.") and anywhere in an era phrase ("b.c.") |
-| `:` | noise at the end of a leading word ("circa: 1920") |
+| `:` | the separator of a time of day (N21); else noise at the end of a leading word ("circa: 1920") |
 | `'`, `’` (U+2019) | the apostrophe of a decade ("'80s", "1980's") |
 | `?`, `~`, `%` | a qualification symbol (N10) |
 
@@ -102,8 +102,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   1850", "mid-1850" → `1850`) — a third of a decade in years, of a year in
   months or any part of a month in days would be a precision the prose does
   not state. A half or a quarter of a year is not dropped, since ISO 8601-2
-  4.8.1 names each exactly (33 to 36, 40 and 41): "the first half of 1939" and
-  "fourth quarter of 1940" are refused. A day, a season (N7) and a period have
+  4.8.1 names each exactly: "the first half of 1939" is `1939-40` and "fourth
+  quarter of 1940" is `1940-36` (N7). A day, a season (N7) and a period have
   no part, so "early 12 June 1940" and "early spring 1940" are refused. And
   inside **range endpoints** ("конец XIX - начало XX века") a
   century modifier collapses to the whole century, because a range end is
@@ -385,6 +385,13 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   has no range reading: it is `1914-09`. A first field over 12 ("13-1989")
   or a two-digit year ("9-89") is refused.
 
+  **Between a day and a month's name English may write "of"**, a row of the
+  language's table: "12th of April 1985", "the 12th of April 1985" and "12 of
+  April 1985" are `1985-04-12`. It reads in every form the day before its
+  month does: "12th of April" is `XXXX-04-12` (N9), and "12th of April to 15th
+  of May 1985" is `1985-04-12/1985-05-15` (N16). It stands nowhere else in a
+  date of a month: "April of 1985" and "12 April of 1985" are refused.
+
 - **N6 — decades:** "1980s"/"1980-е" → `198X`. Two forms are inherently
   ambiguous and reported as such: "**1900s**" is the 1900–1909 decade
   (`190X`) *or* the century (`19XX`); a **bare decade** ("the 80s", "80-е")
@@ -404,16 +411,46 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   internally inconsistent here ("1800s" → `18XX` but "c1900s" → `190X~`) —
   recorded, not adopted.
 
-- **N7 — seasons:** season names map to ISO 8601-2 §4.8 sub-year grouping
-  codes 21–24 (spring=21, summer=22, autumn/fall=23, winter=24; Russian
-  весна/лето/осень/зима likewise), which 4.8.1 lists as independent of
-  location. Codes 25–41 (hemisphere-specific, quarters, semesters) are
-  **never emitted** — no deterministic English or Russian prose form maps
-  to them. A season may stand without its year, as a month may (N9): "spring"
-  is `XXXX-21`, and "spring-summer 1940" is `1940-21/1940-22` (N16). It takes
-  no day and no part, so "12 spring" and "early spring" are refused. A season
-  has no dates (4.8.1), so it has no predecessor or
-  successor: strictly before or after one has no form (N8).
+- **N7 — seasons and the other parts of a year:** season names map to ISO
+  8601-2 §4.8 sub-year grouping codes 21–24 (spring=21, summer=22,
+  autumn/fall=23, winter=24; Russian весна/лето/осень/зима likewise), which
+  4.8.1 lists as independent of location. **Codes 25–41 are read from the names
+  4.8.1 gives them**, in English:
+
+  | Phrase | Codes |
+  | --- | --- |
+  | "northern spring 1940" to "northern winter 1940" | `1940-25` to `1940-28` |
+  | "southern spring 1940" to "southern winter 1940" | `1940-29` to `1940-32` |
+  | "the first quarter of 1940" to "the fourth quarter of 1940", "Q1 1940" to "Q4 1940" | `1940-33` to `1940-36` |
+  | "the first quadrimester of 1940" to "the third quadrimester of 1940" | `1940-37` to `1940-39` |
+  | "the first half of 1940", "the second half of 1940" | `1940-40`, `1940-41` |
+
+  A hemisphere stands before every season word of the table ("northern fall"
+  is 27). Every rule of a season is theirs: each stands before its year or
+  after it, takes a qualifier ("circa Q1 1940" → `1940-33~`) and an era ("the
+  first half of 500 BC" → `-0499-40`), and is the end of a range ("the first
+  quarter to the third quarter of 1940" → `1940-33/1940-35`). "Of" may stand
+  between any of them and its year, a season included ("spring of 1940" →
+  `1940-21`).
+  A part may stand without its year, as a month may (N9): "spring" is
+  `XXXX-21`, "the first quarter" is `XXXX-33`, and "spring-summer 1940" is
+  `1940-21/1940-22` (N16). It takes no day and no part, so "12 spring" and
+  "early spring" are refused. A season has no dates (4.8.1), so it has no
+  predecessor or successor: strictly before or after one has no form (N8), and
+  the rule is one for every code.
+  A half and a quarter are parts of a century too (N1), and one row of the
+  language's table says what each is of both, so they have the same wordings
+  ("1st half of 1940", "last quarter of 1940") and a language that has the row
+  reads both («первая половина 1940 года» is `1940-40`). What follows says which:
+  "the first half of the 19th century" is `[1800..1849]`. A half or a quarter of
+  a year is never dropped as another part of a year is (N1), since 4.8.1 names
+  each exactly.
+  What a range or a list writes once follows the same rule: in "first half or
+  second half of the 19th century" both are the century's, and in "first half or
+  second half of 1940" both are the year's (N16).
+  Recorded so it is not re-proposed: "the first third of 1940" for a
+  quadrimester, because "the second third" and "the third third" are not
+  written, and 4.8.1's own word is.
 
 - **N8 — before and after take ISO's forms:** one table of phrases, each
   row carrying its meaning, matched longest phrase first. A prefix phrase
@@ -587,6 +624,29 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   qualifier to the end year only (`1868/1871?`); prose uncertainty scopes
   the whole range, so we diverge. Endpoint-local qualifiers stay local:
   "1856-ca. 1865" → `1856/1865~`.
+
+  **Doubt about one part of a date is a clause after the date:** a comma, "the",
+  the parts it is about ("year", "month", "day", joined by "and"), and
+  "approximate", "uncertain" or "uncertain and approximate". More than one may
+  follow. Each part named carries that qualifier as its own (ISO 8601-2 8.4.5),
+  and core writes the canonical form: "11 June 2004, the day approximate" →
+  `2004-06-~11`, "11 June 2004, the year and month uncertain" → `2004-06?-11`,
+  "11 June 2004, the year uncertain, the day approximate" → `2004?-06-~11`. A
+  part the date does not have is refused ("June 2004, the day approximate"), and
+  so is one named twice. A season or another part of a year is no month, so
+  "spring 2004, the month uncertain" is refused. A date with no year has the
+  year `XXXX` (N9), which a clause may be about.
+  The clause is the date's that stands before it, so in a range it is that
+  end's: "1914 to 11 June 2004, the day approximate" → `1914/2004-06-~11`. A
+  qualifier on the whole expression is merged with it: "circa 11 June 2004, the
+  day uncertain" → `2004-06-?11~`. Only a date has parts: a time of day, a set
+  or an interval takes no clause.
+  The lexer makes the clause one token, so its "and" joins no list (N14) and its
+  "uncertain" is no qualifier of the whole. It does so only after a date and a
+  comma: "before, the year uncertain 1985" is a qualifier and its year.
+  Recorded so it is not re-proposed: doubt about one part written inside the
+  date ("possibly June, 2004"), because which part a word before a date is about
+  cannot be told from its place.
 
 - **N11 — no substring extraction:** inputs with trailing annotations
   ("1861-67 (later print)", "1863, printed 1870", "birthday in 1872") are
@@ -769,7 +829,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   summer in the southern, and the codes are independent of location (4.8.1),
   so "summer 1941-42" (also "лето 1941-42 гг.") is `1941-22/1942-22` or
   `1941-22/1942`. Spring and autumn lie across it in neither, so they have
-  the range alone ("spring 1941-42" → `1941-21/1942`).
+  the range alone ("spring 1941-42" → `1941-21/1942`). A season with its
+  hemisphere says which it is: "northern winter 1941-42" and "southern summer
+  1941-42" have both readings (`1941-28/1942-28` or `1941-28/1942`), and every
+  other code from 25 to 41 has the range alone.
   The one-season reading needs the end to be the one year after the
   season's: an end year that is not the next ("winter 1941-45"), or one with
   fewer significant digits than its digits ("winter 1941 - 1942S2" →
@@ -902,6 +965,28 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   year with significant digits) would state a year or an estimate the prose
   does not give.
 
+- **N21 — a time of day follows a complete day:** "12 April 1985 at 23:20:30"
+  and "12 April 1985 23:20:30" are `1985-04-12T23:20:30`. The time is complete,
+  two digits each of hours, minutes and seconds, as the profile has it (A.4.3).
+  After it may stand UTC, alone or with a shift written onto it: "… at 23:20:30
+  UTC" is `…T23:20:30Z`, "… UTC+04:30" and "… UTC-05:00" are the shift of hours
+  and minutes, and "… UTC+04" is the shift of hours. Each hyphen of the
+  repertoire is its minus sign. The time and its UTC are one token, so that
+  hyphen cuts no range.
+  The day is any writing of a complete day, and each reading of it takes the
+  time: "1985-04-12 at 23:20:30", "the 12th of April 1985 at 23:20:30", and
+  "12/04/1985 at 23:20:30", which has two (N5). A date of less than a day, one
+  with an unspecified digit or a qualifier, and anything else have no time of
+  day (A.4.3): "April 1985 at 23:20:30" and "circa 12 April 1985 at 23:20:30"
+  are refused. Core says which time exists, and one it refuses makes an
+  impossible date, as a day does (N14): "12 April 1985 at 25:00:00".
+  A date and time is an alternative (N14), and it is no operand (N8) and no end
+  of a range (N18). "At" and "UTC" are rows of the language's table. The digits
+  are no language's, so Russian, which has no such row, reads the plain time
+  alone ("12 апреля 1985 23:20:30").
+  Recorded so it is not re-proposed: a time without seconds, and one with a
+  named zone ("23:20 CET"), because the profile has neither (A.4.3).
+
 ## 4. Test ceremony
 
 - `tests/traps.rs` / `tests/traps_ru.rs` — the acceptance trap lists; every
@@ -936,8 +1021,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   the text that writes it on every item, for every era phrase, century word,
   part of a century, decade, range form, "or" and "and" word (N1, N2, N6,
   N20). A phrase written for a value has one reading, and it is the value:
-  each list joined by "and" (N14), each range of units (N8) and each interval
-  with an unknown end (N4).
+  each list joined by "and" (N14), each range of units (N8), each interval
+  with an unknown end (N4), each name of a part of a year (N7), each day with
+  its time (N21) and each choice of a qualifier for each part of a date (N10).
   The proptest engine
   (`src/properties/proptests.rs`) builds its atoms from every row of every
   language's tables and its compositions from every range pair, "or" and "and"

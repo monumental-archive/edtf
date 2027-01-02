@@ -10,7 +10,7 @@ pub mod english;
 #[path = "support/outcome.rs"]
 pub mod outcome;
 
-use edtf_core::level;
+use edtf_core::{Edtf, level};
 use edtf_normalize::{
     Century, Language, NoMatchReason, Note, NumericOrder, Options, Outcome, normalize,
     normalize_with,
@@ -434,12 +434,6 @@ fn a_part_of_a_century_reads_in_every_wording() {
     for input in [
         "fifth quarter of the 19th century",
         "turn of the 20th century",
-        // ISO 8601-2 4.8.1 names a half and a quarter of a year exactly.
-        "the first half of 1939",
-        "second half 1940",
-        "fourth quarter of 1940",
-        "first or second half of 1939",
-        "first to second half of 1939",
     ] {
         refused(input, NoMatchReason::OutOfGrammar);
     }
@@ -1675,6 +1669,381 @@ fn an_unknown_end_stands_beside_any_date() {
         "from 1985/1990, end unknown",
         "before from 1985, end unknown",
         "end unknown",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Parts of a year, times of day and doubt about a part (#674)
+
+/// N5, N7, N10, N21: the names of the parts of a year, a time of day, doubt
+/// about one part of a date and "of" before a month.
+#[test]
+fn a_part_of_a_year_a_time_and_a_doubt_have_words() {
+    for (input, expected) in [
+        ("northern spring 1940", "1940-25"),
+        ("northern summer 1940", "1940-26"),
+        ("northern autumn 1940", "1940-27"),
+        ("northern fall 1940", "1940-27"),
+        ("northern winter 1940", "1940-28"),
+        ("southern spring 1940", "1940-29"),
+        ("southern summer 1940", "1940-30"),
+        ("southern autumn 1940", "1940-31"),
+        ("southern fall 1940", "1940-31"),
+        ("southern winter 1940", "1940-32"),
+        ("the first quarter of 1940", "1940-33"),
+        ("the second quarter of 1940", "1940-34"),
+        ("the third quarter of 1940", "1940-35"),
+        ("the fourth quarter of 1940", "1940-36"),
+        ("Q1 1940", "1940-33"),
+        ("Q2 1940", "1940-34"),
+        ("Q3 1940", "1940-35"),
+        ("Q4 1940", "1940-36"),
+        ("the first quadrimester of 1940", "1940-37"),
+        ("the second quadrimester of 1940", "1940-38"),
+        ("the third quadrimester of 1940", "1940-39"),
+        ("the first half of 1940", "1940-40"),
+        ("the second half of 1940", "1940-41"),
+        // Each wording a half and a quarter have of a century (N1).
+        ("1st half of 1940", "1940-40"),
+        ("2nd half of 1940", "1940-41"),
+        ("second half 1940", "1940-41"),
+        ("latter half of 1940", "1940-41"),
+        ("1st quarter of 1940", "1940-33"),
+        ("2nd quarter of 1940", "1940-34"),
+        ("3rd quarter of 1940", "1940-35"),
+        ("4th quarter of 1940", "1940-36"),
+        ("last quarter of 1940", "1940-36"),
+    ] {
+        ok(input, expected, 2);
+    }
+    ok("12 April 1985 at 23:20:30", "1985-04-12T23:20:30", 0);
+    ok("12 April 1985 23:20:30", "1985-04-12T23:20:30", 0);
+    ok("12 April 1985 at 23:20:30 UTC", "1985-04-12T23:20:30Z", 0);
+    ok(
+        "12 April 1985 at 23:20:30 UTC+04:30",
+        "1985-04-12T23:20:30+04:30",
+        0,
+    );
+    ok(
+        "12 April 1985 at 23:20:30 UTC-05:00",
+        "1985-04-12T23:20:30-05:00",
+        0,
+    );
+    ok(
+        "12 April 1985 at 23:20:30 UTC+04",
+        "1985-04-12T23:20:30+04",
+        0,
+    );
+    ok("11 June 2004, the day approximate", "2004-06-~11", 2);
+    ok(
+        "11 June 2004, the year and month uncertain",
+        "2004-06?-11",
+        2,
+    );
+    ok(
+        "11 June 2004, the year uncertain, the day approximate",
+        "2004?-06-~11",
+        2,
+    );
+    // Core writes the year's mark after it: the same value as before it.
+    assert_eq!(Edtf::parse("?2004-06-~11"), Edtf::parse("2004?-06-~11"));
+    ok(
+        "11 June 2004, the month uncertain and approximate",
+        "2004-%06-11",
+        2,
+    );
+    for input in [
+        "12th of April 1985",
+        "the 12th of April 1985",
+        "12 of April 1985",
+    ] {
+        ok(input, "1985-04-12", 0);
+    }
+    for input in [
+        "the fifth quarter of 1940",
+        "Q5 1940",
+        "12 April 1985 at 23:20",
+        "April 1985 at 23:20:30",
+        "June 2004, the day approximate",
+        "11 June 2004, the day approximate, the day uncertain",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
+/// N7, N8, N16, N17: every rule of a season is a rule of the other parts of a
+/// year.
+#[test]
+fn a_part_of_a_year_reads_as_a_season_does() {
+    ok("1940 Q1", "1940-33", 2);
+    ok("first half 1940", "1940-40", 2);
+    ok("circa Q1 1940", "1940-33~", 2);
+    ok("the first half of 500 BC", "-0499-40", 2);
+    ok("the first quarter", "XXXX-33", 2);
+    ok("spring of 1940", "1940-21", 1);
+    ok(
+        "the first quarter to the third quarter of 1940",
+        "1940-33/1940-35",
+        2,
+    );
+    ok("first half or second half of 1940", "[1940-40,1940-41]", 2);
+    ok("no later than Q1 1940", "[..1940-33]", 2);
+    ok("since the second half of 1940", "1940-41/..", 2);
+    ok("Q1 1940-41", "1940-33/1941", 2);
+    ok("first or second half of 1940", "[1940-40,1940-41]", 2);
+    // N1: a range that ends a list says what its start writes once. N14: a
+    // period gives no year, so with none written the first half has none.
+    ok(
+        "first half or second half of 1940 to 1945",
+        "[1940-40,1940-41/1945]",
+        2,
+    );
+    ok(
+        "first half or second half to 1163",
+        "[XXXX-40,1163-41/1163]",
+        2,
+    );
+    ok("June or July to 1163", "[XXXX-06,1163-07/1163]", 2);
+    ok("first to second half of 1940", "1940-40/1940-41", 2);
+    ok("first half of 1914-18", "1914-40/1918", 2);
+    ok("first half of 1914-21", "1914-40/1921", 2);
+    ok("first half of -0500", "-0500-40", 2);
+    ambiguous("first half -0500", &["-0500-40", "0500-40/0500"]);
+    ambiguous("Q1 -0500", &["-0500-33", "0500-33/0500"]);
+    // The hemisphere says whose season lies across the turn of the year.
+    ambiguous(
+        "northern winter 1941-42",
+        &["1941-28/1942-28", "1941-28/1942"],
+    );
+    ambiguous(
+        "southern summer 1941-42",
+        &["1941-30/1942-30", "1941-30/1942"],
+    );
+    ok("southern winter 1941-42", "1941-32/1942", 2);
+    ok("northern summer 1941-42", "1941-26/1942", 2);
+    for input in [
+        "before Q1 1940",
+        "after the first half of 1940",
+        "before the first quarter",
+        "early Q1 1940",
+        "12 Q1 1940",
+        "Q1 of April 1940",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
+/// N1, N7: a half is a century's where a century follows it, in a list too.
+#[test]
+fn a_half_is_of_the_year_or_the_century_it_stands_beside() {
+    ok("the first half of the 19th century", "[1800..1849]", 2);
+    ok("the first quarter of the 19th century", "[1800..1824]", 2);
+    ok("first half of the 1930s", "193X", 1);
+    // What a range or a list writes once is every item's (N2, N16).
+    ok(
+        "first half or second half of the 19th century",
+        "[1800..1849,1850..1899]",
+        2,
+    );
+    ok(
+        "first half to second half of the 19th century",
+        "18XX/18XX",
+        1,
+    );
+    ok("first half or second half of 1940", "[1940-40,1940-41]", 2);
+    refused("first half or 19th century", NoMatchReason::OutOfGrammar);
+    // Any other month or season keeps its place beside one (N14).
+    ok("spring or early 19th century", "[XXXX-21,1800..1829]", 2);
+    ok(
+        "first quarter or early 19th century",
+        "[1800..1824,1800..1829]",
+        2,
+    );
+    ok(
+        "first half of 1940 or second half of the 19th century",
+        "[1940-40,1850..1899]",
+        2,
+    );
+    ok("XXXX-40 or early 19th century", "[XXXX-40,1800..1829]", 2);
+}
+
+/// N5: "of" stands between a day and its month, and nowhere else in a date.
+#[test]
+fn of_stands_between_a_day_and_its_month() {
+    ok("12th of April", "XXXX-04-12", 2);
+    ok(
+        "12th of April to 15th of May 1985",
+        "1985-04-12/1985-05-15",
+        0,
+    );
+    ok("before the 12th of April 1985", "[..1985-04-11]", 2);
+    ok("15th of March 44 BC", "-0043-03-15", 1);
+    refused("30th of February 1985", NoMatchReason::ImpossibleDate);
+    for input in [
+        "April of 1985",
+        "April of 12 1985",
+        "12 April of 1985",
+        "12 of 1985",
+        "12 of of April 1985",
+        "12 on April 1985",
+        "12 of April 1985 1986",
+        "of",
+        "12 of",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
+/// N21: the day is any writing of a complete day, and the time is core's.
+#[test]
+fn a_time_of_day_follows_a_complete_day() {
+    ok("1985-04-12 at 23:20:30", "1985-04-12T23:20:30", 0);
+    ok(
+        "on the 12th of April 1985, 23:20:30",
+        "1985-04-12T23:20:30",
+        0,
+    );
+    ok("15 March 44 BC at 10:00:00", "-0043-03-15T10:00:00", 1);
+    ok("12 April 1985 at 23:59:60 utc", "1985-04-12T23:59:60Z", 0);
+    ok(
+        "12 April 1985 at 23:20:30 UTC\u{2212}05",
+        "1985-04-12T23:20:30-05",
+        0,
+    );
+    ok(
+        "1914 or 12 April 1985 at 23:20:30",
+        "[1914,1985-04-12T23:20:30]",
+        2,
+    );
+    ambiguous(
+        "12/04/1985 at 23:20:30",
+        &["1985-04-12T23:20:30", "1985-12-04T23:20:30"],
+    );
+    // It is no longer the EDTF that was typed.
+    assert_eq!(
+        notes("1985-04-12 at 23:20:30", Options::default()),
+        [vec![]]
+    );
+    // N4: the sign of a year with a time after it is no separator.
+    ok("12 January -0500 at 10:00:00", "-0500-01-12T10:00:00", 1);
+    for input in [
+        "12 April 1985 at 24:00:00",
+        "12 April 1985 at 23:60:00",
+        "12 April 1985 at 23:20:61",
+        "12 April 1985 at 23:20:30 UTC+24:00",
+        "12 April 1985 at 23:20:30 UTC+04:60",
+        "12 April 1985 at 23:20:30 UTC-00:00",
+        "31 April 1985 at 23:20:30",
+        "31 April 1985 at 25:20:30",
+    ] {
+        refused(input, NoMatchReason::ImpossibleDate);
+    }
+    for input in [
+        "1985 at 23:20:30",
+        "12 April at 23:20:30",
+        "the 1980s at 23:20:30",
+        "1914-1918 at 23:20:30",
+        "circa 12 April 1985 at 23:20:30",
+        "1985-04-12~ at 23:20:30",
+        "12 April 1985 at",
+        "at 23:20:30",
+        "23:20:30",
+        "12 April 1985 at 23:20:30 at 23:20:30",
+        "12 April 1985 at 9:20:30",
+        "12 April 1985 at 23:20:30:10",
+        "12 April 1985 at 23:20:30 CET",
+        "12 April 1985 at 23:20:30 +04:30",
+        "12 April 1985 at 23:20:30 UTC+4",
+        "12 April 1985 at 23:20:30 UTC+04:3",
+        "12 April 1985 at 23:20:30 UTC04",
+        "12 April 1985 at 23:20:30 UTC -05:00",
+        "12 April 1985 at 23:20:30 UTC\u{2013}05:00",
+        "12 January-0500 at 10:00:00",
+        "12 April 1985 UTC",
+        "before 12 April 1985 at 23:20:30",
+        "12 April 1985 at 23:20:30 to 13 April 1985",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
+/// N10: a clause is about the parts of the one date before it.
+#[test]
+fn a_clause_is_about_the_parts_of_the_date_before_it() {
+    ok("1985, the year uncertain", "1985?", 1);
+    ok("June 2004, the month approximate", "2004-~06", 2);
+    ok("June, the month uncertain", "XXXX-?06", 2);
+    ok("June, the year uncertain", "XXXX?-06", 2);
+    ok("spring 2004, the year uncertain", "2004?-21", 2);
+    ok("2004-06-11, the day approximate", "2004-06-~11", 2);
+    ok("500 BC, the year uncertain", "-0499?", 1);
+    ok(
+        "11 June 2004, the day and month and year uncertain",
+        "2004-06-11?",
+        1,
+    );
+    // What is said of the whole is merged with it.
+    ok("circa 11 June 2004, the day uncertain", "2004-06-?11~", 2);
+    ok("2004-06-11~, the day uncertain", "2004-06-?11~", 2);
+    ambiguous(
+        "12/04/1985, the day uncertain",
+        &["1985-04-?12", "1985-12-?04"],
+    );
+    // In a range it is that end's, with what the other end gives it.
+    ok(
+        "1914 to 11 June 2004, the day approximate",
+        "1914/2004-06-~11",
+        2,
+    );
+    ok(
+        "11 June, the day approximate, to 12 July 2004",
+        "2004-06-~11/2004-07-12",
+        2,
+    );
+    ok("500, the year uncertain - 400 BC", "-0499?/-0399", 1);
+    ok("500 - 400 BC, the year uncertain", "-0499/-0399?", 1);
+    ok("1914-18, the year uncertain", "1914/1918?", 1);
+    ambiguous("1914-21, the year uncertain", &["1914?-21", "1914/1921?"]);
+    ok(
+        "11 June 2004, the year and month uncertain or 1 July 2005",
+        "[2004-06?-11,2005-07-01]",
+        2,
+    );
+    ok(
+        "since 11 June 2004, the day approximate",
+        "2004-06-~11/..",
+        2,
+    );
+    ok("12 January -0500, the day uncertain", "-0500-01-?12", 2);
+    assert_eq!(
+        notes("2004-06-11, the day approximate", Options::default()),
+        [vec![]]
+    );
+    // Without a date and a comma before it, it is no clause.
+    ok("the year uncertain 1985", "1985?", 1);
+    ok("before, the year uncertain 1985", "[..1984?]", 2);
+    refused(
+        "31 June 2004, the day approximate",
+        NoMatchReason::ImpossibleDate,
+    );
+    for input in [
+        "11 June 2004 the day approximate",
+        "11 June 2004, day approximate",
+        "11 June 2004, the approximate",
+        "11 June 2004, the day",
+        "11 June 2004, the day and approximate",
+        "11 June 2004, the day month approximate",
+        "11 June 2004, the day and day uncertain",
+        "1985, the month uncertain",
+        "1985, the day uncertain",
+        "spring 2004, the month uncertain",
+        "1914-21, the month uncertain",
+        "12 April 1985 at 23:20:30, the day uncertain",
+        "1914/1918, the year uncertain",
+        "early 19th century, the year uncertain",
+        "the day approximate",
     ] {
         refused(input, NoMatchReason::OutOfGrammar);
     }

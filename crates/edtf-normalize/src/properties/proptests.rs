@@ -109,7 +109,7 @@ fn ru(options: Options) -> Options {
     }
 }
 
-/// One atom: a row of the language's month, season, ordinal, era,
+/// One atom: a row of the language's month, part of a year, ordinal, era,
 /// decade or century table, with the numbers it needs, a year with a sign
 /// among them; or a plain year, an all-numeric date or one of [`EDGES`].
 ///
@@ -133,12 +133,12 @@ fn atom(options: Options) -> BoxedStrategy<String> {
         (months, YEARS)
             .prop_map(|((month, _), y)| format!("-{y} {month}"))
             .boxed(),
-        select([lang.months, lang.seasons].concat())
-            .prop_map(|(name, _)| String::from(name))
+        select(named_parts(lang)).boxed(),
+        (select(parts_of_year(lang.groupings, lang.modifiers)), YEARS)
+            .prop_map(|((part, _), y)| format!("{} {y}", part.join(" ")))
             .boxed(),
-        (select(lang.seasons.to_vec()), YEARS)
-            .prop_map(|((season, _), y)| format!("{season} {y}"))
-            .boxed(),
+        timed_day(options.language).boxed(),
+        doubted_date(options.language).boxed(),
         (
             1_u32..=21,
             select(lang.ordinal_suffixes.to_vec()),
@@ -300,6 +300,158 @@ fn date_time() -> impl Strategy<Value = String> {
         })
 }
 
+/// The part of a year `code` in `year`, in each way the language writes it:
+/// each name of the part before the year, with each "of" and without, and
+/// after it (N7).
+fn grouping_forms(code: u8, year: &str, language: Language) -> Vec<String> {
+    let lang = lang_for(language);
+    parts_of_year(lang.groupings, lang.modifiers)
+        .iter()
+        .filter(|row| row.1 == code)
+        .flat_map(|(row, _)| {
+            let name = row.join(" ");
+            let of_year = lang.of_words.iter().map(|of| format!("{name} {of} {year}"));
+            [format!("{name} {year}"), format!("{year} {name}")]
+                .into_iter()
+                .chain(of_year)
+                .collect::<Vec<String>>()
+        })
+        .collect()
+}
+
+/// `day` at the time `clock`, with each "at" of the language and without.
+///
+/// `shift` is the time's shift from UTC as EDTF writes it, "Z" for none. A
+/// time with one is written after each name of UTC, so a language with no such
+/// name writes none (N21).
+fn time_forms(day: &str, clock: &str, shift: Option<&str>, language: Language) -> Vec<String> {
+    let lang = lang_for(language);
+    let zones: Vec<String> = shift.map_or_else(
+        || vec![String::new()],
+        |written| {
+            let offset = written.trim_start_matches('Z');
+            let names = lang.utc_words.iter();
+            names.map(|utc| format!(" {utc}{offset}")).collect()
+        },
+    );
+    zones
+        .iter()
+        .flat_map(|zone| {
+            let after_at = lang.at_words.iter().map(|at| format!("{day} {at} {clock}"));
+            after_at
+                .chain([format!("{day} {clock}")])
+                .map(move |text| format!("{text}{zone}"))
+        })
+        .collect()
+}
+
+/// `date` with `clauses` after it, each naming its parts and what is said of
+/// them (N10); `None` where the language writes no such clause.
+fn doubt_form(
+    date: &str,
+    clauses: &[(Vec<Unit>, Qualifier)],
+    language: Language,
+) -> Option<String> {
+    let lang = lang_for(language);
+    let clause = |(parts, qualifier): &(Vec<Unit>, Qualifier)| {
+        let word = |part: &Unit| lang.units.iter().find(|row| row.1 == *part);
+        let units: Vec<&str> = parts
+            .iter()
+            .map(|part| word(part).map(|row| row.0))
+            .collect::<Option<_>>()?;
+        let listed = units.join(&format!(" {} ", lang.and_words.first()?));
+        let (said, _) = lang.doubts.iter().find(|row| row.1 == *qualifier)?;
+        let article = lang.articles.first()?;
+        Some(format!(", {article} {listed} {}", said.join(" ")))
+    };
+    let written: String = clauses.iter().map(clause).collect::<Option<_>>()?;
+    Some(format!("{date}{written}"))
+}
+
+/// A day of a month of the language, or in digits year first, and its EDTF.
+fn written_day(language: Language) -> impl Strategy<Value = [String; 2]> {
+    let months = select(lang_for(language).months.to_vec());
+    (YEARS, months, 1_u8..=28, any::<bool>()).prop_map(|(year, (name, month), day, in_digits)| {
+        let edtf = format!("{year}-{month:02}-{day:02}");
+        let text = if in_digits {
+            edtf.clone()
+        } else {
+            format!("{day} {name} {year}")
+        };
+        [text, edtf]
+    })
+}
+
+/// A time of day, and its shift from UTC where it has one, as EDTF writes
+/// each: every clock time, and every shift of hours, or of hours and minutes,
+/// but for the "-00" and "-00:00" that are none (D3).
+fn time_of_day() -> impl Strategy<Value = (String, Option<String>)> {
+    let clock = (0_u8..=23, 0_u8..=59, 0_u8..=59)
+        .prop_map(|(hour, minute, second)| format!("{hour:02}:{minute:02}:{second:02}"));
+    let shift = (select(vec!['+', '-']), 0_u8..=23, option::of(0_u8..=59)).prop_map(
+        |(drawn, hours, minutes)| {
+            let sign = if hours == 0 && minutes.unwrap_or(0) == 0 {
+                '+'
+            } else {
+                drawn
+            };
+            let past = minutes
+                .map(|minute| format!(":{minute:02}"))
+                .unwrap_or_default();
+            format!("{sign}{hours:02}{past}")
+        },
+    );
+    (
+        clock,
+        option::of(prop_oneof![1 => Just(String::from("Z")), 3 => shift]),
+    )
+}
+
+/// A day and its time as prose, where the language writes the time.
+fn timed_day(language: Language) -> impl Strategy<Value = String> {
+    (written_day(language), time_of_day()).prop_flat_map(move |([day, _], (clock, shift))| {
+        let mut forms = time_forms(&day, &clock, shift.as_deref(), language);
+        forms.extend(time_forms(&day, &clock, None, language));
+        select(forms)
+    })
+}
+
+/// A qualifier that says something.
+fn qualifier() -> impl Strategy<Value = Qualifier> {
+    select(vec![(true, false), (false, true), (true, true)]).prop_map(|(uncertain, approximate)| {
+        Qualifier {
+            uncertain,
+            approximate,
+        }
+    })
+}
+
+/// Clauses about some of `parts`, in any order, each part in one of them: a
+/// clause for each, or one for all that the same is said of.
+fn clauses(parts: Vec<Unit>) -> impl Strategy<Value = Vec<(Vec<Unit>, Qualifier)>> {
+    let count = parts.len();
+    let qualifiers = vec(option::of(qualifier()), count);
+    (Just(parts).prop_shuffle(), qualifiers, any::<bool>()).prop_map(|(shuffled, said, apart)| {
+        let mut all: Vec<(Vec<Unit>, Qualifier)> = Vec::new();
+        for (part, qualifier) in shuffled.into_iter().zip(said) {
+            let Some(own) = qualifier else { continue };
+            match all.iter_mut().find(|clause| !apart && clause.1 == own) {
+                Some(clause) => clause.0.push(part),
+                None => all.push((vec![part], own)),
+            }
+        }
+        all
+    })
+}
+
+/// A date of a year, a month or a day with clauses about its parts, where the
+/// language writes them, and without.
+fn doubted_date(language: Language) -> impl Strategy<Value = String> {
+    let parts = vec![Unit::Year, Unit::Month, Unit::Day];
+    (written_day(language), clauses(parts))
+        .prop_map(move |([day, _], said)| doubt_form(&day, &said, language).unwrap_or(day))
+}
+
 /// A set of either kind that holds an interval, alone or beside a year.
 fn interval_set() -> impl Strategy<Value = String> {
     (YEARS, YEARS, option::of(YEARS), any::<bool>()).prop_map(|(one, other, beside, all)| {
@@ -376,10 +528,10 @@ fn lists() -> impl Strategy<Value = (Options, String, String)> {
     (any_options(), YEARS, YEARS).prop_flat_map(|(options, one, other)| {
         let lang: &'static Lang = lang_for(options.language);
         let months = || select(lang.months.to_vec()).prop_map(|(month, _)| month);
-        let names = || select([lang.months, lang.seasons].concat()).prop_map(|(name, _)| name);
+        let names = || select(named_parts(lang));
         let years = || prop_oneof![3 => Just(one), 1 => Just(other)];
         let date = prop_oneof![
-            3 => names().prop_map(String::from),
+            3 => names(),
             3 => (1_u8..=31, months()).prop_map(|(day, month)| format!("{day} {month}")),
             1 => (1_u8..=12).prop_map(|month| format!("XXXX-{month:02}")),
             3 => years().prop_map(|year| format!("{year}")),
@@ -947,7 +1099,9 @@ proptest! {
     #[test]
     fn a_season_of_two_adjacent_years_has_its_readings(
         (options, season) in any_options().prop_flat_map(|options| {
-            (Just(options), select(lang_for(options.language).seasons))
+            let lang = lang_for(options.language);
+            let parts = parts_of_year(lang.groupings, lang.modifiers);
+            (Just(options), select(parts))
         }),
         year in -9999_i16..=9998
     ) {
@@ -958,6 +1112,65 @@ proptest! {
     #[test]
     fn one_text_has_one_numeric_order(options in any_options(), [left, right] in numeric_dates()) {
         check_one_order(&observe_one_order(left, right, options));
+    }
+
+    /// Every code, in every form, whole and with each qualifier (N7).
+    #[test]
+    fn a_part_of_a_year_is_its_value(
+        options in any_options(),
+        (code, year, form) in (21_u8..=41, 1000_u16..=9999).prop_flat_map(|(code, year)| {
+            let forms = grouping_forms(code, &format!("{year}"), Language::English);
+            (Just(code), Just(year), select(forms))
+        }),
+        (lead, mark) in select(vec![("", ""), ("circa ", "~"), ("possibly ", "?"), ("", "%")])
+    ) {
+        let trail = if lead.is_empty() { mark } else { "" };
+        let value = Edtf::parse(&format!("{year}-{code}{mark}")).expect("the part is EDTF");
+        check_phrase(&observe_phrase(&format!("{lead}{form}{trail}"), &value, en(options)));
+    }
+
+    #[test]
+    fn a_day_and_its_time_are_their_value(
+        options in any_options(),
+        [day, edtf] in written_day(Language::English),
+        (clock, shift) in time_of_day()
+    ) {
+        let written = shift.clone().unwrap_or_default();
+        let value = Edtf::parse(&format!("{edtf}T{clock}{written}")).expect("the two are EDTF");
+        for form in time_forms(&day, &clock, shift.as_deref(), Language::English) {
+            check_phrase(&observe_phrase(&form, &value, en(options)));
+        }
+    }
+
+    /// Each part of a date has its own qualifier, or none (N10).
+    #[test]
+    fn a_date_with_doubt_about_its_parts_is_its_value(
+        options in any_options(),
+        ([text, edtf], said) in units().prop_flat_map(|unit| {
+            let parts = match unit {
+                Unit::Day => vec![Unit::Year, Unit::Month, Unit::Day],
+                Unit::Month => vec![Unit::Year, Unit::Month],
+                Unit::Year => vec![Unit::Year],
+            };
+            (unit_date(unit), clauses(parts))
+        })
+    ) {
+        let of = |part| {
+            let about = said.iter().find(|(parts, _)| parts.contains(&part));
+            about.map(|clause| clause.1).unwrap_or_default()
+        };
+        let Ok(Edtf::Date(date)) = Edtf::parse(&edtf) else {
+            return Err(TestCaseError::fail("the date is EDTF"));
+        };
+        let field = |held: Option<DateField>, part| held.map(|one| one.with_qualifier(of(part)));
+        let marked = Date::new(
+            date.year().with_qualifier(of(Unit::Year)),
+            field(date.month(), Unit::Month),
+            field(date.day(), Unit::Day),
+        );
+        let phrase = doubt_form(&text, &said, Language::English).expect("English writes clauses");
+        let value = Edtf::Date(marked.expect("a qualifier moves no date"));
+        check_phrase(&observe_phrase(&phrase, &value, en(options)));
     }
 
     #[test]
