@@ -42,8 +42,8 @@
 //! 9. Readings are honest ([`check_honest`]).
 //! 10. Letters beside a century word are a century exactly when they are a
 //!     Roman numeral by its form ([`check_roman`], N15).
-//! 11. Alternatives without a year take the one the others state, and the
-//!     list is refused when those do not state one year
+//! 11. Alternatives without a year, dates and periods, take the one the others
+//!     state, and the list is refused when those do not state one year
 //!     ([`check_shared_year`], N16).
 //! 12. An era belongs to the year of any date: each date form with an era
 //!     is that form's date in the year the era gives ([`check_era`], N3).
@@ -56,8 +56,9 @@
 //!     season of the first year through the second; any other part of a year is
 //!     the second alone ([`check_cross_year_season`], N17).
 //! 15. What a range or a list writes once reads as if every item had it: an
-//!     era, the word "century", the period after a part word, and the century
-//!     of a decade ([`check_written_once`], N1, N2, N6, N20).
+//!     era, the word "century", the period after a part word, the century of a
+//!     decade, and the month and the year of a day ([`check_written_once`], N1,
+//!     N2, N6, N16, N20).
 //! 16. One text has one numeric order: two all-numeric dates joined by a
 //!     range sign or "or" are both read day first or both month first, in
 //!     every reading ([`check_one_order`], N5).
@@ -87,7 +88,7 @@ use edtf_core::{
 
 use crate::{
     Century, Language, NoMatchReason, Note, NumericOrder, Options, Outcome,
-    engine::{MAX_COMBINATIONS, list_sides, proved_order, states_era},
+    engine::{MAX_COMBINATIONS, has_month, is_number, list_sides, proved_order, states_era},
     lexer::{DASHES, HYPHENS, Kind, Stops, Token, edtf, lex, words},
     normalize_with,
     tables::{Era, Frame, Lang, Open, Span, Unit, UnitOpen, UnknownEnd, lang_for},
@@ -1120,19 +1121,38 @@ fn members_of(kind: SetKind, value: Edtf) -> Option<Vec<SetElement>> {
     }
 }
 
+/// Whether `value` is a year-less date, or a period with no year at either end
+/// (N16).
+fn lacks_year(value: &Edtf) -> bool {
+    match value {
+        Edtf::Date(date) => month_without_year(date),
+        Edtf::Interval(period) => {
+            let ends = [period.start(), period.end()].map(endpoint_date);
+            ends.iter().flatten().all(month_without_year)
+        }
+        Edtf::DateTime(_) | Edtf::Set(_) | Edtf::Range(_) => false,
+    }
+}
+
 /// The elements a one-of set holding `value` would take ([`members_of`]).
 fn elements(value: Edtf) -> Option<Vec<SetElement>> {
     members_of(SetKind::OneMember, value)
 }
 
 /// Whether a reading of `alternative` alone holds N9's year-less date, a
-/// month or season under `XXXX`.
+/// month or season under `XXXX`, or a period of such dates.
 fn leaves_year_out(alternative: &str, options: Options) -> bool {
     readings(&normalize_with(alternative, options))
         .into_iter()
         .filter_map(|(value, _)| elements(value))
         .flatten()
-        .any(|element| element_date(&element).is_some_and(|date| month_without_year(&date)))
+        .any(|element| {
+            if let SetElement::Interval(period) = element {
+                lacks_year(&Edtf::Interval(period))
+            } else {
+                element_date(&element).is_some_and(|date| month_without_year(&date))
+            }
+        })
 }
 
 /// Whether an alternative that states a year or a century and no era stands
@@ -1150,9 +1170,10 @@ fn may_take_an_era(listed: &[String], options: Options) -> bool {
         .any(has_era)
 }
 
-/// Whether an alternative with a number that has a decade suffix stands before
-/// one that has one too and a century, which may say what the first is (N6).
-fn may_take_a_century(listed: &[String], options: Options) -> bool {
+/// Whether an alternative with a number that has a decade suffix stands beside
+/// one that has one too, before it with a century, or with a month on either
+/// side: that one may say what the first is (N2, N6, N16).
+fn may_take_a_form(listed: &[String], options: Options) -> bool {
     let lang = lang_for(options.language);
     let texts: Vec<Vec<Token<'_>>> = listed.iter().map(|text| lex(text, lang)).collect();
     let in_form = |text: &Vec<Token<'_>>| text.iter().any(Token::has_decade_suffix);
@@ -1160,11 +1181,66 @@ fn may_take_a_century(listed: &[String], options: Options) -> bool {
         let is_word = |token: &Token<'_>| lang.century_words.contains(&token.word());
         text.iter().any(is_word)
     };
+    let has_month_name = |text: &Vec<Token<'_>>| {
+        let is_month = |token: &Token<'_>| {
+            let mut names = lang.months.iter().map(|month| month.0);
+            names.any(|name| token.is(name, Stops::EndIgnored))
+        };
+        text.iter().any(is_month)
+    };
+    let formed: Vec<&Vec<Token<'_>>> = texts.iter().filter(|text| in_form(text)).collect();
+    formed.iter().skip(1).any(|text| has_century(text))
+        || (formed.len() > 1 && formed.iter().any(|text| has_month_name(text)))
+}
+
+/// Whether an alternative that ends with a part word, or with the head of one
+/// ("first" beside "second half"), stands before one that opens with a part
+/// word and its period, which may be the first's too (N1).
+///
+/// A range sign ends a period: "first half to July 1163" opens with none.
+fn may_take_a_period(listed: &[String], options: Options) -> bool {
+    let lang = lang_for(options.language);
+    let texts: Vec<Vec<Token<'_>>> = listed.iter().map(|text| lex(text, lang)).collect();
+    let row_of = |token: &Token<'_>| {
+        let mut rows = lang.modifiers.iter().map(|part| part.0);
+        rows.find(|row| token.is_row(row, Stops::EndIgnored))
+    };
+    let ends_with_part = |text: &Vec<Token<'_>>| {
+        let last = text.iter().rev().find(|token| !token.is_blank());
+        last.is_some_and(|token| {
+            let is_head =
+                |row: &[&str]| matches!(row, [head, _, ..] if token.is(head, Stops::EndIgnored));
+            row_of(token).is_some() || lang.modifiers.iter().any(|part| is_head(part.0))
+        })
+    };
+    let dated = |token: &Token<'_>| is_number(token, lang) || has_month(token, lang);
+    let is_sign = |token: &Token<'_>| {
+        let is_word = |pair: &(Option<&str>, &str)| token.is(pair.1, Stops::Kept);
+        token.is_hyphen() || lang.range_pairs.iter().any(is_word)
+    };
+    let opens_with_period = |text: &Vec<Token<'_>>| {
+        let Some(at) = text
+            .iter()
+            .position(|token| row_of(token).is_some() || dated(token))
+        else {
+            return false;
+        };
+        let Some((part, after)) = text.get(at..).and_then(<[Token<'_>]>::split_first) else {
+            return false;
+        };
+        let mut rest = after.iter().peekable();
+        // One word is written onto its period with a hyphen: "mid-1850".
+        if !matches!(part.kind, Kind::Phrase(_)) {
+            rest.next_if(|token| token.is_hyphen());
+        }
+        let period = rest.find(|token| dated(token) || is_sign(token));
+        row_of(part).is_some() && period.is_some_and(dated)
+    };
     texts
         .iter()
-        .skip_while(|text| !in_form(text))
+        .skip_while(|text| !ends_with_part(text))
         .skip(1)
-        .any(|text| in_form(text) && has_century(text))
+        .any(opens_with_period)
 }
 
 /// What a list of `elements` that makes a set of `kind` is: each written once,
@@ -1189,9 +1265,9 @@ fn one_of(elements: Vec<SetElement>) -> Option<String> {
     set_of(SetKind::OneMember, elements).map(|value| value.to_string())
 }
 
-/// The date a set element names that a stated year could scope. A span
-/// between two ends, an interval and a datetime neither give nor take a year
-/// (N16), so they have none.
+/// The one date a set element names that a stated year could scope. An
+/// interval has two ([`lacks_year`]), and a span between two ends and a datetime
+/// neither give nor take a year (N16), so they have none.
 const fn element_date(element: &SetElement) -> Option<Date> {
     match *element {
         SetElement::Date(date)
@@ -1265,7 +1341,7 @@ pub fn observe_or(left: &str, right: &str, options: Options) -> Option<OrObserva
         .iter()
         .any(|alternative| depends_on_the_list(alternative) || lists_members(alternative, lang))
         || may_take_an_era(&listed, options)
-        || may_take_a_century(&listed, options)
+        || may_take_a_form(&listed, options)
     {
         return None;
     }
@@ -2000,32 +2076,64 @@ pub fn check_roman(observation: &RomanObservation) {
 // ---------------------------------------------------------------------------
 // 11. Alternatives share a stated year (N16)
 
-/// A list that holds dates without a year beside dates that state one.
+/// A list that holds dates or periods without a year beside some that state
+/// one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SharedYearObservation {
-    /// What the list is to give: its dates with the stated year written on
+    /// What the list is to give: its items with the stated year written on
     /// each that has none, or a refusal.
     pub expected: Answer,
     /// Each "or" form, read.
     pub forms: Forms,
 }
 
-/// What a list of `dates` gives with `year` written on each that has none.
+/// The year an item states for its list, if it states one (N16).
+///
+/// It is the year of a date, and of a period that begins and ends in it.
+fn year_stated(value: &Edtf) -> Option<Year> {
+    match value {
+        Edtf::Date(date) => (!month_without_year(date)).then(|| date.year()),
+        Edtf::Interval(period) => {
+            let (IntervalEndpoint::Date(start), IntervalEndpoint::Date(end)) =
+                (period.start(), period.end())
+            else {
+                return None;
+            };
+            let year = start.year().exact()?;
+            (end.year().exact() == Some(year)).then(|| start.year())
+        }
+        Edtf::DateTime(_) | Edtf::Set(_) | Edtf::Range(_) => None,
+    }
+}
+
+/// What a list of `items` gives with `year` written on each that has none.
 ///
 /// A year can make one of them impossible: 29 February in a common year.
-fn with_year(dates: &[Date], year: i64) -> Answer {
-    let written: Option<Vec<SetElement>> = dates
+fn with_year(items: &[Edtf], year: i64) -> Answer {
+    let dated = |date: Date| {
+        let stated = Year::from_value(year).ok()?;
+        Date::new(stated, date.month(), date.day()).ok()
+    };
+    let end_in = |end: IntervalEndpoint| match end {
+        IntervalEndpoint::Date(date) => dated(date).map(IntervalEndpoint::Date),
+        IntervalEndpoint::OnOrBefore(date) => dated(date).map(IntervalEndpoint::OnOrBefore),
+        IntervalEndpoint::OnOrAfter(date) => dated(date).map(IntervalEndpoint::OnOrAfter),
+        IntervalEndpoint::Open | IntervalEndpoint::Unknown => Some(end),
+    };
+    let written: Option<Vec<SetElement>> = items
         .iter()
-        .map(|date| {
-            if month_without_year(date) {
-                let stated = Year::from_value(year).ok()?;
-                Date::new(stated, date.month(), date.day()).ok()
-            } else {
-                Some(*date)
+        .map(|item| match item {
+            Edtf::Date(date) if lacks_year(item) => dated(*date).map(SetElement::Date),
+            Edtf::Date(date) => Some(SetElement::Date(*date)),
+            Edtf::Interval(period) if lacks_year(item) => {
+                Interval::new(end_in(period.start())?, end_in(period.end())?)
+                    .ok()
+                    .map(SetElement::Interval)
             }
+            Edtf::Interval(period) => Some(SetElement::Interval(*period)),
+            Edtf::DateTime(_) | Edtf::Set(_) | Edtf::Range(_) => None,
         })
-        .map(|date| date.map(SetElement::Date))
         .collect();
     written
         .and_then(one_of)
@@ -2037,9 +2145,10 @@ fn with_year(dates: &[Date], year: i64) -> Answer {
 /// Every "or" form of `left` and `right`, read, with what N16 says the list
 /// gives.
 ///
-/// `None` unless every alternative of both sides reads alone as one date, in
-/// the numeric order the list settles (N5), some without a year and some not,
-/// and none takes an era of another, which rule 15 holds.
+/// `None` unless every alternative of both sides reads alone as one date or
+/// one period, in the numeric order the list settles (N5), some without a year
+/// and some stating one, and none takes an era of another, or its period after
+/// a part word ("1st half" beside "last quarter 1976"), which rule 15 holds.
 /// The dates are unqualified: a qualifier at the edge of a list scopes all of
 /// it (N14), not the one alternative. None is a list joined by "and", which
 /// "or" refuses.
@@ -2054,37 +2163,46 @@ pub fn observe_shared_year(
         .flat_map(|side| alternatives(side, options.language))
         .collect();
     let lang = lang_for(options.language);
-    if may_take_an_era(&listed, options) || listed.iter().any(|side| lists_members(side, lang)) {
+    if may_take_an_era(&listed, options)
+        || may_take_a_form(&listed, options)
+        || may_take_a_period(&listed, options)
+        || listed.iter().any(|side| lists_members(side, lang))
+    {
         return None;
     }
     let orders = in_one_text(&[left, right], options)?;
-    let dates: Vec<Date> = in_either_order(orders, |under| {
+    let items: Vec<Edtf> = in_either_order(orders, |under| {
         listed
             .iter()
-            .map(|alternative| one_date(alternative, under))
+            .map(|alternative| {
+                one_reading(alternative, under)
+                    .filter(|value| matches!(value, Edtf::Date(_) | Edtf::Interval(_)))
+            })
             .collect()
     })?;
-    let stated: Vec<Option<i64>> = dates
-        .iter()
-        .filter(|date| !month_without_year(date))
-        .map(|date| date.year().exact())
-        .collect();
-    if stated.len() == dates.len() {
+    if !items.iter().any(lacks_year) {
         return None;
     }
+    let stated: Vec<Option<i64>> = items
+        .iter()
+        .filter_map(year_stated)
+        .map(|year| year.exact())
+        .collect();
     let (first, others) = stated.split_first()?;
     let shared = first.filter(|_| others.iter().all(|year| year == first));
     Some(SharedYearObservation {
         expected: shared.map_or(Answer::Refused(NoMatchReason::OutOfGrammar), |year| {
-            with_year(&dates, year)
+            with_year(&items, year)
         }),
         forms: observe_all(or_forms(left, right, options.language), options),
     })
 }
 
-/// Rule 11: in a list, a date without a year takes the one the others state.
-/// Where those disagree, or one is not fully specified, the list is refused
-/// (N16).
+/// Rule 11: in a list, a date or a period without a year takes the one the
+/// others state.
+///
+/// A period across two years states none. Where the stated years disagree, or
+/// one is not fully specified, the list is refused (N16).
 ///
 /// # Panics
 ///
@@ -2364,15 +2482,16 @@ pub fn check_cross_year_season(observation: &CrossYearObservation) {
 }
 
 // ---------------------------------------------------------------------------
-// 15. What is written once is every item's (N1, N2, N6, N20)
+// 15. What is written once is every item's (N1, N2, N6, N16, N20)
 
 /// One item of a range or a list, where another item says a part of it too.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SharedItem {
-    /// It without that part, as the text writes it: "500", "3rd", "early".
+    /// It without that part, as the text writes it: "500", "3rd", "early", "12".
     pub once: String,
-    /// It with that part: "500 bc", "3rd century", "early 19th century".
+    /// It with that part: "500 bc", "3rd century", "early 19th century", "12
+    /// january".
     pub whole: String,
 }
 
@@ -2425,8 +2544,9 @@ fn once_in_lists(items: &[SharedItem], options: Options) -> Vec<WrittenOnceObser
 
 /// Every range form of two items; none of more.
 ///
-/// A form that is another text than its parts ([`keeps_tokens`]) or one date
-/// ([`is_joined_date`]) is left out.
+/// A form that is another text than its parts ([`keeps_tokens`]), written once or
+/// on every item ("3727-27 january"), or one date ([`is_joined_date`]) is left
+/// out.
 fn once_in_ranges(items: &[SharedItem], options: Options) -> Vec<WrittenOnceObservation> {
     let [start, end] = items else {
         return Vec::new();
@@ -2437,9 +2557,10 @@ fn once_in_ranges(items: &[SharedItem], options: Options) -> Vec<WrittenOnceObse
         .filter_map(|[before, between]| {
             let parts = [&before, &start.once, &between, &end.once].map(String::as_str);
             let once = parts.concat();
-            let same = keeps_tokens(&parts, lang) && !is_joined_date(&once, options);
-            let stated = format!("{before}{}{between}{}", start.whole, end.whole);
-            same.then(|| written_once(&once, &stated, options))
+            let whole = [&before, &start.whole, &between, &end.whole].map(String::as_str);
+            let same = [parts, whole].iter().all(|form| keeps_tokens(form, lang))
+                && !is_joined_date(&once, options);
+            same.then(|| written_once(&once, &whole.concat(), options))
         })
         .collect()
 }
@@ -3308,6 +3429,8 @@ mod planted {
         }
         for (left, right) in [
             ("June", "1914"),
+            ("June-July", "1914"),
+            ("since June", "1914"),
             ("XXXX-01", "1914"),
             ("1914", "[1913,XXXX-01]"),
             ("[..XXXX-01]", "1914"),
@@ -3336,12 +3459,50 @@ mod planted {
             default_century: Century::new(1800),
             ..ru()
         };
-        let observed = |right| observe_or("80-\u{435}", right, in_the_1800s);
+        let observed = |right: &str| observe_or("80-\u{435}", right, in_the_1800s);
         assert_eq!(observed("90-\u{435} XX \u{432}\u{435}\u{43a}\u{430}"), None);
         assert!(observed("XX \u{432}\u{435}\u{43a}").is_some());
         assert!(observed("90-\u{435}").is_some());
+        // Beside "21-е января" "20-е" is a day, and the decade beside "21
+        // января".
+        let day =
+            |written: &str| format!("{written} \u{44f}\u{43d}\u{432}\u{430}\u{440}\u{44f} 1840");
+        assert_eq!(observed(&day("21-\u{435}")), None);
+        assert!(observed(&day("21")).is_some());
+        // No other number has the suffix, so none takes its form.
+        assert!(observe_or("1840", &day("21-\u{435}"), in_the_1800s).is_some());
+        let year_less = |written: &str| observe_shared_year("20-\u{435}", written, in_the_1800s);
+        let january = "\u{44f}\u{43d}\u{432}\u{430}\u{440}\u{44f}";
+        assert_eq!(year_less(&format!("21-\u{435} {january}")), None);
+        assert!(year_less(&format!("21 {january}")).is_some());
         assert_eq!(observe_shared_year("1985 or june", "1985 bc", en()), None);
         assert!(observe_shared_year("june", "44 bc", en()).is_some());
+        // A part word takes the period after another, and with it its year.
+        for (left, right) in [
+            ("1635 or 1st half", "last quarter 1976"),
+            ("1635", "from january to 1st half or last quarter 1976"),
+            ("first half or june", "mid-1976"),
+            ("first half", "early 1850 to 1860"),
+            ("1635 or first half", "the last quarter of 1976"),
+        ] {
+            assert_eq!(
+                observe_shared_year(left, right, en()),
+                None,
+                "{left} or {right}"
+            );
+        }
+        for (left, right) in [
+            ("1635 or june", "last quarter 1976"),
+            ("first half", "1976"),
+            ("first half", "first half to july 1163"),
+            ("first half", "first half-july 1163"),
+            ("first half", "july to last quarter 1976"),
+            ("last quarter 1976", "first half"),
+        ] {
+            let observation =
+                observe_shared_year(left, right, en()).expect("no part word takes a period");
+            check_shared_year(&observation);
+        }
     }
 
     #[test]
@@ -3389,6 +3550,33 @@ mod planted {
             ("29 february", "1941", impossible.clone()),
             ("29 february", "Y17001", impossible),
             ("june", "Y17000", read(&["[Y17000-06,Y17000]"])),
+            // A period takes the year on both ends, and gives the one it is in.
+            (
+                "june-july",
+                "september 1940",
+                read(&["[1940-06/1940-07,1940-09]"]),
+            ),
+            (
+                "june",
+                "july-september 1940",
+                read(&["[1940-06,1940-07/1940-09]"]),
+            ),
+            ("since june", "1940", read(&["[1940-06/..,1940]"])),
+            (
+                "june or 1914-1918",
+                "1940",
+                read(&["[1940-06,1914/1918,1940]"]),
+            ),
+            (
+                "june",
+                "july-september 1940 or 1941",
+                Answer::Refused(NoMatchReason::OutOfGrammar),
+            ),
+            (
+                "28 february - 29 february",
+                "1941",
+                Answer::Refused(NoMatchReason::ImpossibleDate),
+            ),
         ] {
             let observation = observe_shared_year(left, right, en())
                 .expect("some alternatives state a year and some do not");
@@ -3402,6 +3590,8 @@ mod planted {
             ("1914", "1920"),
             ("june", "nonsense"),
             ("june", "1914-1918"),
+            ("june", "since 1914"),
+            ("june-july", "1914-1918"),
             ("june", "1914~"),
             ("june", "before 1914"),
             ("june", "1/2/1914"),

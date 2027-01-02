@@ -519,11 +519,12 @@ fn phrase() -> impl Strategy<Value = (Options, String)> {
     })
 }
 
-/// Options and two lists of dates in their language.
+/// Options and two lists of dates and periods in their language.
 ///
 /// Most dates state one of two years or none, so stated years agree in some
 /// lists and disagree in others. Some state theirs with significant digits:
-/// all four, which is that year, or fewer, which is not one year (N16).
+/// all four, which is that year, or fewer, which is not one year (N16). A
+/// period states no year, one year after its end or on both ends, or two.
 fn lists() -> impl Strategy<Value = (Options, String, String)> {
     (any_options(), YEARS, YEARS).prop_flat_map(|(options, one, other)| {
         let lang: &'static Lang = lang_for(options.language);
@@ -537,6 +538,18 @@ fn lists() -> impl Strategy<Value = (Options, String, String)> {
             3 => years().prop_map(|year| format!("{year}")),
             1 => (years(), 1_u8..=4).prop_map(|(year, digits)| format!("{year}S{digits}")),
             3 => (names(), years()).prop_map(|(name, year)| format!("{name} {year}")),
+            2 => (names(), names(), option::of(years()), any::<bool>()).prop_flat_map(
+                move |(start, end, year, twice)| {
+                    let stated = year.map(|stated| format!(" {stated}")).unwrap_or_default();
+                    let from = if twice { format!("{start}{stated}") } else { start };
+                    select(range_forms(&from, &format!("{end}{stated}"), options.language))
+                },
+            ),
+            1 => select(range_forms(
+                &format!("{}", one.min(other)),
+                &format!("{}", one.max(other)),
+                options.language,
+            )),
             1 => atom_or_edtf(options),
         ];
         let list = || {
@@ -786,7 +799,8 @@ fn shortened_parts(lang: &Lang, said: &[&str], period: &str) -> Vec<SharedItem> 
     lang.modifiers.iter().flat_map(of_row).collect()
 }
 
-/// Two to four parts of one decade, year or month, which the last alone names.
+/// Two to four parts of one decade, year or month, which the last alone names,
+/// and among them items that state another year.
 fn parts_of_a_period(lang: &'static Lang) -> impl Strategy<Value = Vec<SharedItem>> {
     let periods = prop_oneof![
         (1_u32..=209, select(lang.decade_suffixes.to_vec()))
@@ -797,10 +811,79 @@ fn parts_of_a_period(lang: &'static Lang) -> impl Strategy<Value = Vec<SharedIte
     ];
     (select(lang.modifiers.to_vec()), periods).prop_flat_map(move |((said, _), period)| {
         let last = SharedItem::full(of_part(Some(said), &period));
-        vec(select(shortened_parts(lang, said, &period)), 1..=3).prop_map(move |mut items| {
+        let item = prop_oneof![
+            3 => select(shortened_parts(lang, said, &period)),
+            1 => YEARS.prop_map(|year| SharedItem::full(format!("{year}"))),
+        ];
+        vec(item, 1..=3).prop_map(move |mut items| {
             items.push(last.clone());
             items
         })
+    })
+}
+
+/// Options and two to four days of one month, which is written once: after the
+/// last day ("12 or 13 January 1940") or before the first ("January 12 or 13,
+/// 1940"). A year, where there is one, is written after the last day, and the
+/// third value says whether there is.
+///
+/// A day with a decade suffix is one of them, in any case, where the day with the
+/// month has one too ("10-х" beside "11-е января"); beside another day it is a
+/// decade (N2, N6), so it is drawn without its suffix.
+fn shared_days() -> impl Strategy<Value = (Options, Vec<SharedItem>, bool)> {
+    any_options().prop_flat_map(|options| {
+        let lang: &'static Lang = lang_for(options.language);
+        let suffixes: BTreeSet<&str> = lang
+            .ordinal_suffixes
+            .iter()
+            .chain(lang.decade_suffixes)
+            .copied()
+            .chain([""])
+            .collect();
+        let of_a_day = |suffix: &&str| suffix.is_empty() || lang.ordinal_suffixes.contains(suffix);
+        let named_suffixes: Vec<&str> = suffixes.iter().copied().filter(of_a_day).collect();
+        let days = (1_u32..=31, select(suffixes.into_iter().collect::<Vec<_>>()));
+        (
+            vec(days, 2..=4),
+            select(named_suffixes),
+            select(lang.months.to_vec()),
+            option::of(bare_year(1)),
+            any::<bool>(),
+        )
+            .prop_map(move |(written, suffix, (month, _), year, opens)| {
+                let end = written.len().saturating_sub(1);
+                let has_month = if opens { 0 } else { end };
+                let stated = year
+                    .as_ref()
+                    .map(|stated| format!(", {stated}"))
+                    .unwrap_or_default();
+                let is_decade = |own: &str| lang.decade_suffixes.contains(&own);
+                let items = written.iter().enumerate().map(|(at, &(number, own))| {
+                    // Each day as it is written, and as it is with its month.
+                    let (short, full) = if at == has_month {
+                        (suffix, suffix)
+                    } else if !is_decade(own) {
+                        (own, own)
+                    } else if is_decade(suffix) {
+                        (own, suffix)
+                    } else {
+                        ("", "")
+                    };
+                    let day = format!("{number}{short}");
+                    let named = if opens {
+                        format!("{month} {number}{full}")
+                    } else {
+                        format!("{number}{full} {month}")
+                    };
+                    let once = if at == has_month { &named } else { &day };
+                    let after = if at == end { stated.as_str() } else { "" };
+                    SharedItem {
+                        once: format!("{once}{after}"),
+                        whole: format!("{named}{stated}"),
+                    }
+                });
+                (options, items.collect(), year.is_some())
+            })
     })
 }
 
@@ -894,6 +977,47 @@ fn shared_items() -> impl Strategy<Value = (Options, Vec<SharedItem>)> {
             Just(options),
             prop_oneof![1 => years, 2 => centuries, 1 => decades(lang), 1 => parts_of_a_period(lang)],
         )
+    })
+}
+
+/// Options and a list whose ranges share a period: one to three parts of it, and
+/// after them a range that starts with a part of it, which alone names it
+/// ([`parts_before_a_range`]), or ranges that end with a part of it among items
+/// that state another year, and after them a part that names it
+/// ([`ranges_before_a_part`]).
+fn parts_and_ranges() -> impl Strategy<Value = (Options, Vec<SharedItem>)> {
+    prop_oneof![parts_before_a_range(), ranges_before_a_part()]
+}
+
+/// Options and one to three items before a part of a year, which alone names
+/// it: a range from a month to another part of it ("from january to 1st
+/// half"), a part or another year.
+fn ranges_before_a_part() -> impl Strategy<Value = (Options, Vec<SharedItem>)> {
+    any_options().prop_flat_map(|options| {
+        let lang: &'static Lang = lang_for(options.language);
+        (select(lang.modifiers.to_vec()), YEARS).prop_flat_map(move |((said, _), year)| {
+            let period = format!("{year}");
+            let parts = shortened_parts(lang, said, &period);
+            let range = (
+                select(lang.months.to_vec()),
+                select(parts.clone()),
+                select(range_templates(lang.range_pairs)),
+            )
+                .prop_map(|((month, _), part, [before, between])| SharedItem {
+                    once: format!("{before}{month}{between}{}", part.once),
+                    whole: format!("{before}{month}{between}{}", part.whole),
+                });
+            let item = prop_oneof![
+                3 => range,
+                1 => select(parts),
+                1 => YEARS.prop_map(|other| SharedItem::full(format!("{other}"))),
+            ];
+            let last = SharedItem::full(of_part(Some(said), &period));
+            (Just(options), vec(item, 1..=3), Just(last)).prop_map(|(drawn, mut items, closing)| {
+                items.push(closing);
+                (drawn, items)
+            })
+        })
     })
 }
 
@@ -1240,9 +1364,18 @@ proptest! {
 
     #[test]
     fn what_the_start_of_a_last_range_says_is_every_items(
-        (options, items) in parts_before_a_range()
+        (options, items) in parts_and_ranges()
     ) {
         check_written_once(&once_in_lists(&items, options));
+    }
+
+    #[test]
+    fn a_month_written_once_is_every_days((options, items, dated) in shared_days()) {
+        check_written_once(&observe_written_once(&items, options));
+        // An era is a year's: after a day alone it would make that a year.
+        if dated {
+            check_written_once(&observe_shared_era(&items, options));
+        }
     }
 }
 

@@ -709,14 +709,15 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   dropping a contained element would need a rule across precisions and
   qualifiers that ISO does not give, and the set says what the prose says.
   What is written once for the whole list is each alternative's: an era (N20),
-  the word "century" (N2), and, before the set is built, a year (N16) and a
-  qualifier (N10) ("circa
-  1863 or 1864" → `[1863~,1864~]`, "circa 1914-1918 or 1920" →
-  `[1914~/1918~,1920~]`); a period neither gives nor takes a year ("June or
-  1914-1918" → `[XXXX-06,1914/1918]`). An alternative with several readings
-  gives one set per combination ("1863 or 1900s" → `[1863,190X]` or
-  `[1863,19XX]`), up to the 64 combinations N19 lists. One case has no single
-  expression: an all-members set is no date and time expression, so it is no
+  the word "century" (N2), the month of a day (N16), and, before the set is
+  built, a year (N16) and a qualifier (N10) ("circa 1863 or 1864" →
+  `[1863~,1864~]`, "circa 1914-1918 or 1920" → `[1914~/1918~,1920~]`). A
+  period takes and gives a year as a date does; one across two years does
+  neither ("June or 1914-1918" → `[XXXX-06,1914/1918]`, N16). An alternative
+  with several readings gives one set per combination ("1863 or 1900s" →
+  `[1863,190X]` or `[1863,19XX]`), up to the 64 combinations N19 lists. One
+  case has no single expression: an all-members set is no date and time
+  expression, so it is no
   member of a set (6.1, 6.2), and a list that holds one reports each
   alternative as a reading ("1914 or {1667,1668}" is `1914` or `{1667,1668}`).
   **"and" makes the set of all its members** (6.1) as "or" makes the set of
@@ -780,7 +781,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   letters ("I" alone is too weak a signal; "I век" is fine). Roman
   provenance is cited on results as `Note::RomanCentury`.
 
-- **N16 — range endpoints inherit the stated year:** "June-July 1940",
+- **N16 — range endpoints inherit the stated year, and a day alone its
+  month** (amended, #679): "June-July 1940",
   "с июня по июль 1940", "12 January to 15 March 1940" — when exactly one
   endpoint lacks a year and the other states one, the year scopes both: the
   year-less endpoint inherits it (`EndpointYearDistributed`), symmetric to
@@ -811,6 +813,49 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   `1950S4` is 1950 and no other year, so "June or 1950S4" is
   `[1950-06,1950S4]`. A stated year beyond ±9999 is lent like any other:
   "June or Y17000" is `[Y17000-06,Y17000]`.
+  **A period in a list takes and gives a year as a date does.** One whose ends
+  state no year takes the one year the list states, on both ends: "June-July or
+  September 1940" is `[1940-06/1940-07,1940-09]`, "June-July or 1940" is
+  `[1940-06/1940-07,1940]`, and "since June or September 1940" is
+  `[1940-06/..,1940-09]`. One that begins and ends in one year states it for
+  the list: "June or July-September 1940" is `[1940-06,1940-07/1940-09]`. One
+  across two years, or open on a side, is in no one year, so it states none
+  ("June or 1914-1918" → `[XXXX-06,1914/1918]`). The same holds of "and".
+  Recorded so it is not re-proposed: a period left out of the year a list
+  shares, as N14 had it, writes `XXXX`, which says that the year is unknown,
+  beside the year the text states.
+  **A day written alone takes its month and its year from the day it is joined
+  to**, in a range and in a list. It is a number of one or two digits,
+  with an ordinal suffix or without: "12-13 January 1940" and "12th-13th
+  January 1940" are `1940-01-12/1940-01-13`, "12 or 13 January 1940" is
+  `[1940-01-12,1940-01-13]`, "12 and 13 January 1940" is
+  `{1940-01-12,1940-01-13}`, and "12-13 January" is `XXXX-01-12/XXXX-01-13`.
+  Where the month is written first, the days after it take it: "January 12-13,
+  1940" and "January 12 or 13, 1940" are the same two. So in a list with two
+  months the order of writing says whose a day is: in "12 January or 13 or 14
+  February 1940" the 13th is of February, and in "January 12 or 13 or February
+  2, 1940" of January. The two days stand together, before the year or with
+  none ("January 12-13" is `XXXX-01-12/XXXX-01-13`). **After a year a number is
+  not read as a day**: it may be a day, a shortened year or the second year of
+  an Old Style date, and nothing in the text says which. So "February 5,
+  1710–11", "February 5, 1940 or 6" and "January 12, 1940 - 13" are refused, as
+  "24 February 1710–11" and "5 February 1940 or 6" are. Every rule of a date
+  holds for the day it makes: "30-31 February 1940" and "13-12 January 1940"
+  are impossible dates (N14), and a qualifier over the whole goes to each day
+  (N10). A number with a decade suffix is a day where the day it is joined to has
+  one too, in any case, as it is an ordinal beside one (N2): "20-е или 21-е
+  января 1940 г." is `[1940-01-20,1940-01-21]` and "с 10-х по 11-е января 1940
+  г." is `1940-01-10/1940-01-11`, while "20-е" beside "21 января" is the decade.
+  A shortened year that N4 reads stays one: "February 5, 1941-42" is
+  `1941-02-05/1942`. A number with an era is a year and no day: "12-13 BC" is a
+  range of years (N20).
+  Recorded so it is not re-proposed: a day that takes its month from a month
+  alone ("12 or January 1940"). The month has no day, so nothing says that the
+  number is one. Nor is the number after a complete date a day wherever the
+  month is written first ("February 5, 1710–11" as the 5th to the 11th): the
+  same date with its day first is refused, and the order of two words would
+  decide. Nor only where it can be no year ("January 12, 1940 - 13"): no reader
+  of the text could guess that rule.
   Recorded so it is not re-proposed: refusing "june or 1940" would need an
   exception for a bare year that this decision has no reason for, and
   leaving the month year-less (`[XXXX-06,1940]`) would say its year is
@@ -927,8 +972,14 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   start alone ("500 BC to 400" → `-0499/0400`). Nor
   is an era shared with a start that states no year: the year N16 lends it has
   the era already ("January 12 - 5 BC" → `-0004-01-12/-0004`), and a bare
-  number before an end with a month may be a day, so "12-15 January 5 BC" is
-  refused, as "12-15 January 1940" is.
+  number before an end with a month may be a day: "12-15 January 5 BC" is
+  `-0004-01-12/-0004-01-15` (N16), and "12 - June 5 BC" is refused. **A number
+  from 1 to 31 beside a month, with no era of its own, is a day whatever the
+  calendar says of it**, so that item states no year either: "April 31 - 5 BC"
+  and "April 31 or 5 BC" are impossible dates (N14), as "31 April - 5 BC" is,
+  while "April 30 or 5 BC" is `[-0004-04-30,-0004]`. An era beside the number
+  makes it the year (N3: "April 31 BC" is `-0030-04`), and a number above 31 is
+  one ("April 45 - 5 BC" is `-0044-04/-0004`).
   **Centuries share it too**, with the century word: "3rd-2nd century BC" and
   "VII–VI вв. до н. э." are `-02XX/-01XX` and `-06XX/-05XX`, each end the mask
   N2 gives it. The 1st century BC is a set, which is no interval's end, so a
@@ -958,6 +1009,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   before it writes its era.
   Recorded so it is not re-proposed: two readings, the shared era and the era
   on the last year alone, would make every BC list ambiguous.
+  Recorded so it is not re-proposed: a number that is no day of its month read
+  as the year of a shared era ("April 31 or 5 BC" as `[-0030-04,-0004]`).
+  Nobody could tell from the text that 31 is a year where 30 is a day.
   Recorded so it is not re-proposed: an era on the start alone can mean a span
   across year zero, and nothing in the prose says it does not; the reversed
   reading cannot hold for any input, so it is not reported beside this one;
@@ -1008,23 +1062,23 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   (N9); every reading is canonical, reparses to its value and
   is reported once; letters beside a century word are a century exactly
   when they are a Roman numeral by its form (N15); and alternatives
-  without a year take the one the others state, or the list is refused
-  when those do not state one year (N16); a date with an era is that date
-  in the year the era gives, for every era phrase in each place it may
+  without a year, periods among them, take the one the others state, or the
+  list is refused when those do not state one year (N16); a date with an era is
+  that date in the year the era gives, for every era phrase in each place it may
   stand (N3); a hyphen that touches a year gives the date in the
   negative year and the range, each where N4 says it reads; every
   season word with two adjacent years has the readings of N17; and two
   all-numeric dates in one text are read in one order (N5). The rules
   of an era and of a hyphen run over every form of `year_forms`, the one
   list of the date forms that hold a year. A range or a list that writes an
-  era, the word "century", a century's ordinal or a decade's century once is
-  the text that writes it on every item, for every era phrase, century word,
-  part of a century, decade, range form, "or" and "and" word (N1, N2, N6,
-  N20). A phrase written for a value has one reading, and it is the value:
-  each list joined by "and" (N14), each range of units (N8), each interval
-  with an unknown end (N4), each name of a part of a year (N7), each day with
-  its time (N21) and each choice of a qualifier for each part of a date (N10).
-  The proptest engine
+  era, the word "century", a century's ordinal, a decade's century or the
+  month and year of a day once is the text that writes it on every item, for
+  every era phrase, century word, part of a century, decade, month, range
+  form, "or" and "and" word (N1, N2, N6, N16, N20). A phrase written for a
+  value has one reading, and it is the value: each list joined by "and" (N14),
+  each range of units (N8), each interval with an unknown end (N4), each name
+  of a part of a year (N7), each day with its time (N21) and each choice of a
+  qualifier for each part of a date (N10). The proptest engine
   (`src/properties/proptests.rs`) builds its atoms from every row of every
   language's tables and its compositions from every range pair, "or" and "and"
   word, before/after phrase and phrase around a date, so a new row or language
