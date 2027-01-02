@@ -763,7 +763,7 @@ pub fn check_range_forms_agree(forms: &[(String, Answer)]) {
 #[non_exhaustive]
 pub struct OrObservation {
     /// The one-of set of A's and B's elements in written order, each
-    /// written once; a set of one date is that date.
+    /// written once; one date, date and time or interval alone is itself.
     pub expected: String,
     /// How many ways the readings of A's and B's alternatives combine.
     pub combinations: usize,
@@ -771,11 +771,13 @@ pub struct OrObservation {
     pub forms: Forms,
 }
 
-/// The elements a one-of set holding `value` would take: none for a value it
-/// cannot hold.
+/// The elements a one-of set holding `value` would take: none for an
+/// all-members set, which it cannot hold.
 fn elements(value: Edtf) -> Option<Vec<SetElement>> {
     match value {
         Edtf::Date(date) => Some(vec![SetElement::Date(date)]),
+        Edtf::DateTime(date_time) => Some(vec![SetElement::DateTime(date_time)]),
+        Edtf::Interval(interval) => Some(vec![SetElement::Interval(interval)]),
         Edtf::Set(set) if set.kind() == SetKind::OneMember => Some(set.elements().to_vec()),
         Edtf::Range(range) => Some(
             range
@@ -785,7 +787,7 @@ fn elements(value: Edtf) -> Option<Vec<SetElement>> {
                 .map(SetElement::Range)
                 .collect(),
         ),
-        Edtf::Set(_) | Edtf::Interval(_) | Edtf::DateTime(_) => None,
+        Edtf::Set(_) => None,
     }
 }
 
@@ -800,7 +802,7 @@ fn leaves_year_out(alternative: &str, options: Options) -> bool {
 }
 
 /// The EDTF of "one of `elements`": each written once, in order, and one
-/// date alone as that date (N14).
+/// date, date and time or interval alone as itself (N14).
 fn one_of(elements: Vec<SetElement>) -> Option<String> {
     let mut distinct: Vec<SetElement> = Vec::new();
     for element in elements {
@@ -810,6 +812,8 @@ fn one_of(elements: Vec<SetElement>) -> Option<String> {
     }
     let value = match *distinct.as_slice() {
         [SetElement::Date(date)] => Edtf::Date(date),
+        [SetElement::DateTime(date_time)] => Edtf::DateTime(date_time),
+        [SetElement::Interval(interval)] => Edtf::Interval(interval),
         _ => Edtf::Set(Set::new(SetKind::OneMember, distinct).ok()?),
     };
     Some(value.to_string())
@@ -2572,13 +2576,29 @@ mod planted {
             observe_or("1914", "1914", en()).map(|observed| observed.expected),
             Some(String::from("1914"))
         );
+        for (left, right, expected) in [
+            ("1985/1990", "1914", "[1985/1990,1914]"),
+            ("from 1914 to 1918", "until 1900", "[1914/1918,../1900]"),
+            ("1985/1990", "[1985/1990]", "1985/1990"),
+            ("1914", "1985-04-12T23:20:30", "[1914,1985-04-12T23:20:30]"),
+            (
+                "1985-04-12T23:20:30",
+                "1985-04-12T23:20:30",
+                "1985-04-12T23:20:30",
+            ),
+        ] {
+            assert_eq!(
+                observe_or(left, right, en()).map(|observed| observed.expected),
+                Some(String::from(expected)),
+                "{left:?} {right:?}"
+            );
+        }
         for (left, right) in [
             ("June", "1914"),
             ("XXXX-01", "1914"),
             ("1914", "[1913,XXXX-01]"),
             ("[..XXXX-01]", "1914"),
             ("1914~", "1920"),
-            ("1985/1990", "1914"),
             ("{1914,1915}", "1920"),
             ("1914", "nonsense"),
             ("12/04/1985", "1920"),

@@ -548,9 +548,8 @@ fn sub_year_codes_read_inside_a_phrase() {
     ok("1985-21 or 1990", "[1985-21,1990]");
     ok("1985-21 to 1990", "1985-21/1990");
     ok("1985-21 - 1990-22", "1985-21/1990-22");
-    // A colliding token gives one answer per reading as an alternative: a
-    // set beside the season, the alternatives beside the span (N14).
-    ambiguous("1914-21 or 1930", &["[1914-21,1930]", "1914/1921", "1930"]);
+    // A colliding token gives one set per reading as an alternative (N14).
+    ambiguous("1914-21 or 1930", &["[1914-21,1930]", "[1914/1921,1930]"]);
     // It is refused as a range endpoint.
     for input in [
         "before 1985-21",
@@ -933,8 +932,8 @@ fn out_of_range_numeric_fields_are_out_of_grammar() {
 fn hyphenated_year_ranges_as_or_alternatives() {
     // An "or" side is read as a whole input, so the range grammar (full and
     // elided end year, N4) answers it (N14).
-    ambiguous("1914-1918 or 1920", &["1914/1918", "1920"]);
-    ambiguous("1914-18 or 1920", &["1914/1918", "1920"]);
+    ok("1914-1918 or 1920", "[1914/1918,1920]");
+    ok("1914-18 or 1920", "[1914/1918,1920]");
 }
 
 #[test]
@@ -1017,13 +1016,12 @@ fn collision_check_needs_digits_in_both_halves() {
 fn or_sides_are_whole_readings() {
     // An alternative is anything a whole input could be, and "or" never
     // binds inside a range (N14).
-    ambiguous("1914-1914 or 1920", &["1914/1914", "1920"]);
-    ambiguous("1914 - 1918 or 1920", &["1914/1918", "1920"]);
-    ambiguous("from 1914 to 1918 or 1920", &["1914/1918", "1920"]);
+    ok("1914-1914 or 1920", "[1914/1914,1920]");
+    ok("1914 - 1918 or 1920", "[1914/1918,1920]");
     ok("before 1863 or 1864", "[..1862,1864]");
     ok("early 19th century or 1850", "[1800..1829,1850]");
     ok("1863 or 1864 or 1865", "[1863,1864,1865]");
-    ambiguous("1914-1918 or 1920", &["1914/1918", "1920"]);
+    ok("1914-1918 or 1920", "[1914/1918,1920]");
     // A qualified century part falls back to its mask inside the set (N1).
     ok("1863 or circa early 19th century", "[1863,18XX~]");
     no_match_because(
@@ -1065,7 +1063,6 @@ fn alternatives_share_a_stated_year() {
         no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
     }
     ok("May or June", "[XXXX-05,XXXX-06]");
-    ambiguous("June or 1914-1918", &["XXXX-06", "1914/1918"]);
 }
 
 /// A year with fewer significant digits than its digits names a span of
@@ -1161,8 +1158,8 @@ fn an_edtf_interval_keeps_its_own_marks_in_a_phrase() {
     ok("before 1914/1918~", "[..1913]");
     ok("since 1914/1918~", "1914/..");
     ok("no earlier than 1914?/1918~", "[1914?..]");
-    ambiguous("1863 or 1914/1918~", &["1863", "1914/1918~"]);
-    ambiguous("1914/1918~ or 1863", &["1914/1918~", "1863"]);
+    ok("1863 or 1914/1918~", "[1863,1914/1918~]");
+    ok("1914/1918~ or 1863", "[1914/1918~,1863]");
     ok("on or after 191-~240", "[0191..]");
     ok("on or after 0191/0240~", "[0191..]");
     // It is noted as spread only where a qualifier outside it is.
@@ -1182,10 +1179,7 @@ fn a_mark_follows_the_reading_of_its_word() {
     ok("the 1985-04/1990", "1985-04/1990");
     ok("the 1985-04/1990~", "1985-04/1990~");
     // The mark of the prose range is still the whole expression's.
-    ambiguous(
-        "1863 or June 1985-04/1990~",
-        &["1863~", "1985-06~/1990-04~"],
-    );
+    ok("1863 or June 1985-04/1990~", "[1863~,1985-06~/1990-04~]");
     ok("since June 1985-04/1990~", "1985-06~/..");
 }
 
@@ -1252,10 +1246,8 @@ fn a_bc_century_that_is_a_mask_is_a_range_endpoint() {
 fn any_edtf_value_is_an_alternative_and_a_span_an_operand() {
     // An EDTF token holds any value: an alternative may be one (N18); a span
     // is an operand by its near edge (N8).
-    ambiguous("1914 or 1985/1990", &["1914", "1985/1990"]);
+    ok("1914 or 1985/1990", "[1914,1985/1990]");
     ok("1914 or [1667,1668]", "[1914,1667,1668]");
-    // An all-members set is no one date, so it joins no one-of set (N14).
-    ambiguous("1914 or {1667,1668}", &["1914", "{1667,1668}"]);
     ok("before 1985/1990", "[..1984]");
     ok("after 1985/1990", "[1991..]");
     // A one-element set of either kind is its element.
@@ -1449,6 +1441,20 @@ fn too_many_readings_is_the_whole_answer() {
         &seven,
         day_first,
         "[1910-02-01,1911-02-01,1912-02-01,1913-02-01,1914-02-01,1915-02-01,1916-02-01]",
+    );
+}
+
+#[test]
+fn a_list_with_a_period_is_counted_as_any_list_is() {
+    // 65 periods of one reading each are one combination (N19).
+    let periods: Vec<String> = (1900_u32..1965)
+        .zip(1901_u32..)
+        .map(|(start, end)| format!("{start}/{end}"))
+        .collect();
+    ok(&periods.join(" or "), &format!("[{}]", periods.join(",")));
+    too_many(
+        &format!("{} or 1914/1918", ambiguous_dates(7)),
+        Options::default(),
     );
 }
 

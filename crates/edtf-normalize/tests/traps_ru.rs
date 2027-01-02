@@ -333,12 +333,12 @@ fn phrases_holding_or_read_as_their_meaning() {
 
 #[test]
 fn alternatives() {
-    // N14: one one-of set (ISO 8601-2 6.2) when every alternative is a date
-    // or a set; each alternative a reading when one is a period.
+    // N14: one one-of set (ISO 8601-2 6.2) when every alternative can be
+    // a member of a set, a period among them.
     ok("1863 или 1864", "[1863,1864]", 2);
     // Each side is a whole reading; a stated year scopes the others (N14, N16).
-    ambiguous("с 1914 по 1918 или 1920", &["1914/1918", "1920"]);
-    ambiguous("1914 — 1918 или 1920", &["1914/1918", "1920"]);
+    ok("с 1914 по 1918 или 1920", "[1914/1918,1920]", 2);
+    ok("1914 — 1918 или 1920", "[1914/1918,1920]", 2);
     ok("июнь или июль 1940", "[1940-06,1940-07]", 2);
     ok("начало XIX века или 1850", "[1800..1829,1850]", 2);
 }

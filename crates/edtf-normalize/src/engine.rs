@@ -1389,8 +1389,8 @@ fn or_texts<'list, 'text>(
 /// `outer` included, and a stated year scoping the year-less ones (N16)
 /// apply before the set is built. An alternative with several readings
 /// gives one set per combination, and more combinations than can be listed
-/// refuse the input (N19). When an alternative is itself a period, a datetime
-/// or an all-members set, each alternative is reported as a reading.
+/// refuse the input (N19). When an alternative is an all-members set, each
+/// alternative is reported as a reading.
 fn parse_or(
     tokens: &[Token<'_>],
     opts: Options,
@@ -1445,31 +1445,32 @@ fn parse_or(
     })
 }
 
-/// The one-of set the alternatives make, when every one is a date, a one-of
-/// set or a range (whose elements are taken in place). Equal elements are
-/// written once, and a set left with one plain date is that date.
+/// The one-of set the alternatives make, or `None` where one is an
+/// all-members set, which is no member of a set (N14).
+///
+/// A date, a date and time and an interval are each a member; a one-of set
+/// and a range give their elements in place. Equal elements are written
+/// once, and a list left with one date, date and time or interval is that
+/// value.
 fn one_of(alternatives: &[Candidate]) -> Option<Expr> {
     let mut elements: Vec<SetElement> = Vec::new();
     for c in alternatives {
-        let mine = match &c.expr {
-            Expr::Date(d) => vec![SetElement::Date(*d)],
-            Expr::Part { lo, hi, mask: _ } => match RangeSpan::new((*lo).into(), (*hi).into()) {
-                Ok(r) => vec![SetElement::Range(RangeItem::Between(r))],
-                Err(_) => return Some(Expr::Impossible),
-            },
-            Expr::OneOf(els) => els.clone(),
-            Expr::Value(Edtf::Set(set)) if set.kind() == SetKind::OneMember => {
-                set.elements().to_vec()
-            }
-            Expr::Value(Edtf::Range(range)) => range
+        let mine = match value_of(c.expr.clone()) {
+            // One impossible alternative makes the set impossible (N14).
+            None => return Some(Expr::Impossible),
+            Some(Edtf::Date(d)) => vec![SetElement::Date(d)],
+            Some(Edtf::DateTime(dt)) => vec![SetElement::DateTime(dt)],
+            Some(Edtf::Interval(iv)) => vec![SetElement::Interval(iv)],
+            Some(Edtf::Range(range)) => range
                 .items()
                 .iter()
                 .copied()
                 .map(SetElement::Range)
                 .collect(),
-            // One impossible alternative makes the set impossible (N14).
-            Expr::Impossible => return Some(Expr::Impossible),
-            Expr::Interval(_) | Expr::Value(_) => return None,
+            Some(Edtf::Set(set)) => match set.kind() {
+                SetKind::OneMember => set.elements().to_vec(),
+                SetKind::AllMembers => return None,
+            },
         };
         for e in mine {
             if !elements.contains(&e) {
@@ -1477,8 +1478,10 @@ fn one_of(alternatives: &[Candidate]) -> Option<Expr> {
             }
         }
     }
-    Some(match elements.as_slice() {
-        [SetElement::Date(d)] => Expr::Date(*d),
+    Some(match *elements.as_slice() {
+        [SetElement::Date(d)] => Expr::Date(d),
+        [SetElement::DateTime(dt)] => Expr::Value(Edtf::DateTime(dt)),
+        [SetElement::Interval(iv)] => Expr::Interval(iv),
         _ => Expr::OneOf(elements),
     })
 }

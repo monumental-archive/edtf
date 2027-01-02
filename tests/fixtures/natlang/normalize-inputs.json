@@ -125,6 +125,13 @@
     { "language": "en", "input": "1914 or [1985/1990,2000]" },
     { "language": "en", "input": "1914 or [1985-04-12T23:20:30]" },
     { "language": "en", "input": "1914 or {1985/1990,2000}" },
+    { "language": "en", "input": "1914 or {1667,1668}" },
+    { "language": "en", "input": "from 1914 to 1918 or 1920" },
+    { "language": "ru", "input": "с 1914 по 1918 или 1920" },
+    { "language": "en", "input": "1914 or 1985-04-12T23:20:30" },
+    { "language": "en", "input": "until 1900 or 1950" },
+    { "language": "en", "input": "1914/1918 or 1914/1918" },
+    { "language": "en", "input": "from 1918 to 1914 or 1920" },
     {
       "language": "en",
       "input": "80s or 80s or 80s or 80s or 80s or 80s or 80s"

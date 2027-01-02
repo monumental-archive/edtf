@@ -236,8 +236,8 @@ fn marked(operand: &str, language: Language) -> Vec<String> {
 /// given back as input: an EDTF token is an atom too (N18), and so is a year
 /// of which nothing is stated, which no row emits. The brackets of
 /// a set of range notation are taken off as often as they are kept, which
-/// leaves a range that stands alone. Prose emits no set that holds an
-/// interval, so one is drawn beside them.
+/// leaves a range that stands alone. An atom is never a period, a date and
+/// time or a set that holds an interval, so each is drawn beside them.
 fn atom_or_edtf(options: Options) -> BoxedStrategy<String> {
     let emitted = (atom(options), 0_usize..3, any::<bool>()).prop_map(move |(atom, kind, bare)| {
         let source = match kind {
@@ -252,7 +252,50 @@ fn atom_or_edtf(options: Options) -> BoxedStrategy<String> {
         let text = emitted.into_iter().next().unwrap_or(source);
         bare.then(|| bare_range(&text)).flatten().unwrap_or(text)
     });
-    prop_oneof![12 => emitted, 1 => interval_set(), 1 => Just(String::from("XXXX"))].boxed()
+    prop_oneof![
+        12 => emitted,
+        2 => period(options.language),
+        1 => date_time(),
+        1 => interval_set(),
+        1 => Just(String::from("XXXX")),
+    ]
+    .boxed()
+}
+
+/// A period: two years in a range form, a year under a phrase that states an
+/// open period, or an EDTF interval, its ends dated, open or unknown.
+fn period(language: Language) -> impl Strategy<Value = String> {
+    (YEARS, YEARS).prop_flat_map(move |(one, other)| {
+        let (start, end) = (format!("{}", one.min(other)), format!("{}", one.max(other)));
+        let mut all = range_forms(&start, &end, language);
+        all.extend(
+            lang_for(language)
+                .open_phrases
+                .iter()
+                .filter(|(_, open)| matches!(open, Open::Until | Open::Since))
+                .map(|(phrase, _)| format!("{} {start}", phrase.join(" "))),
+        );
+        all.extend([
+            format!("{start}/{end}"),
+            format!("../{end}"),
+            format!("{start}/.."),
+            format!("/{end}"),
+            format!("{start}/"),
+        ]);
+        select(all)
+    })
+}
+
+/// A date with a time of day, local, in UTC or at a shift from it.
+fn date_time() -> impl Strategy<Value = String> {
+    (
+        (YEARS, 1_u8..=12, 1_u8..=28),
+        (0_u8..=23, 0_u8..=59, 0_u8..=59),
+        select(vec!["", "Z", "-04", "+04:30"]),
+    )
+        .prop_map(|((year, month, day), (hour, minute, second), shift)| {
+            format!("{year}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}{shift}")
+        })
 }
 
 /// A set of either kind that holds an interval, alone or beside a year.

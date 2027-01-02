@@ -184,8 +184,9 @@ pub enum Note {
     /// A whole-expression qualifier was distributed over interval endpoints
     /// (N10).
     QualifierDistributed,
-    /// "X or Y": one one-of set `[X,Y]`, or, when an alternative is a
-    /// period, each alternative reported instead of picking one (N14).
+    /// "X or Y": one one-of set `[X,Y]`, or, when an alternative is an
+    /// all-members set, each alternative reported instead of picking one
+    /// (N14).
     OrAlternatives,
     /// `NNNN-NN` collides between an EDTF sub-year code and an elided year
     /// range; both readings reported (N13).

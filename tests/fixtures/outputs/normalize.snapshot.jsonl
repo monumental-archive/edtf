@@ -71,8 +71,10 @@
 {"lang":"en","input":"1910-30","out":[{"edtf":"1910-30","level":2,"reading":"sub-year code 30 (sub-year grouping)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1910/1930","level":0,"reading":"year range 1910/1930","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
 {"lang":"en","input":"1914 - 1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"en","input":"1914 or 1920","out":[{"edtf":"[1914,1920]","level":2,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
+{"lang":"en","input":"1914 or 1985-04-12T23:20:30","out":[{"edtf":"[1914,1985-04-12T23:20:30]","level":2,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"1914 or [1985-04-12T23:20:30]","out":[{"edtf":"[1914,1985-04-12T23:20:30]","level":2,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"1914 or [1985/1990,2000]","out":[{"edtf":"[1914,1985/1990,2000]","level":2,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
+{"lang":"en","input":"1914 or {1667,1668}","out":[{"edtf":"1914","level":0,"reading":"alternative","notes":[{"name":"orAlternatives","decision":"N14"}]},{"edtf":"{1667,1668}","level":2,"reading":"alternative","notes":[{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"1914 or {1985/1990,2000}","out":[{"edtf":"1914","level":0,"reading":"alternative","notes":[{"name":"orAlternatives","decision":"N14"}]},{"edtf":"{1985/1990,2000}","level":2,"reading":"alternative","notes":[{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"1914 through 1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"en","input":"1914 to 18","out":[{"edtf":"1914/1918","level":0,"notes":[{"name":"elidedEndYear","decision":"N4"}]}]}
@@ -91,6 +93,7 @@
 {"lang":"en","input":"1914-21","out":[{"edtf":"1914-21","level":1,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1914/1921","level":0,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
 {"lang":"en","input":"1914-21? at the earliest","out":[{"edtf":"[1914-21?..]","level":2,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"},{"name":"beforeAfter","decision":"N8"}]},{"edtf":"[1914?..]","level":2,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"},{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"1914-21?","out":[{"edtf":"1914-21?","level":1,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1914?/1921?","level":1,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"},{"name":"qualifierDistributed","decision":"N10"}]}]}
+{"lang":"en","input":"1914/1918 or 1914/1918","out":[{"edtf":"1914/1918","level":0,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"1914‐1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"en","input":"1914‑1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"en","input":"1914‒1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
@@ -271,6 +274,7 @@
 {"lang":"en","input":"first half 19 century","out":[{"edtf":"[1800..1849]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
 {"lang":"en","input":"fourteenth century","out":[{"edtf":"13XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"fourth century","out":[{"edtf":"03XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"en","input":"from 1914 to 1918 or 1920","out":[{"edtf":"[1914/1918,1920]","level":2,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"from 1914 to 1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"en","input":"in 1985","out":[{"edtf":"1985","level":0,"notes":[]}]}
 {"lang":"en","input":"jan 1985","out":[{"edtf":"1985-01","level":0,"notes":[]}]}
@@ -338,6 +342,7 @@
 {"lang":"en","input":"uncertain: 1862","out":[{"edtf":"1862?","level":1,"notes":[]}]}
 {"lang":"en","input":"uncertain: Jan 18 1862","out":[{"edtf":"1862-01-18?","level":1,"notes":[]}]}
 {"lang":"en","input":"uncertain: approx 1862","out":[{"edtf":"1862%","level":1,"notes":[]}]}
+{"lang":"en","input":"until 1900 or 1950","out":[{"edtf":"[../1900,1950]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"until 1985","out":[{"edtf":"../1985","level":1,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"winter 1941-42","out":[{"edtf":"1941-24","level":1,"reading":"one winter spanning the year boundary","notes":[{"name":"seasonCode","decision":"N7"},{"name":"crossYearSeason","decision":"N17"}]},{"edtf":"1941-24/1942","level":1,"reading":"winter 1941 through the whole of 1942","notes":[{"name":"seasonCode","decision":"N7"},{"name":"elidedEndYear","decision":"N4"},{"name":"crossYearSeason","decision":"N17"}]}]}
 {"lang":"en","input":"winter 1985","out":[{"edtf":"1985-24","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
@@ -598,6 +603,7 @@
 {"lang":"ru","input":"ранее 1985","out":[{"edtf":"[..1984]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"ru","input":"раньше 1985","out":[{"edtf":"[..1984]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"ru","input":"с 1914 до 1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
+{"lang":"ru","input":"с 1914 по 1918 или 1920","out":[{"edtf":"[1914/1918,1920]","level":2,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"ru","input":"с 1914 по 1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"ru","input":"с 1985","out":[{"edtf":"1985/..","level":1,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"ru","input":"с июня по июль 1940","out":[{"edtf":"1940-06/1940-07","level":0,"notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
