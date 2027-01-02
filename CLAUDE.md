@@ -102,7 +102,7 @@ in the shell, or start it with `MISE_ENV=rust mise x --`.
   goes in `tests/fixtures/natlang/normalize-inputs.json`. The fuzz corpus
   is written after it
 - `mise run coverage:check` — the committed ratchet in `.coverage-floor`
-- `mise run bench` — the criterion benchmarks the README quotes
+- `mise run bench` — the criterion benchmarks the README points to
 - `mise run audit:speed` — the belt's: each case of `speed.toml` timed
   against the last release, both built here; red above 1.25 times as
   long. Nightly, by the `deep-tests` workflow, never in the gate. Run

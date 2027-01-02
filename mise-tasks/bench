@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="The criterion benchmarks whose numbers the README publishes"
+#MISE description="The criterion benchmarks of parsing, canonical formatting and bounds"
 #MISE mise_env="rust"
 set -euo pipefail
 cargo bench -p edtf-core --bench core
