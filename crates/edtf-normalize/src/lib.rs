@@ -148,10 +148,11 @@ pub enum Note {
     /// An early/mid/late modifier was dropped as false precision and recorded
     /// (N1).
     ModifierDropped,
-    /// "19th century" → `18XX`: centuries run 1800–1899 (N2).
+    /// "19th century" → `18XX`: centuries run 1800–1899, and before year zero
+    /// "2nd century BC" → `-01XX`, -0199 to -0100 (N2).
     CenturyMask,
-    /// BC centuries are written without a digit mask, as a one-of set over
-    /// their years, `[-0199..-0100]` (N2).
+    /// The 1st century BC holds year zero, which no digit mask covers: it is
+    /// written as a one-of set over its years, `[-0099..0000]` (N2).
     BcCentury,
     /// BC year converted to astronomical numbering: year 0 exists, so
     /// 500 BC → `-0499` (N3).
@@ -282,7 +283,7 @@ impl Note {
             }
             Self::CenturyMask => "Nth century runs (N-1)00 to (N-1)99, so it masks as (N-1)XX",
             Self::BcCentury => {
-                "BC centuries cannot be digit-masked; emitted as a set of their years"
+                "the 1st century BC holds year zero, which no mask covers; emitted as a set of its years"
             }
             Self::AstronomicalYear => "BC year converted to astronomical numbering (year 0 exists)",
             Self::ElidedEndYear => "elided end year inherits the start year's century",

@@ -142,12 +142,49 @@ fn centuries_are_off_by_one() {
 }
 
 #[test]
-fn bc_centuries_are_one_of_ranges() {
-    // A BC century is written as one year of its span, where python-edtf
-    // writes the mask "-01XX", the same years (N2, D21, ISO 8601-2 6.2,
-    // 6.3 c).
-    ok("2nd century BC", "[-0199..-0100]", 2);
-    ok("2nd century BCE", "[-0199..-0100]", 2);
+fn a_bc_century_is_a_mask_from_the_second_back() {
+    // ISO counts centuries back from 1 BC (ISO 8601-2 4.4.1.8), and a mask
+    // holds the years of each from the 2nd (N2).
+    ok("2nd century BC", "-01XX", 1);
+    ok("2nd century BCE", "-01XX", 1);
+    ok("13th century BC", "-12XX", 1);
+    ok("circa 2nd century BC", "-01XX~", 1);
+    // A qualified part falls back to the mask, and a part alone does not (N1).
+    ok("circa early 2nd century BC", "-01XX~", 1);
+    ok("early 2nd century BC", "[-0199..-0170]", 2);
+    // The 1st holds the year 0000, which -00XX does not. It is a set of its
+    // years, and a range in a set carries no qualifier (D27).
+    ok("1st century BC", "[-0099..0000]", 2);
+    refused("circa 1st century BC", NoMatchReason::OutOfGrammar);
+    refused("circa early 1st century BC", NoMatchReason::OutOfGrammar);
+}
+
+#[test]
+fn a_bc_century_notes_how_it_is_written() {
+    for (input, expected) in [
+        (
+            "2nd century BC",
+            vec![Note::CenturyMask, Note::AstronomicalYear],
+        ),
+        (
+            "1st century BC",
+            vec![Note::AstronomicalYear, Note::BcCentury],
+        ),
+        (
+            "circa early 2nd century BC",
+            vec![
+                Note::CenturyMask,
+                Note::AstronomicalYear,
+                Note::ModifierDropped,
+            ],
+        ),
+    ] {
+        let outcome = normalize(input);
+        assert!(
+            matches!(&outcome, Outcome::Normalized(n) if n.notes == expected),
+            "{input:?} gives {outcome:?}"
+        );
+    }
 }
 
 #[test]
@@ -175,18 +212,8 @@ fn a_qualified_century_part_falls_back_to_the_mask() {
         matches!(&outcome, Outcome::Normalized(n) if n.notes.contains(&Note::ModifierDropped)),
         "got {outcome:?}"
     );
-    // A BC century is written without a mask (N2), so a qualified one is
-    // refused.
-    no_match("circa 2nd century BC");
-    no_match("circa early 2nd century BC");
     ok("19th century", "18XX", 1);
     ok("circa 19th century", "18XX~", 1);
-}
-
-#[test]
-fn first_century_bc_has_no_mask() {
-    // The span is -0099..0000, and -00XX does not hold year 0000 (N2).
-    ok("1st century BC", "[-0099..0000]", 2);
 }
 
 #[test]

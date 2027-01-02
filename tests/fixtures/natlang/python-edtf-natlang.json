@@ -73,6 +73,8 @@
     { "input": "c1270 CE", "edtf": "1270~" },
     { "input": "2nd century ad", "edtf": "01XX" },
     { "input": "2nd century ce", "edtf": "01XX" },
+    { "input": "2nd century bc", "edtf": "-01XX" },
+    { "input": "2nd century bce", "edtf": "-01XX" },
     { "input": "1851-1852", "edtf": "1851/1852" },
     { "input": "1851-52", "edtf": "1851/1852" },
     { "input": "1852 - 1860", "edtf": "1852/1860" },
@@ -274,22 +276,6 @@
       "ours": "-0063~",
       "decision": "N3",
       "ism": "applies the year-0 offset to centuries ('2nd century bc' -> -01XX) but not to years; 64 BCE is astronomical -0063"
-    },
-    {
-      "input": "2nd century bc",
-      "theirs": "-01XX",
-      "ours_kind": "normalized",
-      "ours": "[-0199..-0100]",
-      "decision": "N2",
-      "ism": "written as a mask; the one-of set of the century's years carries the same meaning (N2)"
-    },
-    {
-      "input": "2nd century bce",
-      "theirs": "-01XX",
-      "ours_kind": "normalized",
-      "ours": "[-0199..-0100]",
-      "decision": "N2",
-      "ism": "written as a mask; the one-of set of the century's years carries the same meaning (N2)"
     },
     {
       "input": "1868-1871?",

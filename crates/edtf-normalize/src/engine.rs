@@ -47,14 +47,14 @@ enum Expr {
     /// An interval, from the prose grammar or an EDTF token.
     Interval(Interval),
     /// One year of a span, `[lo..hi]` (ISO 8601-2 6.2, 6.3 c): a century
-    /// part, or a BC century (N1, N2). `mask` is the looser date a qualifier
-    /// falls back to (N1).
+    /// part, or the 1st century BC (N1, N2). `mask` is the looser date a
+    /// qualifier falls back to (N1).
     Part {
         /// The span's first year.
         lo: Date,
         /// The span's last year.
         hi: Date,
-        /// The century's digit mask, where it has one (`18XX`).
+        /// The century's digit mask, where it has one (`18XX`, `-01XX`).
         mask: Option<Date>,
     },
     /// A one-of set the grammar built (6.2): before/after (N8) or "or"
@@ -173,29 +173,31 @@ fn masked_year() -> Option<Year> {
     .ok()
 }
 
-/// A year of the common era from its leading digits, the rest unspecified.
-fn masked_date(digits: [Option<u8>; 4]) -> Result<Date, ValueError> {
-    let year = Year::new(YearKind::Standard {
-        negative: false,
-        digits,
-    })?;
+/// A year from its sign and its leading digits, the rest unspecified.
+fn masked_date(negative: bool, digits: [Option<u8>; 4]) -> Result<Date, ValueError> {
+    let year = Year::new(YearKind::Standard { negative, digits })?;
     Date::new(year, None, None)
 }
 
 /// `198X` from the two leading digits (19) and the tens digit (8).
 fn decade_date(hundreds: u8, tens: u8) -> Expr {
-    checked(masked_date([
-        Some(hundreds / 10),
-        Some(hundreds % 10),
-        Some(tens),
-        None,
-    ]))
+    checked(masked_date(
+        false,
+        [Some(hundreds / 10), Some(hundreds % 10), Some(tens), None],
+    ))
 }
 
-/// `18XX` from the two leading digits. A BC century is written without a
-/// mask (N2).
-fn century_date(hundreds: u8) -> Option<Date> {
-    masked_date([Some(hundreds / 10), Some(hundreds % 10), None, None]).ok()
+/// A century's digit mask from its two leading digits: `18XX`, or `-01XX`
+/// for the 2nd century BC.
+///
+/// The 1st century BC has none: it holds the year `0000`, which `-00XX` does
+/// not (N2).
+fn century_date(hundreds: u8, bc: bool) -> Option<Date> {
+    if bc && hundreds == 0 {
+        return None;
+    }
+    let digits = [Some(hundreds / 10), Some(hundreds % 10), None, None];
+    masked_date(bc, digits).ok()
 }
 
 /// An interval expression between two dates, or the impossible reading
@@ -607,7 +609,7 @@ fn decade_single(parse: DecadeParse, opts: Options) -> Option<Reading> {
             vec![
                 ambiguous(decade_date(hundreds, 0), format!("decade ({decade}X)")),
                 ambiguous(
-                    Expr::Date(century_date(hundreds)?),
+                    Expr::Date(century_date(hundreds, false)?),
                     format!("century ({hundreds}XX)"),
                 ),
             ]
@@ -674,22 +676,24 @@ fn century_year(hundreds: u8, bc: bool, offset: i64) -> Option<Date> {
     date_y(first.checked_add(offset)?)
 }
 
-/// Whole century as an expression: the digit mask where there is one.
+/// Whole century as an expression: its digit mask, or the one-of range of its
+/// years for the 1st century BC, which has no mask (N2).
 fn century_expr(hundreds: u8, bc: bool) -> Option<(Expr, Vec<Note>)> {
-    if !bc {
-        return Some((Expr::Date(century_date(hundreds)?), vec![Note::CenturyMask]));
+    let Some(mask) = century_date(hundreds, bc) else {
+        return Some((
+            Expr::Part {
+                lo: century_year(hundreds, bc, 0)?,
+                hi: century_year(hundreds, bc, 99)?,
+                mask: None,
+            },
+            vec![Note::AstronomicalYear, Note::BcCentury],
+        ));
+    };
+    let mut notes = vec![Note::CenturyMask];
+    if bc {
+        notes.push(Note::AstronomicalYear);
     }
-    // The 1st century BC has no mask: it holds the year 0000, which -00XX
-    // does not (D2, D21). Every BC century is a one-of range of its years,
-    // and the CenturyMask note would be a lie for it (N2).
-    Some((
-        Expr::Part {
-            lo: century_year(hundreds, true, 0)?,
-            hi: century_year(hundreds, true, 99)?,
-            mask: None,
-        },
-        vec![Note::AstronomicalYear, Note::BcCentury],
-    ))
+    Some((Expr::Date(mask), notes))
 }
 
 /// Early/mid/late/half of a century as a decade-rounded one-of range (N1).
@@ -702,19 +706,14 @@ fn century_part_expr(span: Span, hundreds: u8, bc: bool) -> Option<(Expr, Vec<No
         Span::SecondHalf => (50, 99),
     };
     let mut notes = vec![Note::CenturyPart];
-    // A BC century is written without a mask (N2), so a qualified BC part
-    // is refused.
-    let mask = if bc {
+    if bc {
         notes.push(Note::AstronomicalYear);
-        None
-    } else {
-        Some(century_date(hundreds)?)
-    };
+    }
     Some((
         Expr::Part {
             lo: century_year(hundreds, bc, first)?,
             hi: century_year(hundreds, bc, last)?,
-            mask,
+            mask: century_date(hundreds, bc),
         },
         notes,
     ))

@@ -13,7 +13,7 @@ use core::ops::RangeInclusive;
 
 use alloc::{collections::BTreeSet, format, string::String, vec, vec::Vec};
 
-use edtf_core::{Edtf, RangeItem, SetElement, SetKind};
+use edtf_core::{Bound, Edtf, RangeItem, SetElement, SetKind};
 use proptest::{
     collection::vec,
     option,
@@ -658,6 +658,15 @@ fn cyrillic(numeral: &str) -> String {
         .collect()
 }
 
+/// The first and last year `value` can be; `None` when an end is no day.
+fn years_of(value: &Edtf) -> Option<(i64, i64)> {
+    let bounds = value.bounds();
+    match (bounds.earliest, bounds.latest) {
+        (Bound::Date(first), Bound::Date(last)) => Some((first.year(), last.year())),
+        _ => None,
+    }
+}
+
 // Each of these reads its whole domain in one case, so a case is drawn for
 // the options alone.
 proptest! {
@@ -688,6 +697,31 @@ proptest! {
                 let century: Vec<i64> = (first..).take(100).collect();
                 assert_eq!(years, century, "{parts:?} of the {n}th century");
             }
+        }
+    }
+
+    /// N2: the nth century BC is the hundred years from -(100n - 1) to
+    /// -(100n - 100) (ISO 8601-2 4.4.1.8).
+    ///
+    /// For every century 2 to 99 it is the mask that holds them, and the 1st,
+    /// which ends at the year 0000, is the one-of range of its years.
+    #[test]
+    fn bc_centuries_count_back_from_year_zero(options in any_options()) {
+        for (n, last) in (1_u8..=99).zip((-9800_i64..=0).rev().step_by(100)) {
+            let years = last.checked_sub(99).map(|first| (first, last));
+            let expected = if n == 1 {
+                String::from("[-0099..0000]")
+            } else {
+                format!("-{:02}XX", n.saturating_sub(1))
+            };
+            for (input, read_under) in [
+                (format!("{n}th century BC"), en(options)),
+                (format!("{n} \u{432}\u{435}\u{43a} \u{434}\u{43e} \u{43d}. \u{44d}."), ru(options)),
+            ] {
+                assert_normalized(&input, &expected, read_under);
+            }
+            let value = Edtf::parse(&expected).expect("the expected century is EDTF");
+            assert_eq!(years_of(&value), years, "the {n}th century BC");
         }
     }
 
