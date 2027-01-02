@@ -1742,11 +1742,11 @@ fn parse_or(
     outer: Qualifier,
 ) -> Result<Option<Reading>, TooManyReadings> {
     let texts = or_texts(tokens, lang);
-    let [first, .., last] = *texts.as_slice() else {
+    let [opening, .., closing] = *texts.as_slice() else {
         return Ok(None);
     };
-    let opened = Shared::before(first, lang);
-    let closed = Shared::after(last, lang);
+    let opened = Shared::before(opening, lang);
+    let closed = Shared::after(closing, lang);
     // An era after the last alternative speaks for those before it, and one
     // that opens the list for those it leaves.
     let between = Shared {
