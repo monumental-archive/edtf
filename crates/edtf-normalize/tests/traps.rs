@@ -1137,8 +1137,8 @@ fn an_or_list_with_a_period_is_one_set() {
         "1985-04-12T23:20:30",
         0,
     );
-    // A period takes the list's qualifier, and neither gives nor takes a
-    // year (N10, N16).
+    // A period takes the list's qualifier (N10), and one across two years
+    // neither gives nor takes a year (N16).
     ok("circa 1914-1918 or 1920", "[1914~/1918~,1920~]", 2);
     ok("June or 1914-1918", "[XXXX-06,1914/1918]", 2);
     // An all-members set is no date and time expression, so it is no member.
@@ -1295,6 +1295,103 @@ fn range_endpoints_inherit_the_stated_year() {
     ok("from January 1940 to June", "1940-01/1940-06", 0);
     // Reversed month ranges are prose errors and fail closed.
     no_match("July-June 1940");
+}
+
+#[test]
+fn a_day_alone_takes_its_month_and_year() {
+    // N16: the month is written once, after the last day or before the first.
+    for input in [
+        "12-13 January 1940",
+        "12 - 13 January 1940",
+        "12–13 January 1940",
+        "12 to 13 January 1940",
+        "from 12 to 13 January 1940",
+        "between 12 and 13 January 1940",
+        "12th-13th January 1940",
+        "January 12-13, 1940",
+        "January 12th to 13th, 1940",
+    ] {
+        ok(input, "1940-01-12/1940-01-13", 0);
+    }
+    for input in ["12 or 13 January 1940", "January 12 or 13, 1940"] {
+        ok(input, "[1940-01-12,1940-01-13]", 2);
+    }
+    for input in ["12 and 13 January 1940", "January 12 and 13, 1940"] {
+        ok(input, "{1940-01-12,1940-01-13}", 2);
+    }
+    ok(
+        "12 or 13 or 15 January 1940",
+        "[1940-01-12,1940-01-13,1940-01-15]",
+        2,
+    );
+    // A period takes the year the list states, and gives the one it is in; one
+    // across two years does neither.
+    for (input, expected) in [
+        (
+            "12-13 January or 15 February 1940",
+            "[1940-01-12/1940-01-13,1940-02-15]",
+        ),
+        (
+            "January 12-13 or 15, 1940",
+            "[1940-01-12/1940-01-13,1940-01-15]",
+        ),
+        ("June-July or September 1940", "[1940-06/1940-07,1940-09]"),
+        ("June or July-September 1940", "[1940-06,1940-07/1940-09]"),
+        ("June-July or 1940", "[1940-06/1940-07,1940]"),
+        ("June-July and September 1940", "{1940-06/1940-07,1940-09}"),
+        ("June or 1914-1918", "[XXXX-06,1914/1918]"),
+    ] {
+        ok(input, expected, 2);
+    }
+    // No year is stated, so none is made up (N9).
+    ok("12-13 January", "XXXX-01-12/XXXX-01-13", 2);
+    ok("January 12-13", "XXXX-01-12/XXXX-01-13", 2);
+    // Every rule of a date holds for the day it makes: a qualifier over the
+    // whole (N10), the calendar and the order of a range (N14).
+    ok("circa 12-13 January 1940", "1940-01-12~/1940-01-13~", 1);
+    for input in [
+        "30-31 February 1940",
+        "30 or 31 February 1940",
+        "13-12 January 1940",
+        "January 13-12, 1940",
+    ] {
+        refused(input, NoMatchReason::ImpossibleDate);
+    }
+    // After a year the number may be a shortened one, so it is read as no day,
+    // and as a year only where it is a later one (N4).
+    for input in [
+        "February 5, 1710–11",
+        "February 5, 1940 or 6",
+        "from February 5, 1940 to 6",
+        "January 12, 1940 - 13",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+    ok("February 5, 1941-42", "1941-02-05/1942", 0);
+    // A number of 1 to 31 beside its month is a day whatever the calendar says
+    // of it, so it takes no era another states, and is the year of one written
+    // beside it (N3, N20).
+    for input in [
+        "April 31 - 5 BC",
+        "April 31 to 5 BC",
+        "April 31 or 5 BC",
+        "February 30 or 44 BC",
+        "April 31 or April 1, 1 BC",
+        "31 April - 5 BC",
+    ] {
+        refused(input, NoMatchReason::ImpossibleDate);
+    }
+    ok("April 30 or 5 BC", "[-0004-04-30,-0004]", 2);
+    ok("April 31 BC", "-0030-04", 1);
+    ok("April 45 - 5 BC", "-0044-04/-0004", 1);
+    // A month alone has no day, so nothing says the number is one.
+    for input in [
+        "12 or January 1940",
+        "12-January 1940",
+        "January or 12, 1940",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
 }
 
 #[test]
@@ -1793,8 +1890,8 @@ fn a_part_of_a_year_reads_as_a_season_does() {
     ok("since the second half of 1940", "1940-41/..", 2);
     ok("Q1 1940-41", "1940-33/1941", 2);
     ok("first or second half of 1940", "[1940-40,1940-41]", 2);
-    // N1: a range that ends a list says what its start writes once. N14: a
-    // period gives no year, so with none written the first half has none.
+    // N1: a range that ends a list says what its start writes once. N16: a
+    // range that begins and ends in one year gives that year to the list.
     ok(
         "first half or second half of 1940 to 1945",
         "[1940-40,1940-41/1945]",
@@ -1802,10 +1899,10 @@ fn a_part_of_a_year_reads_as_a_season_does() {
     );
     ok(
         "first half or second half to 1163",
-        "[XXXX-40,1163-41/1163]",
+        "[1163-40,1163-41/1163]",
         2,
     );
-    ok("June or July to 1163", "[XXXX-06,1163-07/1163]", 2);
+    ok("June or July to 1163", "[1163-06,1163-07/1163]", 2);
     ok("first to second half of 1940", "1940-40/1940-41", 2);
     ok("first half of 1914-18", "1914-40/1918", 2);
     ok("first half of 1914-21", "1914-40/1921", 2);

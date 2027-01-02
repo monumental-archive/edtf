@@ -1382,15 +1382,145 @@ fn an_era_after_a_range_is_on_no_start_that_states_no_year() {
     // The end lends these its year, its era with it (N16).
     ok("January 12 - 5 BC", "-0004-01-12/-0004");
     ok("January 12 to March 15, 44 BC", "-0043-01-12/-0043-03-15");
-    // Before a month a bare number may be a day; 50 is none.
-    for input in ["12-15 January 5 BC", "12-15 January 50 AD"] {
+    // Before a month a bare number may be a day, and is one of that month
+    // where the month has a day (N16); 50 is none.
+    ok("12-15 January 5 BC", "-0004-01-12/-0004-01-15");
+    ok("12-15 January 50 AD", "0050-01-12/0050-01-15");
+    for input in ["12 - June 5 BC", "12 or June 5 BC", "12 or June 50 AD"] {
         no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
     }
     ok("50-15 January 44 BC", "-0049/-0043-01-15");
-    for input in ["12 or 13 January 5 BC", "12 or 13 January 50 AD"] {
+    ok("12 or 13 January 5 BC", "[-0004-01-12,-0004-01-13]");
+    ok("12 or 13 January 50 AD", "[0050-01-12,0050-01-13]");
+    ok("January 12 or 5 BC", "[-0004-01-12,-0004]");
+}
+
+#[test]
+fn a_day_alone_takes_the_month_nearest_to_it() {
+    for (input, expected) in [
+        // The next day's month, or the one that opens the days before.
+        (
+            "12 January or 13 or 14 February 1940",
+            "[1940-01-12,1940-02-13,1940-02-14]",
+        ),
+        (
+            "January 12 or 13 or February 2, 1940",
+            "[1940-01-12,1940-01-13,1940-02-02]",
+        ),
+        ("12 or January 13, 1940", "[1940-01-12,1940-01-13]"),
+        (
+            "11 or 12 or January 13, 1940",
+            "[1940-01-11,1940-01-12,1940-01-13]",
+        ),
+        // It is of that day's year too, where another item states another.
+        (
+            "12 or 13 January 1940 or 5 February 1941",
+            "[1940-01-12,1940-01-13,1941-02-05]",
+        ),
+        (
+            "5 February 1940 or 6 or 7 March 1941",
+            "[1940-02-05,1941-03-06,1941-03-07]",
+        ),
+        // A day at either end of a range is one, and of the nearest month.
+        (
+            "12-13 or 15 January 1940",
+            "[1940-01-12/1940-01-13,1940-01-15]",
+        ),
+        (
+            "12 or 13-14 January 1940",
+            "[1940-01-12,1940-01-13/1940-01-14]",
+        ),
+        (
+            "12 or 13 January - 15 February 1940",
+            "[1940-01-12,1940-01-13/1940-02-15]",
+        ),
+        (
+            "January 30 - February 2 or 3, 1940",
+            "[1940-01-30/1940-02-02,1940-02-03]",
+        ),
+        // What is written around a day stays around it (N8, N10).
+        ("before 12 or 13 January 1940", "[..1940-01-11,1940-01-13]"),
+        ("January 12 or circa 13, 1940", "[1940-01-12,1940-01-13~]"),
+        (
+            "12 or 13 January 1940 or later",
+            "[1940-01-12,1940-01-13..]",
+        ),
+        ("12?-13 January 1940", "1940-01-12?/1940-01-13"),
+        // Two digits that are a later year after a year stay one (N4).
+        ("January 12, 1914 - 18", "1914-01-12/1918"),
+    ] {
+        ok(input, expected);
+    }
+    // No day of a month is next to these numbers.
+    for input in [
+        "12 or 1940 - 13 January 1941",
+        "5 or 19th century or 13 January",
+        "January 12 or 1940 or 13",
+        "12 January 1940 or 13",
+        // After a year a number may be one too, whatever follows it.
+        "February 5 1710 or 11",
+        "February 5, 1985 - 30",
+        "January 12, 1940 and 13",
+        "January 12, 1940 or 13 or 14",
+        "January 12 or 13, 1940 or 14",
+        "January 12, 5 BC or 13",
+        "January 12, 1940 or 13 or February 5, 1941",
+        "1940 or 13 or February 5, 1941",
+        "12-13 spring 1940",
+        "32 or 13 January 1940",
+    ] {
         no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
     }
-    ok("January 12 or 5 BC", "[-0004-01-12,-0004]");
+}
+
+#[test]
+fn a_period_in_a_list_shares_its_year_as_a_date_does() {
+    // Its era comes with the year, and is no day's (N3, N20).
+    no_match_because(
+        "April 31 - May 2 or 5 BC",
+        Options::default(),
+        NoMatchReason::ImpossibleDate,
+    );
+    ok("12 January 5 or 4 BC", "[-0004-01-12,-0003]");
+    ok(
+        "June-July or September 500 BC",
+        "[-0499-06/-0499-07,-0499-09]",
+    );
+    ok(
+        "January 12-13 or 15, 5 BC",
+        "[-0004-01-12/-0004-01-13,-0004-01-15]",
+    );
+    ok(
+        "circa June-July or September 1940",
+        "[1940-06~/1940-07~,1940-09~]",
+    );
+    // An open period takes a year on the end it has, and is in none itself.
+    ok("since June or September 1940", "[1940-06/..,1940-09]");
+    ok("June or since 1940", "[XXXX-06,1940/..]");
+    // Ends typed as EDTF take it as they are written.
+    ok("..XXXX-06/XXXX-07.. or 1940", "[..1940-06/1940-07..,1940]");
+    // Two years, or one not fully specified, are none to take.
+    for input in [
+        "June-July 1940 or 1941 or August",
+        "June-July or the 1940s",
+        "June-July or 1940 or 1941",
+    ] {
+        no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
+    }
+    no_match_because(
+        "28 February - 29 February or 1 March 1941",
+        Options::default(),
+        NoMatchReason::ImpossibleDate,
+    );
+}
+
+#[test]
+fn a_day_alone_notes_the_year_it_takes() {
+    for (input, takes) in [("12-13 January 1940", true), ("12-13 January", false)] {
+        let noted = matches!(normalize(input), Outcome::Normalized(n)
+            if n.notes.contains(&Note::EndpointYearDistributed));
+        assert_eq!(noted, takes, "{input}");
+    }
 }
 
 #[test]

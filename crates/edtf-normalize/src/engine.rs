@@ -1481,13 +1481,7 @@ fn combine(
         combos = next;
     }
     let read = |(order, mut combo): (Option<NumericOrder>, Vec<Candidate>)| {
-        // An interval or other EDTF value neither gives nor takes a year.
-        let mut dates: Vec<(&mut Expr, &mut Vec<Note>)> = combo
-            .iter_mut()
-            .filter(|c| matches!(c.expr, Expr::Date(_)))
-            .map(|c| (&mut c.expr, &mut c.notes))
-            .collect();
-        distribute_year(&mut dates)?;
+        distribute_year(&mut combo)?;
         let mut reading = build(combo)?;
         for c in &mut reading {
             c.order = order;
@@ -1595,8 +1589,114 @@ fn said_by<'text>(item: &[Token<'text>], lang: &Lang) -> Vec<Said<'text>> {
     said
 }
 
-/// What one end of a range or of a list says for the items beside it
-/// that do not say it themselves (N1, N2, N6, N20).
+/// A day with its month, and its year where one is stated, for the days written
+/// alone beside it (N16).
+#[derive(Clone)]
+struct MonthOfDay<'text> {
+    /// The day.
+    day: Token<'text>,
+    /// The month's name.
+    month: Token<'text>,
+    /// The word its year is, or nothing.
+    year: Vec<Token<'text>>,
+    /// Whether the month stands before its day ("January 12").
+    opens: bool,
+}
+
+impl<'text> MonthOfDay<'text> {
+    /// `number` as it is beside this day: with a decade suffix too, it is a day
+    /// as this one is ("10-х" beside "11-е января", N2).
+    fn in_its_form(&self, number: &Token<'text>) -> Token<'text> {
+        number
+            .in_form_of(&self.day)
+            .unwrap_or_else(|| number.clone())
+    }
+
+    /// Whether `number` is a day beside this one.
+    fn holds(&self, number: &Token<'text>) -> bool {
+        day_num(&self.in_its_form(number)).is_some()
+    }
+
+    /// What `item` says for the days before it, where `next` is what the item
+    /// after it says. An item of days alone says what that one does.
+    fn for_earlier(item: &[Token<'text>], next: Option<Self>, lang: &Lang) -> Option<Self> {
+        let named = item
+            .iter()
+            .position(|token| table_value(token, lang.months).is_some());
+        let (before, from) = item.split_at_checked(named.unwrap_or(item.len()))?;
+        let mut numbers = before.iter().filter(|token| is_number(token, lang));
+        let said = if let Some((month, rest)) = from.split_first() {
+            let last = numbers.clone().next_back();
+            Some(Self {
+                day: last.or_else(|| starting_day(rest))?.clone(),
+                month: month.clone(),
+                year: stated_year(rest),
+                opens: last.is_none(),
+            })
+        } else {
+            next
+        };
+        said.filter(|day| numbers.all(|number| day.holds(number)))
+    }
+
+    /// What `item` says for the days after it, where `previous` is what the
+    /// item before it says: a month that stands before its day. An item of a day
+    /// alone says what that one does, and one that ends with its year nothing:
+    /// in "February 5, 1710-11" the last number may be a year.
+    fn for_later(item: &[Token<'text>], previous: Option<Self>, lang: &Lang) -> Option<Self> {
+        let named = item
+            .iter()
+            .rposition(|token| table_value(token, lang.months).is_some());
+        let said =
+            if let Some((_, [month, rest @ ..])) = named.and_then(|at| item.split_at_checked(at)) {
+                Some(Self {
+                    day: starting_day(rest)?.clone(),
+                    month: month.clone(),
+                    year: Vec::new(),
+                    opens: true,
+                })
+            } else {
+                previous
+            };
+        let last = item.iter().rev().find(|token| is_number(token, lang))?;
+        said.filter(|day| day.holds(last))
+    }
+}
+
+/// Whether `item` ends with a number that has more digits than a day, or an era.
+fn ends_with_year(item: &[Token<'_>], lang: &Lang) -> bool {
+    let last = item.iter().rev().find(|token| is_number(token, lang));
+    last.is_some_and(|token| token.number().is_none_or(|(digits, _)| digits.width > 2))
+}
+
+/// Whether the last number of `item` is a day with its month's name before it
+/// ("April 31"), in that month or not.
+fn ends_with_named_day(item: &[Token<'_>], lang: &Lang) -> bool {
+    let mut from_end = item
+        .iter()
+        .rev()
+        .filter(|token| !token.is_blank())
+        .skip_while(|token| !is_number(token, lang));
+    from_end.next().and_then(day_num).is_some()
+        && from_end
+            .next()
+            .is_some_and(|name| table_value(name, lang.months).is_some())
+}
+
+/// The day of a month that `tokens` start with, blanks aside.
+fn starting_day<'list, 'text>(tokens: &'list [Token<'text>]) -> Option<&'list Token<'text>> {
+    let first = tokens.iter().find(|token| !token.is_blank());
+    first.filter(|token| day_num(token).is_some())
+}
+
+/// The first word of `tokens` that is a year, or nothing.
+fn stated_year<'text>(tokens: &[Token<'text>]) -> Vec<Token<'text>> {
+    let year = words(tokens).find(|word| year_word(word, true).is_some());
+    year.unwrap_or_default().to_vec()
+}
+
+/// What the items beside one of a range or of a list say for it where it does
+/// not say it itself (N1, N2, N6, N16, N20).
 #[derive(Default)]
 struct Shared<'text> {
     /// Its era: whether it is BC.
@@ -1605,6 +1705,10 @@ struct Shared<'text> {
     said: Vec<Said<'text>>,
     /// Whether it has a month, so that a bare number beside it may be a day.
     has_month: bool,
+    /// The month of the day after it.
+    later_day: Option<MonthOfDay<'text>>,
+    /// The month of the day before it, which that month opens.
+    earlier_day: Option<MonthOfDay<'text>>,
 }
 
 impl<'text> Shared<'text> {
@@ -1624,11 +1728,13 @@ impl<'text> Shared<'text> {
             era: stated.map(|era| era.bc),
             said: said_by(last, lang),
             has_month: last.iter().any(|token| has_month(token, lang)),
+            later_day: MonthOfDay::for_earlier(last, None, lang),
+            earlier_day: None,
         }
     }
 
-    /// What `first`, the start of a range or the first side of a list,
-    /// says for the items after it: the era that opens it ("AD 50 or 60").
+    /// What `first`, the start of a range or the first side of a list, says for
+    /// the items after it: the era that opens it ("AD 50 or 60").
     fn before(first: &[Token<'text>], lang: &Lang) -> Self {
         let opening = first
             .iter()
@@ -1667,9 +1773,9 @@ impl<'text> Shared<'text> {
 
     /// Whether `item` is read with what this one writes once before it is read
     /// alone: it ends with a number whose decade suffix this one's has too, so
-    /// "10-е" beside "11-е века" is no decade, or with a part word, so "first
-    /// half" beside "second half of the 19th century" is no half of a year (N1,
-    /// N7).
+    /// "10-е" beside "11-е века" or "11-е января" is no decade (N2, N16), or
+    /// with a part word, so "first half" beside "second half of the 19th
+    /// century" is no half of a year (N1, N7).
     fn has_form_of(&self, item: &[Token<'_>], lang: &Lang) -> bool {
         let Some(last) = item.last() else {
             return false;
@@ -1678,7 +1784,52 @@ impl<'text> Shared<'text> {
             Head::Decade(number) | Head::Ordinal(number) => Some(number),
             Head::Part(_) => None,
         });
-        number.is_some_and(|said| last.in_form_of(said).is_some()) || part_row(last, lang).is_some()
+        let days = [&self.later_day, &self.earlier_day];
+        let mut numbers = number
+            .into_iter()
+            .chain(days.into_iter().flatten().map(|said| &said.day));
+        numbers.any(|said| last.in_form_of(said).is_some()) || part_row(last, lang).is_some()
+    }
+
+    /// `item`, a day of which is written without its month, with the month of
+    /// the day it is joined to, and that day's year; and whether it took the
+    /// year (N16). Nothing where there is no such day.
+    ///
+    /// The month is that of the day after it ("12-13 January"), but where the
+    /// month stands before its day, that of the day before it ("January 12 or
+    /// 13 or February 2"). A day with a year after it takes only the second
+    /// ("January 12-13, 1940"), which gives no year: the two stand together,
+    /// before the year or with none.
+    fn with_month(&self, item: &[Token<'text>], lang: &Lang) -> Option<(Vec<Token<'text>>, bool)> {
+        self.later_day.as_ref().or(self.earlier_day.as_ref())?;
+        let first = item.iter().position(|token| is_number(token, lang))?;
+        let last = item.iter().rposition(|token| is_number(token, lang))?;
+        let holds = |said: &&MonthOfDay<'_>, at| item.get(at).is_some_and(|day| said.holds(day));
+        let later = self.later_day.as_ref().filter(|said| holds(said, last));
+        let earlier = self.earlier_day.as_ref().filter(|said| holds(said, first));
+        let (said, leads) = later
+            .filter(|day| !day.opens)
+            .map(|day| (day, false))
+            .or_else(|| earlier.map(|day| (day, true)))
+            .or_else(|| later.map(|day| (day, false)))?;
+        let (to_last, rest) = item.split_at_checked(last.checked_add(1)?)?;
+        let (before, written) = to_last.split_at_checked(first)?;
+        let days: Vec<Token<'text>> = written
+            .iter()
+            .map(|token| said.in_its_form(token))
+            .collect();
+        let blank = [Token::new(Kind::Space, "")];
+        let month = [said.month.clone()];
+        let year = said.year.as_slice();
+        let dated = if leads {
+            [before, &month, &blank, &days].concat()
+        } else {
+            [before, &days, &blank, &month].concat()
+        };
+        Some((
+            [dated.as_slice(), &blank, year, rest].concat(),
+            !year.is_empty(),
+        ))
     }
 
     /// Whether an item takes the era `bc`: `item` is its text, and
@@ -1686,12 +1837,19 @@ impl<'text> Shared<'text> {
     ///
     /// The common era says nothing of an item that reads without it. Before
     /// year one, an item without a year has one lent to it, with its era
-    /// (N16). A bare number beside a month may be a day ("12-15 January 5 BC"),
-    /// so it is no year.
-    fn era_is_of(&self, bc: bool, item: &[Token<'_>], without_era: Option<&[Candidate]>) -> bool {
+    /// (N16): so has one that ends with a day of a month, whatever the calendar
+    /// says of it ("April 31 or 5 BC"). A bare number beside a month may be a day ("12 or June 5 BC"), so
+    /// it is no year.
+    fn era_is_of(
+        &self,
+        bc: bool,
+        item: &[Token<'_>],
+        without_era: Option<&[Candidate]>,
+        lang: &Lang,
+    ) -> bool {
         if let Some(readings) = without_era {
-            let without_year = |c: &Candidate| matches!(&c.expr, Expr::Date(d) if year_less(d));
-            return bc && !readings.iter().any(without_year);
+            let without_year = |c: &Candidate| matches!(YearSaid::by(&c.expr), YearSaid::Missing);
+            return bc && !ends_with_named_day(item, lang) && !readings.iter().any(without_year);
         }
         !(self.has_month && matches!(item, [number] if day_num(number).is_some()))
     }
@@ -1760,7 +1918,7 @@ pub(crate) fn states_era(token: &Token<'_>, lang: &Lang) -> bool {
 }
 
 /// Whether `token` is a number, a date in digits or a century's ordinal.
-fn is_number(token: &Token<'_>, lang: &Lang) -> bool {
+pub(crate) fn is_number(token: &Token<'_>, lang: &Lang) -> bool {
     matches!(
         token.kind,
         Kind::Number {
@@ -1780,7 +1938,7 @@ fn is_number(token: &Token<'_>, lang: &Lang) -> bool {
 
 /// Whether `token` names a month or a part of a year that is no part word, or
 /// is a date in digits that has a month and an era.
-fn has_month(token: &Token<'_>, lang: &Lang) -> bool {
+pub(crate) fn has_month(token: &Token<'_>, lang: &Lang) -> bool {
     matches!(&token.kind, Kind::InEra { fields, bc: _, leads: _ } if fields.len() > 1)
         || table_value(token, lang.months).is_some()
         || token.meaning(lang.groupings, Stops::EndIgnored).is_some()
@@ -1825,41 +1983,50 @@ fn with_shared_era<'text>(
 }
 
 /// Read one item of a range or a list beside the items it is joined to: what
-/// they write once for it too is read as if it were written on it (N2, N20).
+/// they write once for it too is read as if it were written on it (N2, N16,
+/// N20).
 ///
 /// `read` reads an item without the qualifiers around it, which it is given
-/// too. An item is what it reads as alone, or with what the other writes after
-/// a word it shares, or in the shared era, whose readings are noted. What the
-/// other writes comes first where the item has the form of the word it is
-/// written on. Before year one the era comes first: an item left after year zero
-/// would be a thousand years from what was written.
+/// too. An item is what it reads as alone, or as a day of the month beside it,
+/// or with what the other writes after a word it shares, or in the shared era,
+/// whose readings are noted. What the other writes comes first where the item
+/// has the form of the word it is written on. Before year one the era comes
+/// first: an item left after year zero would be a thousand years from what was
+/// written.
 fn read_beside<E>(
     item: &[Token<'_>],
     shared: &Shared<'_>,
     lang: &Lang,
     read: impl Fn(&[Token<'_>], Qualifier) -> Result<Option<Reading>, E>,
 ) -> Result<Option<Reading>, E> {
-    if shared.era.is_none() && shared.said.is_empty() {
-        return read_expression(item, lang, &read);
-    }
     let (core, q) = strip_qualifiers(item, lang, EdgeMark::Expression);
     let of_period = shared.with_period(core, lang);
     let read_of_period = || {
         let spelled = of_period.as_deref();
         spelled.map_or(Ok(None), |text| read(text, q))
     };
-    let mut without_era = if shared.has_form_of(core, lang) {
-        read_of_period()?
-    } else {
+    let in_form = shared.has_form_of(core, lang);
+    let mut without_era = if in_form {
         None
+    } else {
+        read_expression(item, lang, &read)?
     };
-    if without_era.is_none() {
-        without_era = read_expression(item, lang, &read)?;
+    if let (None, Some((spelled, lent_year))) = (&without_era, shared.with_month(core, lang)) {
+        if let Some(reading) = read(&spelled, q)? {
+            return Ok(Some(if lent_year {
+                with_note(reading, Note::EndpointYearDistributed)
+            } else {
+                reading
+            }));
+        }
     }
     if without_era.is_none() {
         without_era = read_of_period()?;
     }
-    let takes = |&bc: &bool| shared.era_is_of(bc, core, without_era.as_deref());
+    if in_form && without_era.is_none() {
+        without_era = read_expression(item, lang, &read)?;
+    }
+    let takes = |&bc: &bool| shared.era_is_of(bc, core, without_era.as_deref(), lang);
     let Some(bc) = shared.era.filter(takes) else {
         return Ok(without_era);
     };
@@ -2140,11 +2307,12 @@ fn parse_list(
 ///
 /// Each side is read as a whole input would be, beside the first and the last
 /// ([`read_beside`]): an era or the word "century" written once is every side's
-/// (N2, N20). Qualifiers, the whole input's `outer` included, and a stated year
-/// scoping the year-less sides (N16) apply before the set is built. A side with
-/// several readings gives one set per combination ([`combine`]), and more than
-/// can be listed refuse the input (N19). When an alternative of an "or" list is
-/// an all-members set, each alternative is reported as a reading.
+/// (N2, N20), and a day alone is of the month beside it (N16). Qualifiers, the
+/// whole input's `outer` included, and a stated year scoping the year-less sides
+/// (N16) apply before the set is built. A side with several readings gives one
+/// set per combination ([`combine`]), and more than can be listed refuse the
+/// input (N19). When an alternative of an "or" list is an all-members set, each
+/// alternative is reported as a reading.
 fn parse_sides(
     texts: &[&[Token<'_>]],
     [opening, closing]: [&[Token<'_>]; 2],
@@ -2153,20 +2321,46 @@ fn parse_sides(
     lang: &Lang,
     outer: Qualifier,
 ) -> Result<Option<Reading>, TooManyReadings> {
-    let opened = Shared::before(opening, lang);
+    let mut opened = Shared::before(opening, lang);
     let closed = Shared {
         said: list_end(closing, settled, lang).map_or_else(Vec::new, |text| said_by(&text, lang)),
         ..Shared::after(closing, lang)
     };
     // An era after the last side speaks for those before it, and one
     // that opens the list for those it leaves.
-    let between = Shared {
+    let mut between = Shared {
         era: closed.era.or(opened.era),
         ..closed
     };
+    // A day takes its month from the nearest item that names one (N16).
+    let mut later_days: Vec<Option<MonthOfDay<'_>>> = texts
+        .iter()
+        .rev()
+        .scan(None, |next, text| {
+            let said = next.clone();
+            *next = MonthOfDay::for_earlier(text, next.take(), lang);
+            Some(said)
+        })
+        .collect();
+    let mut earlier_day = None;
+    // A number after a year may be a year, so a month that opens a later day is
+    // not its own.
+    let mut after_year = false;
     let mut parts = Vec::with_capacity(texts.len());
-    for (left, text) in (0..texts.len()).rev().zip(texts) {
-        let shared = if left == 0 { &opened } else { &between };
+    for text in texts {
+        let later_day = later_days
+            .pop()
+            .flatten()
+            .filter(|day| !(day.opens && after_year));
+        let shared = if later_days.is_empty() {
+            &mut opened
+        } else {
+            &mut between
+        };
+        shared.later_day = later_day;
+        shared.earlier_day.clone_from(&earlier_day);
+        earlier_day = MonthOfDay::for_later(text, earlier_day, lang);
+        after_year = ends_with_year(text, lang);
         let part =
             read_beside(text, shared, lang, |inner, mut q| {
                 merge(&mut q, outer);
@@ -2574,7 +2768,8 @@ fn elided(start: &[Candidate], end: &[Token<'_>]) -> Option<(Date, u8, i64)> {
 /// Each is read beside the other ([`read_beside`]): an era and the word
 /// "century" written after the end are the start's too, and an era that opens
 /// the range is the end's ("500-400 BC" → `-0499/-0399`, N20; "17-19th
-/// centuries" → `16XX/18XX`, N2).
+/// centuries" → `16XX/18XX`, N2). A day alone at either is of the other's month
+/// and year ("12-13 January 1940" → `1940-01-12/1940-01-13`, N16).
 ///
 /// Per-endpoint qualifiers ("1856-ca. 1865" → `1856/1865~`) and elided end
 /// years ("1914-18", N4). An endpoint with several readings pairs each
@@ -2594,9 +2789,17 @@ fn endpoint_pair(
         });
         reading
     };
-    // An end that does not read alone says nothing for the start.
-    let end_alone = endpoint(right, &Shared::default());
-    let said = end_alone
+    // Neither says anything for the other unless it reads without it. The end is
+    // read beside a month that opens the start ("January 12-13"); an era that
+    // does waits, since a shortened year comes before it (N4).
+    let month =
+        endpoint(left, &Shared::default()).and_then(|_| MonthOfDay::for_later(left, None, lang));
+    let beside_month = Shared {
+        earlier_day: month,
+        ..Shared::default()
+    };
+    let end_first = endpoint(right, &beside_month);
+    let said = end_first
         .as_ref()
         .map(|_| Shared::after(right, lang))
         .unwrap_or_default();
@@ -2607,8 +2810,8 @@ fn endpoint_pair(
     if matches!(end_date, [year] if year.is_shortened()) {
         refuse_elision(&mut start_reading);
     }
-    let end_reading = if let Some(alone) = end_alone {
-        alone
+    let end_reading = if let Some(reading) = end_first {
+        reading
     } else if let Some((start, digits, year)) = elided(&start_reading, end_date) {
         let end_year = doubted(date_y(year)?, &doubts)?.qualified(q);
         // No grammar arm builds a day without a month, so a month-less
@@ -2694,48 +2897,110 @@ const fn year_less(d: &Date) -> bool {
     d.month().is_some() && year_unstated(d.year())
 }
 
-/// N16: a stated year scopes every year-less date beside it — both range
-/// endpoints, or every "or" alternative.
+/// What an item of a range or a list says of the year that its items share
+/// (N16).
+enum YearSaid {
+    /// It lacks one, and takes the one another item states.
+    Missing,
+    /// It states one: which, where that is fully specified (`Year::exact`).
+    Stated(Option<i64>),
+    /// Neither: a period across two years, or a value of another kind.
+    Nothing,
+}
+
+impl YearSaid {
+    /// What `item` says. A date lacks its year by its value ([`year_less`]), not
+    /// by how it was read: a note marks only a prose word's mask, so testing
+    /// one would let a typed `XXXX` year leak beside a stated one.
+    ///
+    /// A period lacks one where no end of it has one, and states one where it
+    /// begins and ends in it. One of its ends at least is a date (D6).
+    fn by(item: &Expr) -> Self {
+        let period = match item {
+            Expr::Date(date) if year_less(date) => return Self::Missing,
+            Expr::Date(date) => return Self::Stated(date.year().exact()),
+            Expr::Interval(period) => period,
+            Expr::Set(_, _) | Expr::Value(_) | Expr::Impossible => return Self::Nothing,
+        };
+        let ends = [period.start(), period.end()];
+        let mut dated = ends.iter().filter_map(endpoint_date);
+        if dated.all(|date| year_less(&date)) {
+            return Self::Missing;
+        }
+        match ends {
+            [IntervalEndpoint::Date(start), IntervalEndpoint::Date(end)] => {
+                let year = start.year().exact();
+                if year.is_some() && year == end.year().exact() {
+                    Self::Stated(year)
+                } else {
+                    Self::Nothing
+                }
+            }
+            _ => Self::Nothing,
+        }
+    }
+}
+
+/// The date an end of an interval has, if any.
+const fn endpoint_date(end: &IntervalEndpoint) -> Option<Date> {
+    match *end {
+        IntervalEndpoint::Date(date)
+        | IntervalEndpoint::OnOrBefore(date)
+        | IntervalEndpoint::OnOrAfter(date) => Some(date),
+        IntervalEndpoint::Open | IntervalEndpoint::Unknown => None,
+    }
+}
+
+/// `item`, which lacks its year, in `year`: a period on both of its ends.
 ///
-/// A date is year-less by its value (`year_less`), not by how it was read:
-/// a note marks only a prose word's mask, so testing one would let a typed
-/// `XXXX` year leak beside a stated one.
+/// The year can make it impossible: February 29 in a common year (N14).
+fn in_year(item: &Expr, year: Year) -> Expr {
+    let dated = |date: Date| {
+        let qualified = year.with_qualifier(date.year().qualifier());
+        Date::new(qualified, date.month(), date.day())
+    };
+    let end_in = |end| {
+        Ok(match end {
+            IntervalEndpoint::Date(date) => IntervalEndpoint::Date(dated(date)?),
+            IntervalEndpoint::OnOrBefore(date) => IntervalEndpoint::OnOrBefore(dated(date)?),
+            IntervalEndpoint::OnOrAfter(date) => IntervalEndpoint::OnOrAfter(dated(date)?),
+            IntervalEndpoint::Open | IntervalEndpoint::Unknown => end,
+        })
+    };
+    let period = |held: &Interval| Interval::new(end_in(held.start())?, end_in(held.end())?);
+    match item {
+        Expr::Date(date) => checked(dated(*date)),
+        Expr::Interval(held) => period(held).map_or(Expr::Impossible, Expr::Interval),
+        Expr::Set(_, _) | Expr::Value(_) | Expr::Impossible => item.clone(),
+    }
+}
+
+/// N16: a stated year scopes every item beside it that lacks one — both range
+/// endpoints, or every side of a list.
 ///
-/// When some but not all dates are year-less, every date that states a year
-/// must state the same fully specified one (`Year::exact`); each year-less
-/// date takes it and is noted as such. Fails (→ `NoMatch`) when the stated
-/// years disagree or are not fully specified: pairing a masked month with a
-/// masked decade would compound the guessing.
-fn distribute_year(dates: &mut [(&mut Expr, &mut Vec<Note>)]) -> Option<()> {
-    let masked = |e: &Expr| matches!(e, Expr::Date(d) if year_less(d));
-    let n_masked = dates.iter().filter(|(e, _)| masked(e)).count();
-    if n_masked == 0 || n_masked == dates.len() {
+/// When some items lack a year and some state one ([`YearSaid`]), those must
+/// state the same fully specified one; each that lacks it takes it and is noted
+/// as such. Fails (→ `NoMatch`) when the stated years disagree or are not fully
+/// specified: pairing a masked month with a masked decade would compound the
+/// guessing.
+fn distribute_year(items: &mut [Candidate]) -> Option<()> {
+    let mut missing = Vec::new();
+    let mut stated = Vec::new();
+    for item in items {
+        match YearSaid::by(&item.expr) {
+            YearSaid::Missing => missing.push(item),
+            YearSaid::Stated(year) => stated.push(year),
+            YearSaid::Nothing => {}
+        }
+    }
+    let Some((first, others)) = stated.split_first().filter(|_| !missing.is_empty()) else {
         return Some(());
-    }
-    let mut stated: Option<i64> = None;
-    for (e, _) in &*dates {
-        if masked(e) {
-            continue;
-        }
-        let Expr::Date(d) = e else { continue };
-        let v = d.year().exact()?;
-        match stated {
-            None => stated = Some(v),
-            Some(s) if s == v => {}
-            Some(_) => return None,
-        }
-    }
-    let year = year_of(stated?)?;
-    for (e, n) in &mut *dates {
-        let Expr::Date(d) = e else { continue };
-        if year_less(d) {
-            // The stated year can make the date impossible: February 29
-            // in a common year (N14).
-            let qualified = year.with_qualifier(d.year().qualifier());
-            **e = checked(Date::new(qualified, d.month(), d.day()));
-            n.retain(|note| *note != Note::MissingYearMasked);
-            n.push(Note::EndpointYearDistributed);
-        }
+    };
+    let year = year_of(first.filter(|_| others.iter().all(|other| other == first))?)?;
+    for item in missing {
+        item.expr = in_year(&item.expr, year);
+        item.notes.retain(|note| *note != Note::MissingYearMasked);
+        item.notes.push(Note::EndpointYearDistributed);
     }
     Some(())
 }

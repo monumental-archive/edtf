@@ -5,8 +5,7 @@
 {"lang":"en","input":"12 April 1985 at 23:20","reason":"outOfGrammar"}
 {"lang":"en","input":"12 April 1985 at 25:00:00","reason":"impossibleDate"}
 {"lang":"en","input":"12 January 85","reason":"outOfGrammar"}
-{"lang":"en","input":"12 or 13 January 5 BC","reason":"outOfGrammar"}
-{"lang":"en","input":"12-15 January 5 BC","reason":"outOfGrammar"}
+{"lang":"en","input":"12 or January 1940","reason":"outOfGrammar"}
 {"lang":"en","input":"13/04/1985 - 04/13/1985","reason":"impossibleDate"}
 {"lang":"en","input":"1851-1852; printed 1853-1854","reason":"outOfGrammar"}
 {"lang":"en","input":"1861-67 (later print)","reason":"outOfGrammar"}
@@ -30,13 +29,18 @@
 {"lang":"en","input":"2nd-1st century BC","reason":"outOfGrammar"}
 {"lang":"en","input":"30 February -0500","reason":"impossibleDate"}
 {"lang":"en","input":"30 February 44 BC","reason":"impossibleDate"}
+{"lang":"en","input":"30-31 February 1940","reason":"impossibleDate"}
 {"lang":"en","input":"400-500 BC","reason":"impossibleDate"}
 {"lang":"en","input":"510-08 BC","reason":"impossibleDate"}
 {"lang":"en","input":"80s or 80s or 80s or 80s or 80s or 80s or 80s","reason":"tooManyReadings"}
 {"lang":"en","input":"90","reason":"outOfGrammar"}
 {"lang":"en","input":"AD 12 January 500","reason":"outOfGrammar"}
+{"lang":"en","input":"April 31 - 5 BC","reason":"impossibleDate"}
+{"lang":"en","input":"April 31 or 5 BC","reason":"impossibleDate"}
 {"lang":"en","input":"BC 500","reason":"outOfGrammar"}
 {"lang":"en","input":"February 30, 1985","reason":"impossibleDate"}
+{"lang":"en","input":"February 5, 1710–11","reason":"outOfGrammar"}
+{"lang":"en","input":"February 5, 1940 or 6","reason":"outOfGrammar"}
 {"lang":"en","input":"June 2004, the day approximate","reason":"outOfGrammar"}
 {"lang":"en","input":"June-July-1940","reason":"outOfGrammar"}
 {"lang":"en","input":"a day in about Spring 1849?","reason":"outOfGrammar"}
