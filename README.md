@@ -61,12 +61,6 @@ bundle and a static CLI binary. One implementation, three deployment shapes,
 no divergence to reconcile. Installing the extension is now a tarball
 download and `CREATE EXTENSION`.
 
-The old engine's behaviour was not discarded, but it is an oracle rather
-than an authority: `tests/fixtures/legacy` pins its verdicts as a
-cross-check, and where they disagree with the Annex A reading in
-[docs/spec-notes.md](docs/spec-notes.md), the spec wins and the divergence
-gets a documented note.
-
 ## What "complete" means here
 
 - **Level 0**: calendar dates, reduced precision, date-times with UTC/shift,
@@ -322,28 +316,29 @@ two must agree on whether a text is EDTF and at what level, on those examples,
 on texts the reader writes from each rule, on edits of them and on any text at
 all.
 
-The test suite also includes a 63-case conformance corpus, every example
-from the Library of Congress EDTF specification page as an interop cross-check
-(`tests/fixtures/loc`), a second interop corpus harvested from the edtf.js
-and python-edtf test suites (`tests/fixtures/interop` — shared verdicts
-enforced, implementation extensions pinned as must-rejects, every
-divergence a documented decision), assertions for each D-decision, bounds
-verification, a canonical-form round-trip property over all fixtures,
-model-side property tests (proptest generates random valid values as
-structured data and checks round-trip identity, the preferred writing of
-a date, level stability, bounds ordering, the relation algebra,
-upper-case letters, no whitespace, and qualification never moving
-bounds), and string-side ones (grammar
-soup, arbitrary text and mutated valid inputs; the parser must never
-panic, and everything it accepts must keep the same rules). On top of
-that, coverage-guided fuzzing (`fuzz/`, cargo-fuzz) runs nightly in CI
-against the same never-panic property, the same rules over parsed
-values and pairs of them, the same comparison with the reference reader,
-and the normaliser (whatever prose and options it is given, its output
-must be canonical EDTF). Each general rule is asserted once, in
-`crates/edtf-core/src/properties.rs`, and every engine drives it.
-Inside each Postgres major, a random test calls the SQL functions over
-text it draws, and holds them to `edtf-core` and to Postgres's own dates.
+Two interop records say where this implementation agrees with others and
+where it differs: every example from the Library of Congress EDTF
+specification page (`tests/fixtures/loc`), and the test suites of edtf.js and
+python-edtf (`tests/fixtures/interop`). They decide nothing: each expectation
+in them is this repository's own, and each difference cites its clause or
+decision.
+
+The test suite also includes assertions for each D-decision, bounds
+verification, a canonical-form round trip of every accepted string in the
+fixtures, model-side property tests (proptest generates random valid values as
+structured data and checks round-trip identity, the preferred writing of a
+date, level stability, bounds ordering, the relation algebra, upper-case
+letters, no whitespace, and qualification never moving bounds), and
+string-side ones (grammar soup, arbitrary text and mutated valid inputs; the
+parser must never panic, and everything it accepts must keep the same rules).
+On top of that, coverage-guided fuzzing (`fuzz/`, cargo-fuzz) runs nightly in
+CI against the same never-panic property, the same rules over parsed values
+and pairs of them, the same comparison with the reference reader, and the
+normaliser (whatever prose and options it is given, its output must be
+canonical EDTF). Each general rule is asserted once, in
+`crates/edtf-core/src/properties.rs`, and every engine drives it. Inside each
+Postgres major, a random test calls the SQL functions over text it draws, and
+holds them to `edtf-core` and to Postgres's own dates.
 Parse errors carry the byte offset of the problem:
 `1985-02-30` → `invalid EDTF at offset 8: day is out of range for the month`.
 

@@ -1,26 +1,15 @@
 // SPDX-FileCopyrightText: Copyright (c) the edtf contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Bounds tests: spec-derived expectations plus the legacy corpus's
-//! earliest/latest fields wherever they are concrete dates or infinities.
-//! (Corpus rows with null bounds encode the legacy Postgres layer's
-//! convention for years outside the Postgres date range, not the core's;
-//! edtf-postgres now saturates those to ±infinity instead (#304). They are
-//! skipped here and covered by the explicit cases below.)
+//! Bounds tests: the earliest and latest day of each shape a value can have,
+//! derived from the standard. What `bounds` returns for every string the
+//! fixtures define is in the outputs record, which `tests/outputs.rs` holds.
 
-#[path = "support/corpus.rs"]
-pub mod corpus;
-
-use corpus::{cases, fixture, text};
 use edtf_core::{Bound, BoundDate, Edtf, Year, YearKind, is_valid};
 
-/// A bound as the corpus writes it.
+/// A bound as these tests write it.
 fn bound_str(bound: Bound) -> String {
     match bound {
-        // Corpus format: big years unpadded, 4-digit years padded.
-        Bound::Date(date) if date.year() > 9999 => {
-            format!("{}-{:02}-{:02}", date.year(), date.month(), date.day())
-        }
         Bound::Date(date) => date.to_string(),
         Bound::NegativeInfinity => "-infinity".into(),
         Bound::PositiveInfinity => "infinity".into(),
@@ -39,22 +28,6 @@ fn assert_bounds(input: &str, earliest: &str, latest: &str) {
         Ok((earliest.to_owned(), latest.to_owned())),
         "earliest and latest of {input:?}"
     );
-}
-
-#[test]
-fn corpus_concrete_bounds_match() {
-    let corpus =
-        fixture("legacy/edtf-conformance-corpus.json").expect("the conformance corpus reads");
-    for section in ["level0", "level1", "level2"] {
-        for case in cases(&corpus, section).expect("section is an array") {
-            let edtf = text(case, "edtf").expect("edtf field");
-            let (Some(earliest), Some(latest)) = (text(case, "earliest"), text(case, "latest"))
-            else {
-                continue; // null bounds = archive DB convention, not core
-            };
-            assert_bounds(edtf, earliest, latest);
-        }
-    }
 }
 
 #[test]

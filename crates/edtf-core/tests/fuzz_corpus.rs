@@ -3,10 +3,9 @@
 
 //! The committed fuzz corpus holds every seed the fixtures define (#302).
 //!
-//! The EDTF seed set is every `edtf` string in the legacy conformance
-//! corpus, every key of the golden snapshot, every example and invalid case
-//! of the `LoC` interop corpus, and every example of ISO 8601 that is EDTF:
-//! the inputs the rest of this suite already knows are interesting. A seed
+//! The EDTF seed set is every string of `tests/fixtures/inputs`, every
+//! example and invalid case of the `LoC` interop corpus, and every example of
+//! ISO 8601 that is EDTF: the inputs the rest of this suite reads. A seed
 //! of the normaliser's target is a text and the options it is read under, in
 //! the form `normalize_input` defines (#558): each EDTF string under the
 //! defaults of each language, and every `input` of the normaliser's outputs
