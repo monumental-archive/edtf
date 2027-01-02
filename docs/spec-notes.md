@@ -25,11 +25,12 @@ feature list, not by ISO 8601-2 at large. Consequences:
 - Whole clauses of 8601-2 are not in the profile. Clause 7 (explicit
   representation), Clause 11 (explicit duration) and Clause 12 (selection rules)
   write the explicit form, which A.3 takes out: "explicit form representations
-  are not used". Clause 5 (grouped units), Clause 13 (repeat rules) and Clause
-  14 (arithmetic) have implicit forms too, and are out because the lists of A.5
-  and A.6, which name what levels 1 and 2 add, name none of them. The sentence
-  of A.2 above is about ISO 8601-1 and takes none of these out. We do not
-  implement them.
+  are not used". Clause 5 (grouped units) and Clause 13 (repeat rules) have
+  implicit forms too, and are out because the lists of A.5 and A.6, which name
+  what levels 1 and 2 add, name neither. Clause 14 is arithmetic on durations:
+  its dates are in explicit form (A.3), and those lists name none of it. The
+  sentence of A.2 above is about ISO 8601-1 and takes none of these out. We do
+  not implement them.
 - Annex A is *informative* and is the ISO codification of Library of Congress
   EDTF 1.0 (2018-10-04) (Bibliography [4]).
 
