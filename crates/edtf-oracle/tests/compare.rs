@@ -5,11 +5,10 @@
 
 use edtf_oracle::{Accepted, Observation, check, compare};
 
-/// A parser and a reader that agree on `?1985`.
+/// A parser that agrees with the reader on `?1985`.
 fn agreed() -> Observation<'static> {
     Observation {
         text: "?1985",
-        expected: Some(2),
         parsed: Some(accepted()),
     }
 }
@@ -20,7 +19,6 @@ fn accepted() -> Accepted {
         level: 2,
         canonical: String::from("1985?"),
         value_level: 1,
-        expected_value_level: Some(1),
     }
 }
 
@@ -34,7 +32,6 @@ fn a_parser_that_agrees_is_green() {
     assert_eq!(compare(&agreed()), Ok(()));
     let refused = Observation {
         text: "1985-13",
-        expected: None,
         parsed: None,
     };
     assert_eq!(compare(&refused), Ok(()));
@@ -56,10 +53,10 @@ fn a_text_only_the_reader_accepts_is_named() {
 fn a_text_only_the_parser_accepts_is_named() {
     assert_finding(
         &Observation {
-            expected: None,
+            text: "1985-13",
             ..agreed()
         },
-        "the parser accepts \"?1985\", which Annex A does not read",
+        "the parser accepts \"1985-13\", which Annex A does not read",
     );
 }
 
@@ -79,17 +76,17 @@ fn another_level_of_the_text_is_named() {
 
 #[test]
 fn another_level_of_the_value_is_named() {
-    for (expected, shown) in [(Some(0), "Some(0)"), (None, "None")] {
+    for (canonical, level) in [("1985", "Some(0)"), ("1985-13", "None")] {
         assert_finding(
             &Observation {
                 parsed: Some(Accepted {
-                    expected_value_level: expected,
+                    canonical: String::from(canonical),
                     ..accepted()
                 }),
                 ..agreed()
             },
             &format!(
-                "the parser gives the value of \"?1985\" level 1, and Annex A gives its canonical form \"1985?\" level {shown}"
+                "the parser gives the value of \"?1985\" level 1, and Annex A gives its canonical form \"{canonical}\" level {level}"
             ),
         );
     }

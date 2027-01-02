@@ -189,9 +189,7 @@ writes any missing seed; a crash the fuzzer finds is committed beside them.
   or D-decision, with its level; `form.rs` reads a text by it and writes
   one from it; `compare.rs` is the check. A change to what the parser
   accepts, or at what level, changes the reader's rule in the same pull
-  request, with the clause, unless the reader already reads the standard
-  and `crates/edtf-core/tests/support/departures.rs` names the
-  departure: then the entry goes. `crates/edtf-core/tests/iso.rs` draws
+  request, with the clause. `crates/edtf-core/tests/iso.rs` draws
   the texts, and `tests/fixtures/iso/examples.json` holds ISO's own
   examples.
 - `crates/workspace-hack` holds no code and is never published. Its

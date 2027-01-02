@@ -16,19 +16,19 @@
 
 #![no_main]
 
-#[path = "../../crates/edtf-core/tests/support/departures.rs"]
-pub mod departures;
+#[path = "../../crates/edtf-core/tests/support/observation.rs"]
+pub mod observation;
 
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     use core::str::from_utf8;
 
-    use departures::{DEPARTURES, observe};
     use edtf_core::{Edtf, properties as rules};
+    use observation::observe;
 
     let Ok(input) = from_utf8(data) else {
         return;
     };
-    edtf_oracle::check(&observe(input, &DEPARTURES));
+    edtf_oracle::check(&observe(input));
     let text = rules::observe_text(input);
     rules::check_text(&text);
     let Ok(value) = text.parsed.as_ref() else {

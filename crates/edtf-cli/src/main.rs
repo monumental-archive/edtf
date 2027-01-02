@@ -6,7 +6,7 @@
 //! ```text
 //! edtf validate <EXPR>...     exit 0 if all valid; prints one line per input
 //! edtf canonical <EXPR>...    print the spec-preferred form of each input
-//! edtf level <EXPR>...        print the conformance level (0/1/2) of each input
+//! edtf level <EXPR>...        print the conformance level (0/1/2) of each text
 //! edtf info <EXPR>...         print a JSON summary of each input
 //! edtf relation <A> <B>       three-valued temporal relation between A and B
 //! edtf from-julian <DATE>...  Julian (O.S.) date to proleptic-Gregorian EDTF
@@ -73,8 +73,10 @@ USAGE:
 COMMANDS:
     validate     check inputs; exit 0 only if every input is valid EDTF
     canonical    print the spec-preferred form of each valid input
-    level        print the minimum conformance level (0, 1 or 2)
-    info         print a JSON summary (kind, precision, bounds, flags)
+    level        print the conformance level (0, 1 or 2) of each text as
+        given: '?1985' is 2, and its canonical form '1985?' is 1
+    info         print a JSON summary (kind, precision, bounds, flags);
+        its level is that of the canonical form
     relation     three-valued temporal relation between two expressions
         (e.g. 'definitely before', 'possibly overlaps, ...')
     from-julian  convert proleptic Julian (Old Style) dates to Gregorian
@@ -159,11 +161,11 @@ enum Command<'args> {
 /// The commands that handle each input on its own.
 #[derive(Clone, Copy)]
 enum Each {
-    /// `validate`: report each input's level, or refuse it.
+    /// `validate`: report the level of each input's text, or refuse it.
     Validate,
     /// `canonical`: print each input's spec-preferred form.
     Canonical,
-    /// `level`: print each input's minimum conformance level.
+    /// `level`: print the conformance level of each input's text.
     Level,
     /// `info`: print each input's JSON summary.
     Info,
@@ -316,11 +318,9 @@ impl Each {
                 .and_then(|(year, month, day)| edtf_calendars::convert(year, month, day))
                 .map(|value| value.to_string())
                 .map_err(|error| error.to_string()),
-            Self::Validate => parsed(input, |edtf| {
-                format!("{input}: ok (level {})", edtf.level())
-            }),
+            Self::Validate => text_level(input).map(|level| format!("{input}: ok (level {level})")),
             Self::Canonical => parsed(input, Edtf::to_string),
-            Self::Level => parsed(input, |edtf| edtf.level().to_string()),
+            Self::Level => text_level(input).map(|level| level.to_string()),
             Self::Info => parsed(input, |edtf| json_line(input, json!(edtf.summary()))),
             Self::Normalize(options) => return normalize(input, options, out),
         };
@@ -341,6 +341,21 @@ fn parsed(input: &str, print: impl FnOnce(&Edtf) -> String) -> Result<String, St
         Ok(edtf) => Ok(print(edtf)),
         Err(error) => Err(error.to_string()),
     }
+}
+
+/// The level of the text `input`, as written.
+///
+/// # Errors
+///
+/// The parser's words, when `input` is not EDTF: a text has no level exactly
+/// where the parser refuses it.
+fn text_level(input: &str) -> Result<u8, String> {
+    edtf_core::level(input).ok_or_else(|| {
+        Edtf::parse(input)
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default()
+    })
 }
 
 /// The text of one input, or its diagnostic to `err` if it is not UTF-8.
@@ -1120,6 +1135,12 @@ mod tests {
             ok("2004-06-11?\n")
         );
         assert_eq!(edtf(&["level", "156X-12-25"], b""), ok("2\n"));
+        // Each is of the text given, not of its value.
+        assert_eq!(edtf(&["level", "?1985", "1985?"], b""), ok("2\n1\n"));
+        assert_eq!(
+            edtf(&["validate", "?1985"], b""),
+            ok("?1985: ok (level 2)\n")
+        );
         assert_eq!(
             edtf(&["from-julian", "1917-10-25"], b""),
             ok("1917-11-07\n")

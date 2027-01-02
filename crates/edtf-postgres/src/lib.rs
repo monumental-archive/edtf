@@ -6,7 +6,7 @@
 //!
 //! SQL surface:
 //! - `edtf_valid(text) → boolean`
-//! - `edtf_level(text) → integer` (0/1/2)
+//! - `edtf_level(text) → integer` (0/1/2), of the text given
 //! - `edtf_canonical(text) → text` (spec-preferred form)
 //! - `edtf_min(text) → date` / `edtf_max(text) → date` — earliest/latest
 //!   calendar day, converted as a day count (the bound's Julian Day Number),
@@ -58,7 +58,10 @@ fn edtf_valid(input: &str) -> bool {
     edtf_core::is_valid(input)
 }
 
-/// Minimum EDTF conformance level (0, 1 or 2); NULL if invalid.
+/// The EDTF conformance level of the text given (0, 1 or 2); NULL if invalid.
+///
+/// It is the highest level among the features the text uses, as written. The
+/// level of its value is that of `edtf_level(edtf_canonical(input))`.
 #[pg_extern(immutable, parallel_safe, strict)]
 fn edtf_level(input: &str) -> Option<i32> {
     edtf_core::level(input).map(i32::from)
@@ -277,7 +280,7 @@ mod tests {
         );
         prop_assert_eq!(
             Spi::get_one_with_args("SELECT edtf_level($1)", &args)?,
-            parsed.as_ref().map(|value| i32::from(value.level())),
+            edtf_core::level(text).map(i32::from),
             "edtf_level({:?})",
             text
         );

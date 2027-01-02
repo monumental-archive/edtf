@@ -307,7 +307,25 @@ components;
 11. Reject whitespace anywhere in any expression.
 12. Letters (`T` `Z` `X` `Y` `E` `S`) are upper case only (D32).
 
-## 8. Level classification (a parse result should report the minimum level)
+## 8. Level classification
+
+There are two levels, and each is asked for by its own name:
+
+- **The level of a text** is the highest level Annex A gives among the features
+  the text uses, as written. `edtf_core::level` answers it, and so do the
+  CLI's `level` and `validate`, the wasm `level` and Postgres's `edtf_level`.
+  A system that supports that level (A.2) reads the text.
+- **The level of a value** is the level of its canonical form. `Edtf::level`
+  answers it, and so does the `level` of a summary, which the CLI's `info` and
+  the wasm `parse` print beside that form.
+
+The level of a text is never below that of its value. They differ where a text
+writes as group or individual qualification (8.4.4, 8.4.5: L2 by A.6.6) what
+complete qualification (8.4.1, 8.4.2: L1 by A.5.4) can say: `?1985`,
+`?1985-?04-?12` and `2015-02?-?28` are level 2 as texts and level 1 as values.
+A text in canonical form has one level.
+
+The features of each level:
 
 - L0: plain date / date-time / plain-date interval.
 - L1: `Y`-year, negative year, season 21–24, trailing qualifier, restricted `X`
@@ -677,9 +695,7 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
    cannot call the parser. It reads a text and gives its level, and writes
    texts from the same rules. `crates/edtf-core/tests/iso.rs` and the
    `roundtrip` fuzz target compare the parser with it, on whether a text is
-   EDTF and at what level. Where the parser is known to depart from the
-   standard, `crates/edtf-core/tests/support/departures.rs` says so, with the
-   issue that removes it.
+   EDTF and at what level.
 3. Every example on the LoC EDTF specification page
    (loc.gov/standards/datetime), transcribed verbatim into
    `tests/fixtures/loc/loc-edtf-examples.json` and enforced by

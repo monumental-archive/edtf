@@ -8,7 +8,7 @@
 pub mod corpus;
 
 use corpus::{cases, fixture, text};
-use edtf_core::{Edtf, ParseError};
+use edtf_core::{Edtf, ParseError, level};
 
 /// The canonical form of `input`.
 ///
@@ -82,9 +82,9 @@ fn roundtrip_all_fixture_strings() {
             let rendered = parsed.to_string();
             let reparsed = Edtf::parse(&rendered);
             assert_eq!(
-                reparsed.as_ref().map(Edtf::level),
-                Ok(parsed.level()),
-                "level stable for {edtf:?} (rendered {rendered:?})"
+                level(&rendered),
+                Some(parsed.level()),
+                "the canonical form {rendered:?} of {edtf:?} is at its value's level"
             );
             assert_eq!(
                 reparsed,

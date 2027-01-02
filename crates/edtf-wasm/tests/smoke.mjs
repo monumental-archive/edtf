@@ -38,6 +38,7 @@ describe("the built package", () => {
 
   it("level", () => {
     assert.equal(edtf.level("2004-06~-11"), 2);
+    assert.equal(edtf.level("?1985"), 2);
     assert.equal(edtf.level("1985-02-30"), -1);
   });
 

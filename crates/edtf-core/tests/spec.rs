@@ -65,6 +65,48 @@ fn level2_features() {
     assert_level("..2004-06-01/2004-06-20..", 2);
 }
 
+/// The level of a text is of the features it uses, and that of a value is of
+/// its canonical form (spec-notes §8).
+#[test]
+fn the_level_of_a_text_is_of_the_features_it_uses() {
+    for (input, of_text, of_value) in [
+        // Individual (8.4.5) and group (8.4.4) qualification, which A.6.6
+        // lists at level 2, of what complete qualification can say.
+        ("?1985", 2, 1),
+        ("?1985-?04-?12", 2, 1),
+        ("2015-02?-?28", 2, 1),
+        ("?1985?", 2, 1),
+        ("?-1985", 2, 1),
+        ("?1985-04?", 2, 1),
+        ("1985?-?04", 2, 1),
+        ("1985?-04?", 2, 1),
+        ("1985?-04-12?", 2, 1),
+        ("1985-?04?", 2, 1),
+        ("1985-04?-12?", 2, 1),
+        ("1985-04-?12?", 2, 1),
+        // An end of an interval is at the level of its own text.
+        ("?1985/1990", 2, 1),
+        ("1985/?1990", 2, 1),
+        ("../?1985", 2, 1),
+        ("?1985/", 2, 1),
+        // Each of these is its value's canonical form.
+        ("1985?", 1, 1),
+        ("1985-04-12?", 1, 1),
+        ("Y17000?", 1, 1),
+        ("1985?/1990", 1, 1),
+        ("2004-06~-11", 2, 2),
+        ("1985-?04", 2, 2),
+        ("..?1985/1990", 2, 2),
+    ] {
+        assert_level(input, of_text);
+        assert_eq!(
+            Edtf::parse(input).as_ref().map(Edtf::level),
+            Ok(of_value),
+            "level of the value of {input:?}"
+        );
+    }
+}
+
 /// An interval asks for no more than its parts do (10.3.2, D16).
 #[test]
 fn an_interval_is_at_the_level_of_its_parts() {

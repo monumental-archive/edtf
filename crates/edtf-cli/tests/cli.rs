@@ -131,9 +131,9 @@ fn canonicalizes() {
 
 #[test]
 fn levels() {
-    let run = edtf(&["level", "156X-12-25"]).expect("edtf runs");
+    let run = edtf(&["level", "156X-12-25", "?1985", "1985?"]).expect("edtf runs");
     assert!(run.success);
-    assert_eq!(run.stdout.trim(), "2");
+    assert_eq!(run.stdout, "2\n2\n1\n");
 }
 
 #[test]

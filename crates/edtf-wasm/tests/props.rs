@@ -338,12 +338,12 @@ proptest! {
         prop_assert_eq!(edtf_wasm::is_valid(&input), Edtf::parse(&input).is_ok());
     }
 
-    /// `level` is the parsed value's, and -1 where there is none.
+    /// `level` is core's for the text, and -1 where there is none.
     #[test]
-    fn level_is_the_values_or_minus_one(
+    fn level_is_the_texts_or_minus_one(
         input in listed_or_text(edtf_strings().expect("the fixtures are read")),
     ) {
-        let level = Edtf::parse(&input).map_or(-1_i32, |value| i32::from(value.level()));
+        let level = edtf_core::level(&input).map_or(-1_i32, i32::from);
         prop_assert_eq!(edtf_wasm::level(&input), level);
     }
 

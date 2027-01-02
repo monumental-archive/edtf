@@ -13,7 +13,7 @@
 pub mod corpus;
 
 use corpus::{cases, fixture, text};
-use edtf_core::Edtf;
+use edtf_core::{Edtf, level};
 use serde_json::Value;
 
 /// The corpus this file checks, under `tests/fixtures`.
@@ -44,8 +44,8 @@ fn shared_accepts_parse_at_iso_level_and_round_trip() {
 
         let parsed = Edtf::parse(edtf);
         assert_eq!(
-            parsed.as_ref().map(|value| u64::from(value.level())),
-            Ok(want),
+            level(edtf).map(u64::from),
+            Some(want),
             "wrong level for interop example {edtf:?} ({src})"
         );
         let reparsed = parsed
@@ -102,8 +102,8 @@ fn documented_divergences_parse_at_their_level() {
         let decision = text(case, "decision").unwrap_or("");
 
         assert_eq!(
-            Edtf::parse(edtf).map(|value| u64::from(value.level())),
-            Ok(want),
+            level(edtf).map(u64::from),
+            Some(want),
             "wrong level for divergence case {edtf:?} ({decision})"
         );
     }

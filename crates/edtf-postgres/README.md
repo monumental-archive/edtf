@@ -10,6 +10,9 @@ SQL surface: `edtf_valid(text)`, `edtf_level(text)`,
 date bounds), and `edtf_relation(text, text)` (three-valued temporal
 relations).
 
+`edtf_level` answers for the text given: `?1985` is level 2, and its
+canonical form `1985?` level 1.
+
 For invalid input `edtf_valid` returns false and every other function
 NULL.
 
