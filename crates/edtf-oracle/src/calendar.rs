@@ -161,24 +161,8 @@ fn span(text: &str) -> Option<(Day, Day)> {
     Some((least.0.min(greatest.0), least.1.max(greatest.1)))
 }
 
-/// The month and day of month `text` writes, where it writes both in full.
-fn written_day(text: &str) -> Option<(i64, i64)> {
-    let (_, month, day) = components(text);
-    Some((month?.parse().ok()?, day?.parse().ok()?))
-}
-
-/// Whether the month has the day, in its longest year (Table 1).
-pub(crate) fn is_in_month(text: &str) -> bool {
-    written_day(text).is_none_or(|(month, day)| day <= length(month, true))
-}
-
-/// Whether the day is no 29 February of common years alone (3.1.1.21).
-pub(crate) fn is_in_year(text: &str) -> bool {
-    written_day(text) != Some((2, 29)) || span(text).is_some()
-}
-
-/// Whether some completion of its open digits is a day (D11).
-pub(crate) fn has_a_completion(text: &str) -> bool {
+/// Whether the date, in some completion of its open digits, is a day (D11).
+pub(crate) fn is_a_day(text: &str) -> bool {
     span(text).is_some()
 }
 

@@ -323,6 +323,7 @@ impl Years {
             | YearKind::Exponential {
                 significand: value,
                 exponent: _,
+                // mutants:equivalent replace < with <= in Years::of: no `Y` year is zero
             } => (value < 0, ANY),
         };
         let (smallest, largest, mask) = year.value().map_or_else(

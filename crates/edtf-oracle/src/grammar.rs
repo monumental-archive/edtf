@@ -363,26 +363,12 @@ const ANY_MONTH: Form = Form::Any(&[Form::Rule(&MONTH), Form::Rule(&MASKED_MONTH
 /// A day of month, whether its digits are written or not.
 const ANY_DAY: Form = Form::Any(&[Form::Rule(&DAY), Form::Rule(&MASKED_DAY)]);
 
-/// The rules of the calendar, which a complete date meets.
-const CALENDAR: &[&Condition] = &[&IN_MONTH, &IN_YEAR, &A_COMPLETION];
-
-/// Calendar months: the month has the day.
-static IN_MONTH: Condition = Condition {
-    ground: Ground::Clause("8601-1 4.2.1 Table 1"),
-    holds: calendar::is_in_month,
-};
-
-/// Leap years: the year has the day.
-static IN_YEAR: Condition = Condition {
-    ground: Ground::Clause("8601-1 3.1.1.21"),
-    holds: calendar::is_in_year,
-};
-
-/// Some completion of the digits that are unspecified or not significant is a
-/// day.
-static A_COMPLETION: Condition = Condition {
+/// A complete date is a day of the calendar: its month has the day (8601-1
+/// 4.2.1, Table 1) in its year, leap or not (3.1.1.21), and where digits are
+/// unspecified or not significant some completion of them does.
+static A_DAY: Condition = Condition {
     ground: Ground::Decision("D11"),
-    holds: calendar::has_a_completion,
+    holds: calendar::is_a_day,
 };
 
 // ---------------------------------------- dates with every digit written
@@ -419,7 +405,7 @@ pub static COMPLETE_DATE: Rule = Rule {
         Form::Text("-"),
         Form::Rule(&DAY),
     ]),
-    conditions: CALENDAR,
+    conditions: &[&A_DAY],
 };
 
 /// `[year]["-"][month]`.
@@ -593,7 +579,7 @@ pub static DIGIT_OF_DATE_UNSPECIFIED: Rule = Rule {
             Form::Rule(&MASKED_DAY),
         ]),
     ]),
-    conditions: CALENDAR,
+    conditions: &[&A_DAY],
 };
 
 /// `[year]["-"][month]` with `["X"]` for any digit.
@@ -846,7 +832,7 @@ pub static PARTLY_QUALIFIED_DATE: Rule = Rule {
             MAYBE_QUALIFIER,
         ]),
     ]),
-    conditions: CALENDAR,
+    conditions: &[&A_DAY],
 };
 
 /// `[Q]` in `[year(q)]["-"][month(q)]["-"][day(q)]`: directly left of a component.
@@ -1004,7 +990,7 @@ pub static DATE_OF_TIME: Rule = Rule {
         Form::Text("-"),
         Form::Rule(&DAY),
     ]),
-    conditions: CALENDAR,
+    conditions: &[&A_DAY],
 };
 
 /// `[hour][":"][min][":"][sec]`.
