@@ -321,6 +321,37 @@ fn pair() -> impl Strategy<Value = (Options, String, String)> {
         .prop_flat_map(|options| (Just(options), atom_or_edtf(options), atom_or_edtf(options)))
 }
 
+/// Two all-numeric dates, the second in the year of the first or soon after.
+/// One number of each is a month and the other a day every month has, either
+/// way round, so each date reads in one order at least.
+fn numeric_dates() -> impl Strategy<Value = [NumericDate; 2]> {
+    let date = || {
+        (
+            1_u8..=12,
+            1_u8..=28,
+            any::<bool>(),
+            select(vec!['/', '.', '-']),
+        )
+    };
+    (1000_u16..=9990, 0_u16..=2, date(), date()).prop_map(|(year, gap, left, right)| {
+        [(left, year), (right, year.saturating_add(gap))].map(
+            |((month, day, day_first, separator), stated)| {
+                let (first, second) = if day_first {
+                    (day, month)
+                } else {
+                    (month, day)
+                };
+                NumericDate {
+                    first,
+                    second,
+                    year: stated,
+                    separator,
+                }
+            },
+        )
+    })
+}
+
 /// Options and a phrase of their language: an atom, or two atoms composed by
 /// a range form, an "or" form, or a before/after form.
 fn phrase() -> impl Strategy<Value = (Options, String)> {
@@ -545,6 +576,11 @@ proptest! {
     ) {
         let observation = observe_cross_year_season(&season, year, options);
         check_cross_year_season(&observation.expect("both years are written"));
+    }
+
+    #[test]
+    fn one_text_has_one_numeric_order(options in any_options(), [left, right] in numeric_dates()) {
+        check_one_order(&observe_one_order(left, right, options));
     }
 
     #[test]

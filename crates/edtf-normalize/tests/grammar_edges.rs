@@ -1241,13 +1241,8 @@ fn a_range_end_reads_as_it_reads_alone() {
     assert_no_match("June - the 80s", in_the_1900s);
     // A range ambiguous on both sides reports every combination.
     ambiguous(
-        "12/04/1985 - 11/05/1986",
-        &[
-            "1985-04-12/1986-05-11",
-            "1985-04-12/1986-11-05",
-            "1985-12-04/1986-05-11",
-            "1985-12-04/1986-11-05",
-        ],
+        "1800s to 1900s",
+        &["180X/190X", "180X/19XX", "18XX/190X", "18XX/19XX"],
     );
     ok("early 1930s to late 1940s", "193X/194X");
 }
@@ -1442,10 +1437,16 @@ fn alternatives_and_range_ends_keep_their_readings() {
         "12/04/1985 to 11/03/1990",
         &[
             "day-month-year to day-month-year",
-            "day-month-year to month-day-year",
-            "month-day-year to day-month-year",
             "month-day-year to month-day-year",
         ],
+    );
+    // A part that is the same in both orders takes each order of the part
+    // beside it (N5).
+    let same = "after 1/2/1985 to 5/5/1985";
+    ok(same, "[1985-05-06..]");
+    ambiguous(
+        &format!("{same} or 6/2/1990"),
+        &["[1985-05-06..,1990-02-06]", "[1985-05-06..,1990-06-02]"],
     );
 }
 
@@ -1462,14 +1463,14 @@ fn a_qualified_century_part_notes_its_part_and_its_qualifier() {
 // ---------------------------------------------------------------------------
 // More readings than can be listed (#491)
 
-/// `count` dates of different years joined by "or", each day-month or
-/// month-day: two readings each.
-fn ambiguous_dates(count: u32) -> String {
-    let dates: Vec<String> = (0..count)
-        .zip(1910_u32..)
-        .map(|(_, year)| format!("01/02/{year}"))
+/// `count` texts such as "1000s" joined by "or", each a decade or a century:
+/// two readings each (N6).
+fn ambiguous_decades(count: usize) -> String {
+    let decades: Vec<String> = (10_u32..)
+        .take(count)
+        .map(|century| format!("{century}00s"))
         .collect();
-    dates.join(" or ")
+    decades.join(" or ")
 }
 
 #[track_caller]
@@ -1481,17 +1482,17 @@ fn too_many(input: &str, opts: Options) {
 fn more_readings_than_can_be_listed_are_refused() {
     // Alternatives give a set per combination of their readings (N14), and
     // up to 64 combinations are listed (N19).
-    let six = normalize(&ambiguous_dates(6));
+    let six = normalize(&ambiguous_decades(6));
     assert!(
         matches!(&six, Outcome::Ambiguous(offered) if offered.interpretations.len() == 64),
         "got {six:?}"
     );
-    too_many(&ambiguous_dates(7), Options::default());
+    too_many(&ambiguous_decades(7), Options::default());
     // Nothing is built to find that out, so the refusal takes no time.
     let (answered, answer) = mpsc::channel();
     thread::spawn(move || {
         answered
-            .send(normalize(&ambiguous_dates(40)))
+            .send(normalize(&ambiguous_decades(40)))
             .expect("the test waits for the answer");
     });
     assert_eq!(
@@ -1502,16 +1503,25 @@ fn more_readings_than_can_be_listed_are_refused() {
     );
     too_many(&["1914-9-1989"; 7].join(" or "), Options::default());
     // More combinations than a `usize` counts.
-    too_many(&ambiguous_dates(70), Options::default());
+    too_many(&ambiguous_decades(70), Options::default());
     // A range ambiguous on both sides is far below the bound.
     ambiguous(
-        "01/02/1985 - 03/04/1985",
-        &[
-            "1985-02-01/1985-04-03",
-            "1985-02-01/1985-03-04",
-            "1985-01-02/1985-04-03",
-            "1985-01-02/1985-03-04",
-        ],
+        "1800s - 1900s",
+        &["180X/190X", "180X/19XX", "18XX/190X", "18XX/19XX"],
+    );
+    // All-numeric dates share one order (N5), so any number of them adds
+    // two combinations at most.
+    let dates = ["01/02/1985"; 40].join(" or ");
+    ambiguous(&dates, &["1985-02-01", "1985-01-02"]);
+    let with_five = format!("{dates} or {}", ambiguous_decades(5));
+    assert!(
+        matches!(&normalize(&with_five), Outcome::Ambiguous(offered)
+            if offered.interpretations.len() == 64),
+        "{with_five}"
+    );
+    too_many(
+        &format!("{dates} or {}", ambiguous_decades(6)),
+        Options::default(),
     );
 }
 
@@ -1519,7 +1529,7 @@ fn more_readings_than_can_be_listed_are_refused() {
 fn too_many_readings_is_the_whole_answer() {
     // Counted before any combination is read (N19), so an alternative that
     // is no calendar date, or years that disagree, do not name the refusal.
-    let seven = ambiguous_dates(7);
+    let seven = ambiguous_decades(7);
     too_many(&format!("{seven} or 30 February 1985"), Options::default());
     too_many(&format!("{seven} or June"), Options::default());
     too_many(&format!("circa {seven}"), Options::default());
@@ -1532,13 +1542,11 @@ fn too_many_readings_is_the_whole_answer() {
     // Every language is held, and an option that settles each part leaves
     // one combination.
     too_many(&["80-е"; 7].join(" или "), ru());
-    let mut day_first = Options::default();
-    day_first.numeric_order = Some(NumericOrder::DayFirst);
-    assert_normalized(
-        &seven,
-        day_first,
-        "[1910-02-01,1911-02-01,1912-02-01,1913-02-01,1914-02-01,1915-02-01,1916-02-01]",
-    );
+    let bare = "10s or 20s or 30s or 40s or 50s or 60s or 70s";
+    too_many(bare, Options::default());
+    let mut in_the_1900s = Options::default();
+    in_the_1900s.default_century = Century::new(1900);
+    assert_normalized(bare, in_the_1900s, "[191X,192X,193X,194X,195X,196X,197X]");
 }
 
 #[test]
@@ -1550,7 +1558,7 @@ fn a_list_with_a_period_is_counted_as_any_list_is() {
         .collect();
     ok(&periods.join(" or "), &format!("[{}]", periods.join(",")));
     too_many(
-        &format!("{} or 1914/1918", ambiguous_dates(7)),
+        &format!("{} or 1914/1918", ambiguous_decades(7)),
         Options::default(),
     );
 }

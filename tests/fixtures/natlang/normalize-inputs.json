@@ -16,6 +16,18 @@
       "input": "12/04/1985",
       "options": { "numericOrder": "monthFirst" }
     },
+    { "language": "en", "input": "12/04/1985 - 15/04/1985" },
+    { "language": "en", "input": "13/04/1985 - 15/04/1985" },
+    { "language": "en", "input": "13/04/1985 - 04/13/1985" },
+    { "language": "en", "input": "1985/04/12 - 15/04/1985" },
+    { "language": "en", "input": "5/1/1972 - 6/2/1972" },
+    { "language": "en", "input": "5/1/1972 or 6/2/1980" },
+    {
+      "language": "en",
+      "input": "12/04/1985 - 15/04/1985",
+      "options": { "numericOrder": "monthFirst" }
+    },
+    { "language": "ru", "input": "04.12.1985 - 04.15.1985" },
     { "language": "ru", "input": "31.12.1985" },
     { "language": "ru", "input": "04.04.1985" },
     {
