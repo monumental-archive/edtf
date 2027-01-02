@@ -44,6 +44,10 @@
 //!     ([`check_shared_year`], N16).
 //! 12. An era belongs to the year of any date: each date form with an era
 //!     is that form's date in the year the era gives ([`check_era`], N3).
+//! 13. A hyphen that touches a year is its minus sign beside what it is as a
+//!     range separator: after a date's other words it gives the date in the
+//!     negative year and the range, and before them that date alone
+//!     ([`check_signed_year`], N4).
 
 use core::iter;
 
@@ -628,9 +632,7 @@ fn level(word: &[Token<'_>], lang: &Lang) -> Option<Level> {
     };
     if edtf(word).is_some() {
         None
-    } else if word.iter().any(|token| token.kind == Kind::Hyphen)
-        || lang.range_pairs.iter().any(ranges)
-    {
+    } else if word.iter().any(Token::is_hyphen) || lang.range_pairs.iter().any(ranges) {
         Some(Level::Range)
     } else if lang
         .open_phrases
@@ -1804,6 +1806,102 @@ pub fn check_era(observations: &[EraObservation]) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 13. A hyphen that touches a year is its sign (N4)
+
+/// A date form whose year, with a sign, is at one of its ends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SignedYearObservation {
+    /// "june 0500" or "0500 june", whose negative is the sign's reading.
+    pub unsigned: Answer,
+    /// "june - 0500", the separator's readings; `None` where the year is
+    /// first, and a hyphen before it separates nothing.
+    pub separated: Option<Answer>,
+    /// "june -0500" or "-0500 june", with each hyphen of the repertoire.
+    pub apart: Forms,
+    /// "june-0500", with each hyphen.
+    pub joined: Forms,
+    /// "june– 0500", with each typographic dash, spaced on either side or
+    /// neither.
+    pub dashed: Forms,
+}
+
+/// `form` with `year`, of four digits, in every way a sign or a separator
+/// stands before it.
+///
+/// `None` for a form in digits alone that does not start with its year: what
+/// stands before the year there is a separator of its own.
+#[must_use = "an observation asserts nothing until `check_signed_year` is given it"]
+pub fn observe_signed_year(
+    form: &YearForm,
+    year: u16,
+    options: Options,
+) -> Option<SignedYearObservation> {
+    let first = form.before.is_empty();
+    if !first && form.place != YearPlace::Word {
+        return None;
+    }
+    let digits = format!("{year:04}");
+    // "march 15" of "march 15, 1985": its comma is a space.
+    let date = form.before.trim_end_matches([' ', ',']);
+    let after = |gap: &str| format!("{date}{gap}{digits}");
+    let gaps = |signs: &[char], spaces: &[[&str; 2]]| {
+        let texts = signs.iter().flat_map(|sign| {
+            let gap = |[left, right]: &[&str; 2]| after(&format!("{left}{sign}{right}"));
+            spaces.iter().map(gap).collect::<Vec<String>>()
+        });
+        observe_all(texts.filter(|_| !first).collect(), options)
+    };
+    let read = |input: &str| Answer::of(&normalize_with(input, options));
+    let signed = HYPHENS.map(|hyphen| form.with(&format!("{hyphen}{digits}")));
+    Some(SignedYearObservation {
+        unsigned: read(&form.with(&digits)),
+        separated: (!first).then(|| read(&after(" - "))),
+        apart: observe_all(signed.into(), options),
+        joined: gaps(&HYPHENS, &[["", ""]]),
+        dashed: gaps(&DASHES, &[["", ""], [" ", ""], ["", " "], [" ", " "]]),
+    })
+}
+
+/// Rule 13: a hyphen that touches a year is its sign (N4).
+///
+/// Written as a sign, it gives the sign's reading, then the separator's.
+/// Written as a joiner, it gives both where the separator has a reading, and
+/// is refused where it has none. A typographic dash gives the separator's
+/// alone.
+///
+/// # Panics
+///
+/// When a form gives anything else.
+pub fn check_signed_year(observation: &SignedYearObservation) {
+    // Each reading is one date, which starts with its year.
+    let signs = observation.unsigned.clone().strings();
+    let ranges = observation.separated.clone().map(Answer::strings);
+    let both = Answer::Read(
+        signs
+            .into_iter()
+            .map(|date| format!("-{date}"))
+            .chain(ranges.unwrap_or_default())
+            .collect(),
+    );
+    for (input, answer) in &observation.apart {
+        assert_eq!(*answer, both, "written as a sign: {input:?}");
+    }
+    if let Some(separated) = &observation.separated {
+        let joined = match separated {
+            Answer::Read(_) => &both,
+            Answer::Refused(_) => separated,
+        };
+        for (input, answer) in &observation.joined {
+            assert_eq!(answer, joined, "written as a joiner: {input:?}");
+        }
+        for (input, answer) in &observation.dashed {
+            assert_eq!(answer, separated, "a dash: {input:?}");
+        }
+    }
+}
+
 #[cfg(test)]
 mod planted {
     //! Each check's assertions, pinned: one fabricated bad observation per
@@ -2825,6 +2923,110 @@ mod planted {
     )]
     fn a_list_that_gives_anything_else_fails() {
         check_shared_year(&shared_year(read(&["[1000,1000-06,0957]"])));
+    }
+
+    /// What a month gives (`separator` is its range), or a season (none).
+    fn signed_year(separator: Option<&str>) -> SignedYearObservation {
+        let refused = Answer::Refused(NoMatchReason::OutOfGrammar);
+        let form = |input: &str, answer: Answer| vec![(String::from(input), answer)];
+        let (separated, apart, joined) = separator.map_or_else(
+            || (refused.clone(), read(&["-0500-06"]), refused.clone()),
+            |range| {
+                let both = read(&["-0500-06", range]);
+                (read(&[range]), both.clone(), both)
+            },
+        );
+        SignedYearObservation {
+            unsigned: read(&["0500-06"]),
+            separated: Some(separated.clone()),
+            apart: form("w -y", apart),
+            joined: form("w-y", joined),
+            dashed: form("w\u{2013}y", separated),
+        }
+    }
+
+    #[test]
+    fn every_form_with_its_year_at_an_end_is_held_to_its_sign() {
+        for options in [en(), ru()] {
+            let forms = year_forms(options.language, 15);
+            let held = forms
+                .iter()
+                .filter_map(|form| observe_signed_year(form, 500, options))
+                .inspect(check_signed_year)
+                .count();
+            let inside = forms
+                .iter()
+                .filter(|form| form.place != YearPlace::Word && !form.before.is_empty());
+            assert_eq!(held, forms.len().saturating_sub(inside.count()));
+        }
+    }
+
+    #[test]
+    fn a_signed_year_is_observed_in_every_way_it_is_written() {
+        let inputs =
+            |forms: Forms| -> Vec<String> { forms.into_iter().map(|form| form.0).collect() };
+        let after = observe_signed_year(&year_form("march 15, ", YearPlace::Word, ""), 500, en())
+            .expect("the year is a word");
+        assert_eq!(after.unsigned, read(&["0500-03-15"]));
+        assert_eq!(after.separated, Some(read(&["0500-03-15/0500"])));
+        assert_eq!(
+            inputs(after.apart),
+            HYPHENS.map(|sign| format!("march 15, {sign}0500"))
+        );
+        assert_eq!(
+            inputs(after.joined),
+            HYPHENS.map(|sign| format!("march 15{sign}0500"))
+        );
+        let dashed = inputs(after.dashed);
+        assert_eq!(dashed.len(), 16);
+        for input in [
+            "march 15\u{2013}0500",
+            "march 15 \u{2014}0500",
+            "march 15 \u{2012} 0500",
+        ] {
+            assert!(dashed.contains(&String::from(input)), "{input:?}");
+        }
+        let first = observe_signed_year(&year_form("", YearPlace::FourDigits, "/3"), 500, en())
+            .expect("the year is first");
+        assert_eq!(first.unsigned, read(&["0500-03"]));
+        assert_eq!(first.separated, None);
+        assert_eq!(
+            inputs(first.apart),
+            HYPHENS.map(|sign| format!("{sign}0500/3"))
+        );
+        assert_eq!((first.joined, first.dashed), (vec![], vec![]));
+        let inside = year_form("3/", YearPlace::FourDigits, "");
+        assert_eq!(observe_signed_year(&inside, 500, en()), None);
+    }
+
+    #[test]
+    fn a_signed_year_read_as_the_rule_says_passes() {
+        check_signed_year(&signed_year(Some("0500-06/0500")));
+        check_signed_year(&signed_year(None));
+    }
+
+    #[test]
+    #[should_panic(expected = "written as a sign: \"w -y\"")]
+    fn a_sign_read_as_a_separator_alone_fails() {
+        let mut observation = signed_year(Some("0500-06/0500"));
+        observation.apart = vec![(String::from("w -y"), read(&["0500-06/0500"]))];
+        check_signed_year(&observation);
+    }
+
+    #[test]
+    #[should_panic(expected = "written as a joiner: \"w-y\"")]
+    fn a_joiner_read_as_a_sign_alone_fails() {
+        let mut observation = signed_year(None);
+        observation.joined = vec![(String::from("w-y"), read(&["-0500-06"]))];
+        check_signed_year(&observation);
+    }
+
+    #[test]
+    #[should_panic(expected = "a dash: \"w\u{2013}y\"")]
+    fn a_dash_read_as_a_sign_fails() {
+        let mut observation = signed_year(None);
+        observation.dashed = vec![(String::from("w\u{2013}y"), read(&["-0500-06"]))];
+        check_signed_year(&observation);
     }
 
     #[test]

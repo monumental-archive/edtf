@@ -378,6 +378,16 @@ fn no_substring_extraction() {
 }
 
 #[test]
+fn a_hyphen_before_a_year_is_also_its_sign() {
+    // N4, as in English.
+    ambiguous("январь -0500", &["-0500-01", "0500-01/0500"]);
+    ambiguous("12 января -0500 г.", &["-0500-01-12", "0500-01-12/0500"]);
+    ok("январь - 0500", "0500-01/0500", 0);
+    ok("весна -0500", "-0500-21", 1);
+    ok("-0500 июнь", "-0500-06", 1);
+}
+
+#[test]
 fn a_hyphen_number_suffix_is_not_the_end_of_a_date_unit() {
     // "-й" binds 11 as an ordinal, so "1000-11" is not a month here (N4).
     ok("1000-11-й век", "1000/10XX", 1);

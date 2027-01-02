@@ -701,6 +701,110 @@ fn spaced_hyphens_mirror_the_unspaced_limits() {
 }
 
 #[test]
+fn a_hyphen_before_a_year_is_also_its_sign() {
+    // N4: it touches the year and follows a month, so it has two readings.
+    for hyphen in [
+        '-', '\u{2010}', '\u{2212}', '\u{2011}', '\u{fe63}', '\u{ff0d}',
+    ] {
+        for before in ["", " "] {
+            let sign = format!("{before}{hyphen}");
+            ambiguous(&format!("January{sign}0500"), &["-0500-01", "0500-01/0500"]);
+            for day in ["12 January", "January 12"] {
+                ambiguous(
+                    &format!("{day}{sign}0500"),
+                    &["-0500-01-12", "0500-01-12/0500"],
+                );
+            }
+        }
+    }
+    // A sign is not written apart from its number, and a dash is no sign.
+    ok("January - 0500", "0500-01/0500", 0);
+    for dash in ['\u{2012}', '\u{2013}', '\u{2014}', '\u{2015}'] {
+        ok(&format!("January {dash} 0500"), "0500-01/0500", 0);
+        ok(&format!("January {dash}0500"), "0500-01/0500", 0);
+    }
+    // A reading that dies refuses the input (N14).
+    refused("30 February -0500", NoMatchReason::ImpossibleDate);
+    // Where the separator has no reading, a hyphen written as a sign is the
+    // sign alone, and one written as a joiner is a guess.
+    ok("spring -0500", "-0500-21", 1);
+    ok("June-July -0500", "-0500-06/-0500-07", 1);
+    ok("June to July -0500", "-0500-06/-0500-07", 1);
+    for joined in [
+        "June-July-1940",
+        "spring-0500",
+        "from January-0500 to 1900",
+        "before-0500",
+    ] {
+        refused(joined, NoMatchReason::OutOfGrammar);
+    }
+    // No season without a year is read.
+    for season in [
+        "spring",
+        "spring - 0500",
+        "spring-summer 1940",
+        "spring or summer 1940",
+    ] {
+        refused(season, NoMatchReason::OutOfGrammar);
+    }
+}
+
+#[test]
+fn a_hyphen_with_no_date_part_before_it_is_the_years_sign() {
+    // N4: the text reads as it does with the year unsigned, negative.
+    ok("-0500", "-0500", 1);
+    ok("-0500 June", "-0500-06", 1);
+    ok("-0500 spring", "-0500-21", 1);
+    ok("circa -0500 June", "-0500-06~", 1);
+    ok("before -0500 June", "[..-0500-05]", 2);
+    ok("-0500 June or 1900", "[-0500-06,1900]", 2);
+    ok("1900 or -0500 June", "[1900,-0500-06]", 2);
+    ok("-0600 - -0500 June", "-0600/-0500-06", 1);
+    ok("from -0500 June to 1900", "-0500-06/1900", 1);
+    // An all-numeric date with its year first too (N5).
+    for input in ["-1985/4/1", "-1985.4.1", "-1985-4-1", "-1985-04-1"] {
+        ok(input, "-1985-04-01", 1);
+    }
+    for input in ["-1985/4", "-1985-4"] {
+        ok(input, "-1985-04", 1);
+    }
+    ambiguous("-1985-9-1989", &["-1985/1989-09", "-1985-09/1989"]);
+    // An EDTF interval that starts with a sign is that interval alone, though
+    // its other hyphen cuts a range that reads.
+    ok("-1000-01/0000", "-1000-01/0000", 1);
+    // An era says which side of year one its year is on, so it takes no sign
+    // (N3), and a hyphen before it is a separator alone.
+    for input in [
+        "-0500 BC",
+        "-0500 June BC",
+        "-0500 BC June",
+        "-1985/4 BC",
+        "-1985-04 BC",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+    ok("January -0500 BC", "-0499-01/-0499", 1);
+    ok("-1985-4 BC", "-1985/-0003", 1);
+    // A year of another width has no sign here, and core has no year -0000.
+    refused("-500 June", NoMatchReason::OutOfGrammar);
+    refused("-0000 June", NoMatchReason::OutOfGrammar);
+}
+
+#[test]
+fn a_signed_year_after_a_month_is_read_inside_any_construct() {
+    // N8, N10, N14: each reading of the date is one of the construct's.
+    ambiguous("before January -0500", &["[..-0501-12]", "[..0499-12]"]);
+    ambiguous("circa January -0500", &["-0500-01~", "0500-01~/0500~"]);
+    ambiguous(
+        "January -0500 or 1900",
+        &["[-0500-01,1900]", "0500-01/0500", "1900"],
+    );
+    // A range's end is no range, so there the hyphen is the sign alone.
+    ok("from January -0500 to 1900", "-0500-01/1900", 1);
+    ok("from -0600 to January -0500", "-0600/-0500-01", 1);
+}
+
+#[test]
 fn dead_readings_poison_the_whole_input() {
     // N14: an impossible alternative is a prose error — never collapse to
     // the survivor.

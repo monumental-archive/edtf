@@ -210,10 +210,43 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   "XXXX-01 - 1985", notes included. ISO's `--`
   interval separator is not adopted ("by mutual agreement" only, and
   EDTF does not use it): "1985-04-12--1986" is refused.
+  **A hyphen that touches a year of four digits is a candidate sign of it**,
+  wherever a year is read: ISO 8601-2 4.4.1.2 writes a year before year zero
+  with a minus sign. With a month, a day or a season to its left it is a
+  candidate separator as well, and each reading that reads is reported
+  (N14), the sign's first: "January -0500" and "January-0500" are `-0500-01`
+  or `0500-01/0500`, and "12 January -0500" is `-0500-01-12` or
+  `0500-01-12/0500`. Where either dies at the calendar check the input is
+  refused ("30 February -0500"). With nothing to its left, or a word of the
+  tables, it is the sign alone, and the text reads as it does with the year
+  unsigned, that year negative: "-0500 June" is `-0500-06`, "before -0500
+  June" is `[..-0500-05]`, and "-1985/4" and "-1985-4" are `-1985-04`. The
+  sign's reading is reported alone only where the hyphen is written as a
+  sign, with a space or nothing to its left: "spring -0500" is `-0500-21`,
+  since a season without a year is not read and "spring - 0500" has no
+  reading, and "June-July -0500" is `-0500-06/-0500-07`. A hyphen that
+  touches what stands on both sides is written as a joiner, and where it
+  joins nothing the input is refused: "spring-0500", "June-July-1940". A
+  hyphen with a space after it is a separator alone, since a sign is not
+  written apart from its number: "January - 0500" is `0500-01/0500`. Core
+  has no year -0000, so "January -0000" is the range. An era says which side
+  of year one its year is on, so that year takes no sign (N3): "-0500 BC" is
+  refused, and "January -0500 BC" is the range `-0499-01/-0499`. Recorded so
+  it is not re-proposed: the sign alone wherever the hyphen touches the year
+  would misread a range, since "January-0500" and "June-July 1940" are one
+  shape; the range alone drops a character the standard gives a meaning to;
+  the sign's reading reported wherever it is the only one would make
+  "June-July-1940" two months of the year -1940 with no second reading and
+  no note; a season without a year read as a range end only would read
+  "spring-summer 1940" and not "spring or summer 1940", with no reason for
+  the difference; and the minus sign U+2212 as a sign only would make a
+  reading depend on which of two lookalikes was typed (ISO 8601-1 3.2.1 maps
+  it onto the hyphen).
   Each hyphen of the repertoire (section 2) reads exactly as U+002D does,
   inside a date and between two: "1985‐04" → `1985-04`, "−1000" →
-  `-1000`. A typographic dash is no ISO character, so it is a range sign
-  and never part of a date: "1000–12 january 1914" → `1000/1914-01-12`.
+  `-1000`, "January −0500" → both readings of "January -0500". A
+  typographic dash is no ISO character, so it is a range sign and never
+  part of a date: "1000–12 january 1914" → `1000/1914-01-12`.
   The rule that decides every case: **a typographic dash gives exactly
   what the spaced hyphen " - " gives in its place.** So "1914–18" is
   `1914/1918`, and "1914–21" keeps both readings N13 gives "1914 - 21". A
@@ -221,7 +254,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   a minus ("–1000"), as a joiner ("9–1989", "mid–1930s") and before a
   Russian number suffix ("1980–е"); "1930–1940-е", whose suffix has its
   own hyphen, is `1930/194X`. Nor does a dash make a suffix of the letter
-  after it: "5–х век" is the range `04XX/09XX`, as "5 - х век" is.
+  after it: "5–х век" is the range `04XX/09XX`, as "5 - х век" is. After
+  a month it is a separator alone: "January –0500" is `0500-01/0500`.
   Recorded so it is not re-proposed: an en dash read as a hyphen when the
   result parses would make a character's meaning depend on what follows
   it, and would report as valid EDTF an input that was not; "1985–04" read
@@ -612,10 +646,12 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   is reported once; letters beside a century word are a century exactly
   when they are a Roman numeral by its form (N15); and alternatives
   without a year take the one the others state, or the list is refused
-  when those do not state one year (N16); and a date with an era is that
-  date in the year the era gives, for every era phrase in each place it may
-  stand and every form of `year_forms`, the one list of the date forms that
-  hold a year (N3). The proptest engine
+  when those do not state one year (N16); a date with an era is that date
+  in the year the era gives, for every era phrase in each place it may
+  stand (N3); and a hyphen that touches a year gives the date in the
+  negative year and the range, each where N4 says it reads. The last two
+  run over every form of `year_forms`, the one list of the date forms that
+  hold a year. The proptest engine
   (`src/properties/proptests.rs`) builds its atoms from every row of every
   language's tables and its compositions from every range pair, "or" word
   and before/after phrase, so a new row or language is covered without a

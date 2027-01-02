@@ -90,8 +90,8 @@ fn ru(options: Options) -> Options {
 }
 
 /// One atom: a row of the language's month, season, ordinal, era,
-/// decade or century table, with the numbers it needs; or a plain
-/// year or an all-numeric date.
+/// decade or century table, with the numbers it needs, a year with a sign
+/// among them; or a plain year or an all-numeric date.
 ///
 /// An atom that an option reads is drawn more often where that option is set:
 /// a bare decade under a default century, an all-numeric date under a numeric
@@ -106,6 +106,12 @@ fn atom(options: Options) -> BoxedStrategy<String> {
             .boxed(),
         (1_u8..=28, months.clone(), YEARS)
             .prop_map(|(day, (month, _), y)| format!("{day} {month} {y}"))
+            .boxed(),
+        (months.clone(), YEARS)
+            .prop_map(|((month, _), y)| format!("{month} -{y}"))
+            .boxed(),
+        (months.clone(), YEARS)
+            .prop_map(|((month, _), y)| format!("-{y} {month}"))
             .boxed(),
         months.prop_map(|(month, _)| String::from(month)).boxed(),
         (select(lang.seasons.to_vec()), YEARS)
@@ -392,6 +398,18 @@ proptest! {
         year in 1_u16..=9999
     ) {
         check_era(&observe_era(&form, year, options));
+    }
+
+    #[test]
+    fn a_hyphen_that_touches_a_year_is_its_sign(
+        (options, form) in (any_options(), 1_u8..=28).prop_flat_map(|(options, day)| {
+            (Just(options), select(year_forms(options.language, day)))
+        }),
+        year in 1_u16..=9999
+    ) {
+        if let Some(observation) = observe_signed_year(&form, year, options) {
+            check_signed_year(&observation);
+        }
     }
 
     #[test]

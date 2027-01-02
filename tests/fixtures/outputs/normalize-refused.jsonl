@@ -18,12 +18,14 @@
 {"lang":"en","input":"1932, printed 1976 by Gunther Sander","reason":"outOfGrammar"}
 {"lang":"en","input":"1938, printed 1940s-1950s","reason":"outOfGrammar"}
 {"lang":"en","input":"23rd Dynasty","reason":"outOfGrammar"}
+{"lang":"en","input":"30 February -0500","reason":"impossibleDate"}
 {"lang":"en","input":"30 February 44 BC","reason":"impossibleDate"}
 {"lang":"en","input":"80s or 80s or 80s or 80s or 80s or 80s or 80s","reason":"tooManyReadings"}
 {"lang":"en","input":"90","reason":"outOfGrammar"}
 {"lang":"en","input":"AD 12 January 500","reason":"outOfGrammar"}
 {"lang":"en","input":"BC 500","reason":"outOfGrammar"}
 {"lang":"en","input":"February 30, 1985","reason":"impossibleDate"}
+{"lang":"en","input":"June-July-1940","reason":"outOfGrammar"}
 {"lang":"en","input":"a day in about Spring 1849?","reason":"outOfGrammar"}
 {"lang":"en","input":"active late 17th-19th centuries","reason":"outOfGrammar"}
 {"lang":"en","input":"after approx Summer 1928","reason":"outOfGrammar"}
@@ -45,6 +47,7 @@
 {"lang":"en","input":"n.d.","reason":"explicitNoDate"}
 {"lang":"en","input":"no date","reason":"explicitNoDate"}
 {"lang":"en","input":"notcirca 1860","reason":"outOfGrammar"}
+{"lang":"en","input":"spring-0500","reason":"outOfGrammar"}
 {"lang":"en","input":"this isn't a date","reason":"outOfGrammar"}
 {"lang":"en","input":"undated","reason":"explicitNoDate"}
 {"lang":"en","input":"unknown","reason":"explicitNoDate"}

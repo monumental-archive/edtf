@@ -13,7 +13,8 @@
 //! "c.1860" are one word each, of one, three and two tokens. No arm reads
 //! part of a word it was not cut at. The tokens' typed texts, joined, are
 //! the input. A typographic dash is a word of its own, spaced or not, so it
-//! gives what a spaced hyphen gives in its place (N4).
+//! gives what a spaced hyphen gives in its place (N4). A year's sign starts a
+//! word, so "January-0500" is two.
 //!
 //! Two kinds of token hold several words: a table row of several ([`Kind::Phrase`]),
 //! and a year with the era written beside it ([`Kind::InEra`], N3). An arm
@@ -26,7 +27,7 @@ use alloc::{string::String, vec, vec::Vec};
 use edtf_core::{Edtf, Qualifier};
 
 use crate::{
-    engine::elided_end,
+    engine::{day_num, elided_end, table_u8},
     tables::{Era, Lang},
 };
 
@@ -148,6 +149,17 @@ pub(crate) struct Suffix {
     pub decade: bool,
 }
 
+/// How a hyphen that touches a four-digit year can be that year's sign (N4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Sign {
+    /// It is written as a sign: a blank, a separator or nothing is before it
+    /// ("January -0500", "-0500 June").
+    Apart,
+    /// It touches the month, day or season before it too, so it is written as
+    /// a separator is ("January-0500").
+    Joined,
+}
+
 /// What a token is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -162,8 +174,11 @@ pub(crate) enum Kind {
     /// value).
     ///
     /// `fields` are the numbers of a date unit written in digits alone
-    /// ("1985-04"), which a one-digit day may follow ("1985-04-1").
+    /// ("1985-04"), which a one-digit day may follow ("1985-04-1"), and
+    /// `signed` says whether their year has a minus sign ("-1985-04").
     Date {
+        /// Whether a hyphen is its first character.
+        signed: bool,
         /// The numbers, left to right; none for any other text.
         fields: Option<Vec<Digits>>,
     },
@@ -196,7 +211,11 @@ pub(crate) enum Kind {
     Symbol(Qualifier),
     /// A typographic dash, or a hyphen that is neither inside a date unit
     /// nor part of a table word or suffix: the only place a range is cut.
-    Hyphen,
+    Hyphen {
+        /// How it is the sign of the year after it, where it can be (N4). A
+        /// year so signed starts a word of its own ([`words`]).
+        sign: Option<Sign>,
+    },
     /// A solidus between two texts that are not one date.
     Solidus,
     /// A comma, which separates words as a space does.
@@ -274,10 +293,11 @@ impl<'text> Token<'text> {
     }
 
     /// Its numbers, if it is a date in digits alone or a number with no
-    /// suffix, which may be a year.
+    /// suffix, which may be a year. A year with a sign takes no era (N4).
     fn fields(&self) -> Option<Vec<Digits>> {
         if let Kind::Numeric { fields }
         | Kind::Date {
+            signed: false,
             fields: Some(fields),
         } = &self.kind
         {
@@ -295,7 +315,21 @@ impl<'text> Token<'text> {
 
     /// Whether an arm may cut the text here: at a blank or a hyphen.
     const fn is_cut(&self) -> bool {
-        self.is_blank() || matches!(self.kind, Kind::Hyphen)
+        self.is_blank() || self.is_hyphen()
+    }
+
+    /// Whether a range may be cut here ([`Kind::Hyphen`]).
+    pub(crate) const fn is_hyphen(&self) -> bool {
+        matches!(self.kind, Kind::Hyphen { sign: _ })
+    }
+
+    /// How it is a year's sign, where it can be one (N4).
+    pub(crate) const fn sign(&self) -> Option<Sign> {
+        if let Kind::Hyphen { sign } = self.kind {
+            sign
+        } else {
+            None
+        }
     }
 
     /// The folded text without its trailing full stops ("jan.", "гг.").
@@ -384,7 +418,8 @@ pub(crate) fn last_word<'list, 'text>(
 /// a hyphen and reads each side ("9-1989-9-1990").
 const WORD_TOKENS: usize = 5;
 
-/// The words of `tokens`, left to right.
+/// The words of `tokens`, left to right. A year's sign starts a word, with a
+/// blank before it or without one ("January-0500").
 ///
 /// A word is given up to one token more than [`WORD_TOKENS`], which is
 /// enough to tell that no arm reads it, and the rest of it as further
@@ -396,7 +431,10 @@ pub(crate) fn words<'list, 'text>(
     let mut rest = after_blanks(tokens);
     iter::from_fn(move || {
         let held = rest.iter().take(WORD_TOKENS.saturating_add(1));
-        let end = held.take_while(|token| !token.is_blank()).count();
+        let end = held
+            .enumerate()
+            .take_while(|&(at, token)| !token.is_blank() && (at == 0 || token.sign().is_none()))
+            .count();
         let (word, after_word) = rest.split_at_checked(end)?;
         rest = after_blanks(after_word);
         (!word.is_empty()).then_some(word)
@@ -551,7 +589,15 @@ pub(crate) fn lex<'text>(input: &'text str, lang: &Lang) -> Vec<Token<'text>> {
     let phrased = join(input, lexer.tokens, |before, from| {
         phrase_at(before, from, lang).map(|(row, len)| (Kind::Phrase(row), len))
     });
-    join(input, phrased, |before, from| year_at(before, from, lang))
+    let mut tokens = join(input, phrased, |before, from| year_at(before, from, lang));
+    for at in 0..tokens.len() {
+        if let Some(sign) = sign_at(&tokens, at, lang) {
+            if let Some(hyphen) = tokens.get_mut(at) {
+                hyphen.kind = Kind::Hyphen { sign: Some(sign) };
+            }
+        }
+    }
+    tokens
 }
 
 /// The tokens read so far.
@@ -576,7 +622,7 @@ impl<'text> Lexer<'text, '_> {
         for dash in dashes.split_inclusive(|_| true) {
             self.tokens.extend([
                 Token::new(Kind::Space, ""),
-                Token::new(Kind::Hyphen, dash),
+                Token::new(Kind::Hyphen { sign: None }, dash),
                 Token::new(Kind::Space, ""),
             ]);
         }
@@ -592,7 +638,13 @@ impl<'text> Lexer<'text, '_> {
             Some((Edtf::Set(_) | Edtf::Range(_) | Edtf::DateTime(_), _))
         ) {
             let first = self.tokens.len();
-            self.push(Kind::Date { fields: None }, run);
+            self.push(
+                Kind::Date {
+                    signed: false,
+                    fields: None,
+                },
+                run,
+            );
             self.write(run, first);
             return;
         }
@@ -612,7 +664,7 @@ impl<'text> Lexer<'text, '_> {
         let mut rest = self.piece(word);
         while let Some(hyphen) = rest.chars().next() {
             let (typed, after_hyphen) = rest.split_at(hyphen.len_utf8());
-            self.push(Kind::Hyphen, typed);
+            self.push(Kind::Hyphen { sign: None }, typed);
             rest = self.piece(after_hyphen);
         }
         self.write(word, first);
@@ -626,8 +678,14 @@ impl<'text> Lexer<'text, '_> {
         let found = heads(number).rfind(|&(unit, rest)| self.is_unit(unit, rest));
         if let Some((unit, rest)) = found {
             let date = unit.trim_end_matches(is_symbol);
-            let fields = date.split(is_hyphen).map(digits).collect();
-            self.push(Kind::Date { fields }, date);
+            let unsigned = date.strip_prefix(is_hyphen);
+            let fields = unsigned
+                .unwrap_or(date)
+                .split(is_hyphen)
+                .map(digits)
+                .collect();
+            let signed = unsigned.is_some();
+            self.push(Kind::Date { signed, fields }, date);
             self.symbols(unit, date);
             return rest;
         }
@@ -663,7 +721,12 @@ impl<'text> Lexer<'text, '_> {
     fn core(&mut self, core: &'text str) {
         let whole = self
             .numeral(core)
-            .or_else(|| read_edtf(core, self.lang).map(|_| Kind::Date { fields: None }))
+            .or_else(|| {
+                read_edtf(core, self.lang).map(|_| Kind::Date {
+                    signed: false,
+                    fields: None,
+                })
+            })
             .or_else(|| numeric(core));
         if let Some(kind) = whole {
             self.push(kind, core);
@@ -788,11 +851,13 @@ impl<'text> Lexer<'text, '_> {
         for (at, token) in tokens.iter().enumerate() {
             let from = tokens.get(at..).unwrap_or_default();
             let whole = before.is_none_or(|kind| *kind == Kind::Prefix);
-            found.push(if whole || before == Some(&Kind::Hyphen) {
-                written(rest, from, whole, self.lang)
-            } else {
-                Vec::new()
-            });
+            found.push(
+                if whole || matches!(before, Some(Kind::Hyphen { sign: _ })) {
+                    written(rest, from, whole, self.lang)
+                } else {
+                    Vec::new()
+                },
+            );
             rest = rest.strip_prefix(token.typed).unwrap_or_default();
             before = Some(&token.kind);
         }
@@ -815,7 +880,7 @@ fn written(text: &str, tokens: &[Token<'_>], whole: bool, lang: &Lang) -> Vec<Wr
         .iter()
         .enumerate()
         .skip(1)
-        .filter(|(_, token)| token.kind == Kind::Hyphen)
+        .filter(|(_, token)| token.is_hyphen())
         .map(|(at, _)| at);
     let mut ends: Vec<usize> = hyphens.chain(iter::once(len)).take(2).collect();
     if whole && !ends.contains(&len) {
@@ -972,6 +1037,39 @@ fn era_of(token: &Token<'_>, lang: &Lang) -> Option<Era> {
 fn ends_word(rest: &[Token<'_>]) -> bool {
     rest.first()
         .is_none_or(|next| next.is_cut() || matches!(next.kind, Kind::Symbol(_)))
+}
+
+/// How the hyphen at `at` is the sign of the year after it, where it can
+/// be: a year of four digits touches it, alone or as the first field of a
+/// numeric date (N4). A year with an era takes no sign: the era says which
+/// side of year one it is on (N3).
+fn sign_at(tokens: &[Token<'_>], at: usize, lang: &Lang) -> Option<Sign> {
+    let (before, from) = tokens.split_at_checked(at)?;
+    from.first().filter(|token| token.is_hyphen())?;
+    let next = from.get(1)?;
+    let year = if let Kind::Numeric { fields } = &next.kind {
+        *fields.first()?
+    } else if let Some((digits, None)) = next.number() {
+        digits
+    } else {
+        return None;
+    };
+    if year.width != 4 || year.value == 0 {
+        return None;
+    }
+    if before.last().is_none_or(Token::is_cut) {
+        return Some(Sign::Apart);
+    }
+    let ends_with = |part, table| {
+        let last = trimmed(part).last();
+        last.is_some_and(|token| table_u8(token, table).is_some())
+    };
+    let (months, seasons) = (lang.months, lang.seasons);
+    let joined = match before {
+        [month @ .., day] if day_num(day).is_some() => ends_with(month, months),
+        name => ends_with(name, months) || ends_with(name, seasons),
+    };
+    joined.then_some(Sign::Joined)
 }
 
 /// The longest row of several words that `tokens` start with, after a cut,
@@ -1215,7 +1313,76 @@ mod tests {
         assert_eq!(cut(&en("1985 -1990")), ["1985", "[ ]", "-", "1990"]);
         assert_eq!(cut(&en("1--2-")), ["1", "-", "-", "2", "-"]);
         assert_eq!(cut(&ru("11-й-12-й")), ["11-й", "-", "12-й"]);
-        assert_eq!(kind(&en("9\u{2212}1989"), 1), Some(Kind::Hyphen));
+        assert_eq!(
+            kind(&en("9\u{2212}1989"), 1),
+            Some(Kind::Hyphen { sign: None })
+        );
+    }
+
+    #[test]
+    fn a_hyphen_that_touches_a_year_can_be_its_sign() {
+        let signs = |input: &str, lex: fn(&str) -> Vec<Token<'_>>| -> Vec<Sign> {
+            lex(input).iter().filter_map(Token::sign).collect()
+        };
+        for input in [
+            "-0500",
+            " -0500 june",
+            "january -0500",
+            "january 12th, -0500",
+            "january \u{2212}0500?",
+            "june-july -0500",
+            "or -0500",
+            "january --0500",
+            "\u{2013} -0500",
+            "-1985/4",
+            "-1985-4",
+        ] {
+            assert_eq!(signs(input, en), [Sign::Apart], "{input}");
+        }
+        for input in [
+            "january-0500",
+            "jan.-0500",
+            "12 january-0500",
+            "january 12-0500",
+            "june-july-0500",
+            "spring-0500",
+        ] {
+            assert_eq!(signs(input, en), [Sign::Joined], "{input}");
+        }
+        assert_eq!(signs("12 января-0500", ru), [Sign::Joined]);
+        for input in [
+            // It touches no year of four digits.
+            "january - 0500",
+            "january- 0500",
+            "january \u{2013}0500",
+            "january -500",
+            "january -05000",
+            "january -0500s",
+            "january -0500-03",
+            "january -4/1985",
+            "january -",
+            // Core reads no year -0000.
+            "-0000 june",
+            // It touches something else before it.
+            "1000-0500",
+            "12-0500",
+            "january 32-0500",
+            "january-12-0500",
+            "spring 12-0500",
+            "before-0500",
+            "january?-0500",
+            // Its era says which side of year one the year is on.
+            "january -0500 bc",
+            "-0500 ad",
+        ] {
+            assert_eq!(signs(input, en), [], "{input}");
+        }
+        // A year and its sign are one word, spaced or not.
+        for input in ["12 january -0500", "12 january-0500"] {
+            let tokens = en(input);
+            let cuts: Vec<Vec<String>> = words(&tokens).map(cut).collect();
+            assert_eq!(cuts, [vec!["12"], vec!["january"], vec!["-", "0500"]]);
+        }
     }
 
     #[test]
@@ -1267,10 +1434,24 @@ mod tests {
         assert_eq!(
             kind(&en("1985-04-1"), 0),
             Some(Kind::Date {
+                signed: false,
                 fields: Some(vec![digits(1985, 4), digits(4, 2)])
             })
         );
-        assert_eq!(kind(&en("198X-04"), 0), Some(Kind::Date { fields: None }));
+        assert_eq!(
+            kind(&en("-1985-04-1"), 0),
+            Some(Kind::Date {
+                signed: true,
+                fields: Some(vec![digits(1985, 4), digits(4, 2)])
+            })
+        );
+        assert_eq!(
+            kind(&en("198X-04"), 0),
+            Some(Kind::Date {
+                signed: false,
+                fields: None
+            })
+        );
     }
 
     #[test]
@@ -1299,7 +1480,13 @@ mod tests {
         ] {
             let tokens = en(input);
             assert_eq!(cut(&tokens), [input]);
-            assert_eq!(kind(&tokens, 0), Some(Kind::Date { fields: None }));
+            assert_eq!(
+                kind(&tokens, 0),
+                Some(Kind::Date {
+                    signed: false,
+                    fields: None
+                })
+            );
             assert_eq!(opened(&tokens), [(1, String::from(input), false)]);
         }
         // A comma after one separates it, as after any word.
