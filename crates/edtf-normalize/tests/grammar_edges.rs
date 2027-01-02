@@ -719,13 +719,13 @@ fn a_range_sign_with_no_end_after_it_leaves_one_date_open() {
     for input in ["1914-1918-", "1914/1918 -", "1914-21 -", "-", "1914 --"] {
         no_match(input);
     }
-    // A hyphen written onto three digits stands for the fourth.
+    // A hyphen written onto three digits stands for the fourth too (N2).
     ok("185 -", "0185/..");
     ok("185\u{2013}", "0185/..");
     ok("185 BC-", "-0184/..");
-    no_match("185-");
+    ambiguous("185-", &["185X", "0185/.."]);
     no_match("June 185-");
-    no_match("circa 185-");
+    ambiguous("circa 185-", &["185X~", "0185~/.."]);
 }
 
 #[test]

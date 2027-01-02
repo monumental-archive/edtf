@@ -1704,8 +1704,7 @@ fn an_open_date_reads_in_everyday_words() {
     }
     refused("from 1950 to 1900", NoMatchReason::ImpossibleDate);
     ok("since 1914-1918", "1914/..", 1);
-    // A hyphen written onto three digits is no range sign.
-    refused("185-", NoMatchReason::OutOfGrammar);
+    // After three digits a dash, or a sign after a blank, is a range's alone.
     ok("185\u{2013}", "0185/..", 1);
     ok("185 -", "0185/..", 1);
     // The other rules of an operand (N9, N7, N14).
@@ -3111,6 +3110,83 @@ fn a_clause_is_about_the_parts_of_the_date_before_it() {
         "12 April 1985 at 23:20:30, the day uncertain",
         "early 19th century, the year uncertain",
         "the day approximate",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
+/// N2: a library writes a year whose last digits are not known with a hyphen
+/// for each of them.
+#[test]
+fn a_hyphen_for_an_unknown_digit_is_read() {
+    ok("18--", "18XX", 1);
+    // Three digits are a year, so a hyphen after them leaves it open too.
+    ambiguous("185-", &["185X", "0185/.."]);
+    ambiguous("185-?", &["185X?", "0185?/.."]);
+    ambiguous("c.185-", &["185X~", "0185~/.."]);
+    ambiguous("185- or 1860", &["[185X,1860]", "[0185/..,1860]"]);
+    ok("185- to 1900", "185X/1900", 1);
+    ok("185--", "185X/..", 1);
+    ok("185\u{2013}", "0185/..", 1);
+    ok("1---", "1XXX", 2);
+    for hyphen in ['\u{2010}', '\u{2011}', '\u{2212}', '\u{fe63}', '\u{ff0d}'] {
+        ok(&format!("18{hyphen}{hyphen}"), "18XX", 1);
+    }
+    // It is a year wherever a year is read.
+    ok("18--?", "18XX?", 1);
+    ok("circa 18--", "18XX~", 1);
+    ok("18--(?)", "18XX?", 1);
+    ok("18-- (?)", "18XX?", 1);
+    for input in ["185-(?)", "185- (?)"] {
+        ambiguous(input, &["185X?", "0185?/.."]);
+    }
+    // Year 0 is a year as any other is.
+    ok("00--", "00XX", 1);
+    ambiguous("000-", &["000X", "0000/.."]);
+    ok("1018-10--(?)", "1018?/10XX?", 1);
+    ok("an unknown month in ~18--", "18XX~-XX", 2);
+    ambiguous("an unknown month in 185-", &["185X-XX", "0185-XX/.."]);
+    ok("18--, the year uncertain", "18XX?", 1);
+    ok("18--?, the year approximate", "18XX%", 1);
+    ok("18-- to 1900", "18XX/1900", 1);
+    ok("18---1900", "18XX/1900", 1);
+    ok("185--1860", "185X/1860", 1);
+    ok("185-?-1860", "185X?/1860", 1);
+    ok("185- - 1860", "185X/1860", 1);
+    ok("1850-185-", "1850/185X", 1);
+    ok("1018-10--", "1018/10XX", 1);
+    ok("1018-~10--", "1018/10XX~", 1);
+    ok("18-- or 19--", "[18XX,19XX]", 2);
+    ok("before 185-", "[..1849]", 2);
+    ambiguous("18--/19--", &["18XX/19XX", "[18XX,19XX]"]);
+    // The text is no EDTF, and nothing about it is a guess.
+    assert_eq!(notes("18--", Options::default()), [vec![]]);
+    // A number after the hyphen leaves it a range sign.
+    ok("185-190", "0185/0190", 0);
+    ok("185- 190", "0185/0190", 0);
+    ok("190-185 BC", "-0189/-0184", 1);
+    // Four digits are a whole year.
+    ok("1900-", "1900/..", 1);
+    ok("1900-05", "1900-05", 0);
+    for input in [
+        "1-85",
+        "1-8-",
+        "18\u{2013}\u{2013}",
+        "18-",
+        "18--5",
+        "18--x",
+        "-18--",
+        "----",
+        "18-- BC",
+        // A year with an `X` is refused beside a month, a day, a season or an
+        // era, and the open date is not reported without it.
+        "June 18--",
+        "spring 18--",
+        "June 185-",
+        "12 June 185-",
+        "spring 185-",
+        "AD 185-",
+        "[18--]",
     ] {
         refused(input, NoMatchReason::OutOfGrammar);
     }

@@ -35,8 +35,9 @@ use crate::{
     Ambiguous, Century, Interpretation, NoMatchReason, Normalized, Note, NumericOrder, Options,
     Outcome,
     lexer::{
-        Digits, Kind, Sign, Stops, Token, before_era, edtf, era_of, first_word, last_word, lex,
-        sides, solidus_sides, trimmed, words,
+        Digits, Form, Kind, Sign, Stops, Token, before_era, edtf, ends_with_a_fourth_place,
+        ends_with_hyphenated_year, era_of, first_word, last_word, lex, sides, solidus_sides,
+        trimmed, words,
     },
     tables::{Frame, Lang, Open, Span, Unit, UnitOpen, UnknownEnd, lang_for, season_name},
 };
@@ -555,7 +556,9 @@ fn strip_qualifiers<'list, 'text>(
 ) -> (&'list [Token<'text>], Qualifier) {
     let mut kept = trimmed(tokens);
     let mut q = Qualifier::default();
-    while edtf(kept).is_none() {
+    // A year with a hyphen for each unknown digit is no EDTF: a mark beside it
+    // is the expression's (N2).
+    while edtf(kept).is_none_or(|written| written.form == Form::Hyphens) {
         if let Some((first, rest @ [_, ..])) = first_word(kept) {
             let head = &first.heading();
             let approximate = lang.approx_leading.contains(head);
@@ -1190,12 +1193,12 @@ fn parse_timeless(
 /// The value `tokens` are as EDTF, if they are (N18).
 fn parse_edtf(tokens: &[Token<'_>]) -> Option<Reading> {
     let written = edtf(tokens)?;
-    let note = if written.folded {
-        Note::EdtfLettersNormalized
-    } else {
-        Note::AlreadyValidEdtf
+    let notes = match written.form {
+        Form::Typed => vec![Note::AlreadyValidEdtf],
+        Form::Folded => vec![Note::EdtfLettersNormalized],
+        Form::Hyphens => Vec::new(),
     };
-    Some(one(Expr::from(written.value.clone()), vec![note]))
+    Some(one(Expr::from(written.value.clone()), notes))
 }
 
 /// Match one date-ish expression in prose, in the era written after it (`era`:
@@ -1544,12 +1547,15 @@ fn parse_reading(
     lang: &Lang,
     outer: Qualifier,
 ) -> Result<Option<Reading>, TooManyReadings> {
-    let found = match parse_open(tokens, settled, lang)? {
-        None => match parse_unknown_end(tokens, settled, lang)? {
-            None => parse_operand(tokens, settled, lang)?,
-            unknown => unknown,
+    let found = match parse_hyphenated_end(tokens, settled, lang)? {
+        None => match parse_open(tokens, settled, lang)? {
+            None => match parse_unknown_end(tokens, settled, lang)? {
+                None => parse_operand(tokens, settled, lang)?,
+                unknown => unknown,
+            },
+            open => open,
         },
-        open => open,
+        hyphenated => hyphenated,
     };
     let Some(mut reading) = found.and_then(|all| qualify_reading(all, outer)) else {
         return Ok(None);
@@ -1567,6 +1573,41 @@ fn parse_reading(
         return Ok(impossible.then_some(reading));
     };
     Ok(Some([reading, list].concat()))
+}
+
+/// What `tokens` are where they end with a year that has a hyphen for each
+/// unknown digit ("18--", N2).
+///
+/// The last hyphen of one date is a range sign with nothing after it too, where
+/// that leaves a date open: "185-" is `185X` or `0185/..`. A range has its end
+/// written, so "1850-185-" is one range.
+fn parse_hyphenated_end(
+    tokens: &[Token<'_>],
+    settled: Settled,
+    lang: &Lang,
+) -> Result<Option<Reading>, TooManyReadings> {
+    if !ends_with_hyphenated_year(tokens) {
+        return Ok(None);
+    }
+    let Some(mut masked) = parse_operand(tokens, settled, lang)? else {
+        return Ok(None);
+    };
+    if !masked.iter().all(|c| matches!(c.expr, Expr::Date(_))) {
+        return Ok(Some(masked));
+    }
+    let left_open = unended_range(tokens).map(|phrase| read_under(phrase, settled, lang));
+    let Some(mut open) = left_open.transpose()?.flatten() else {
+        return Ok(Some(masked));
+    };
+    for (readings, role) in [
+        (&mut masked, "an unknown digit"),
+        (&mut open, "a range separator"),
+    ] {
+        for c in readings {
+            c.reading = format!("hyphen as {role}");
+        }
+    }
+    Ok(Some([masked, open].concat()))
 }
 
 /// The "or" list that `tokens` are too where a solidus makes a range of them
@@ -2318,26 +2359,21 @@ fn read_beside<E>(
 
 /// The range sign that ends `tokens` with nothing after it ("1900-"), and what
 /// precedes it (N8).
-///
-/// A hyphen written onto a number of three digits is none: a catalogue writes
-/// it for the year's last digit ("185-").
 fn unended_range<'list, 'text>(
     tokens: &'list [Token<'text>],
 ) -> Option<(Open, &'list [Token<'text>])> {
     let (sign, start) = tokens.split_last()?;
-    let for_digit = start
-        .last()
-        .and_then(plain)
-        .is_some_and(|digits| digits.width == 3);
-    (sign.is_hyphen() && !for_digit).then_some((Open::From, start))
+    sign.is_hyphen().then_some((Open::From, start))
 }
 
 /// Before and after (N8): six meanings, one per row of the language's
 /// `open_phrases` table, read before the operand, of its `open_postfixes`
 /// table, read after it, and of its `open_frames` table, read around it. A
-/// range sign with nothing after it is one more. A text may start with a row
-/// and end with one ("с 1914 по 1918 или позже", where "с" opens the range):
-/// it is read under each, and every reading is reported.
+/// range sign with nothing after it is one more, but for a hyphen that is a
+/// year's fourth place too: that reading is never given without the year's
+/// ([`parse_hyphenated_end`]). A text may start with a row and end with one
+/// ("с 1914 по 1918 или позже", where "с" opens the range): it is read under
+/// each, and every reading is reported.
 ///
 /// Strictly before and after, and on or before and after, are one-of sets
 /// (ISO 8601-2 6.3 a, b); "until" and "since" state a period, an open
@@ -2357,27 +2393,33 @@ fn parse_open(
         leading_row(tokens, lang.open_phrases),
         trailing_row(tokens, lang.open_postfixes, Stops::EndIgnored),
         framed(tokens, lang.open_frames),
-        unended_range(tokens),
+        unended_range(tokens).filter(|_| !ends_with_a_fourth_place(tokens)),
     ];
-    let under = |(open, rest)| {
-        read_expression(rest, lang, |inner, q| {
-            let Some(operand) = parse_operand(inner, settled, lang)? else {
-                return Ok(None);
-            };
-            combine([operand], |parts| {
-                let [mut c] = <[Candidate; 1]>::try_from(parts).ok()?;
-                c.expr = open_expr(open, &c.expr, q)?;
-                c.notes.push(Note::BeforeAfter);
-                Some(vec![c])
-            })
-        })
-    };
     let readings: Vec<Reading> = phrases
         .into_iter()
         .flatten()
-        .filter_map(|phrase| under(phrase).transpose())
+        .filter_map(|phrase| read_under(phrase, settled, lang).transpose())
         .collect::<Result<_, _>>()?;
     Ok((!readings.is_empty()).then(|| readings.concat()))
+}
+
+/// What a before/after phrase of the meaning `open` gives over `operand`.
+fn read_under(
+    (open, operand): (Open, &[Token<'_>]),
+    settled: Settled,
+    lang: &Lang,
+) -> Result<Option<Reading>, TooManyReadings> {
+    read_expression(operand, lang, |inner, q| {
+        let Some(readings) = parse_operand(inner, settled, lang)? else {
+            return Ok(None);
+        };
+        combine([readings], |parts| {
+            let [mut c] = <[Candidate; 1]>::try_from(parts).ok()?;
+            c.expr = open_expr(open, &c.expr, q)?;
+            c.notes.push(Note::BeforeAfter);
+            Some(vec![c])
+        })
+    })
 }
 
 /// An operand's first and last date, which are the same where it is one date.
@@ -3066,13 +3108,22 @@ fn sides_of_word<'list, 'text>(
 
 /// What stands on each side of every hyphen in `tokens` that is a token of its
 /// own.
+///
+/// The last hyphen of a year with unknown digits is that year's where another
+/// hyphen follows it, a mark between them or none: "185--1860" is 185X to 1860,
+/// and "185- 190" is 185 to 190 (N2).
 fn sides_of_hyphens<'list, 'text>(
     tokens: &'list [Token<'text>],
 ) -> impl Iterator<Item = [&'list [Token<'text>]; 2]> {
     (0..tokens.len()).filter_map(|at| {
         let (left, from) = tokens.split_at_checked(at)?;
         let (hyphen, right) = from.split_first()?;
-        hyphen.is_hyphen().then_some([left, right])
+        let through = tokens.get(..=at)?;
+        let next = right
+            .iter()
+            .find(|token| !token.is_blank() && !matches!(token.kind, Kind::Symbol(_)));
+        let is_digit = ends_with_hyphenated_year(through) && next.is_some_and(Token::is_hyphen);
+        (hyphen.is_hyphen() && !is_digit).then_some([left, right])
     })
 }
 

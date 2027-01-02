@@ -151,8 +151,9 @@ fn marked_dates(lang: &'static Lang) -> [BoxedStrategy<String>; 2] {
 
 /// One atom: a row of the language's month, part of a year, ordinal, era,
 /// decade or century table, with the numbers it needs, a year with a sign
-/// among them; or a plain year, an all-numeric date, one of [`EDGES`], a date
-/// with a symbol before it or a date with a symbol on one part.
+/// among them; or a plain year, one with a hyphen for each unknown digit, an
+/// all-numeric date, one of [`EDGES`], a date with a symbol before it or a date
+/// with a symbol on one part.
 ///
 /// An atom that an option reads is drawn more often where that option is set:
 /// a bare decade under a default century, an all-numeric date under a numeric
@@ -222,6 +223,7 @@ fn atom(options: Options) -> BoxedStrategy<String> {
             })
             .boxed(),
         YEARS.prop_map(|y| format!("{y}")).boxed(),
+        library_year().boxed(),
         select(EDGES.to_vec()).prop_map(String::from).boxed(),
     ];
     kinds.extend(marked_dates(lang));
@@ -257,6 +259,15 @@ fn atom(options: Options) -> BoxedStrategy<String> {
             .collect(),
     )
     .boxed()
+}
+
+/// A year of one to three known digits and a hyphen for each of the others, as
+/// a library writes it (N2).
+fn library_year() -> impl Strategy<Value = String> {
+    (YEARS, 1_usize..=3).prop_map(|(year, known)| {
+        let digits: String = format!("{year}").chars().take(known).collect();
+        format!("{digits:-<4}")
+    })
 }
 
 /// `operand` as it stands, and with each qualifier of the language at one
@@ -1684,10 +1695,39 @@ proptest! {
     }
 }
 
-// A case reads every range form and list with every era phrase of a language,
-// so fewer are drawn.
+// A case reads every range form and list of a language, and with every era
+// phrase or before/after phrase, so fewer are drawn.
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn a_hyphen_for_each_unknown_digit_reads_as_its_mask(
+        options in any_options(),
+        year in 0_u16..=9999,
+        hyphens in vec(select(HYPHENS.to_vec()), 1..=3),
+        other in 0_u16..=9999,
+        day in 1_u8..=28,
+        mark in any::<Index>()
+    ) {
+        let known: String = format!("{year:04}").chars().skip(hyphens.len()).collect();
+        let masked = format!("{known}{}", "X".repeat(hyphens.len()));
+        let left_open = (hyphens.len() == 1).then(|| format!("{known} -"));
+        let hyphenated: String = known.chars().chain(hyphens).collect();
+        let in_mark = |text: &String| mark.get(&marked(text, options.language)).clone();
+        let observed = observe_hyphenated_year(
+            HyphenatedYear {
+                masked: &in_mark(&masked),
+                hyphenated: &in_mark(&hyphenated),
+                left_open: left_open.as_ref().map(in_mark).as_deref(),
+            },
+            &format!("{other:04}"),
+            day,
+            options,
+        );
+        for observation in &observed {
+            check_phrase(observation);
+        }
+    }
 
     #[test]
     fn what_is_written_once_is_every_items((options, items) in shared_items()) {
