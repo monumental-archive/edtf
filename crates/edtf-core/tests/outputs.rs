@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The record of core's outputs: what each function returns for every EDTF
-//! string the fixtures define (#412).
+//! string the fixtures define (#412) and for every qualification of a date
+//! (#662).
 //!
 //! An output is public API (README, "Stability"), so a changed line of a
 //! `*.snapshot.jsonl` file is a break. `core-refused.jsonl` is checked the
@@ -26,7 +27,7 @@ use std::path::Path;
 
 use edtf_core::{Bound, BoundDate, Edtf, ParseError, Relation, ValueError, level};
 use record::{Generated, differences, repository, rewriting, write};
-use seeds::edtf_strings;
+use seeds::edtf_inputs;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -288,7 +289,7 @@ fn generated(inputs: &BTreeSet<String>) -> Result<[Generated; 4], Box<dyn Error>
 
 #[test]
 fn the_committed_record_is_what_core_returns() {
-    let files = generated(&edtf_strings().expect("the fixtures read")).expect("the record builds");
+    let files = generated(&edtf_inputs().expect("the fixtures read")).expect("the record builds");
     if rewriting() {
         write(&repository(), &files).expect("the record is writable");
     }
@@ -297,8 +298,30 @@ fn the_committed_record_is_what_core_returns() {
 }
 
 #[test]
+fn every_rule_of_the_reader_is_in_the_record() {
+    let inputs = edtf_inputs().expect("the fixtures read");
+    let readings: Vec<_> = inputs
+        .iter()
+        .filter(|input| Edtf::parse(input).is_ok())
+        .filter_map(|input| edtf_oracle::read(input))
+        .collect();
+    let unused: Vec<_> = edtf_oracle::rules()
+        .filter(|rule| {
+            readings
+                .iter()
+                .all(|reading| reading.read_by(rule).next().is_none())
+        })
+        .map(|rule| rule.name)
+        .collect();
+    assert!(
+        unused.is_empty(),
+        "no accepted input of the record uses {unused:?}"
+    );
+}
+
+#[test]
 fn a_fixture_input_with_no_line_fails_the_check() {
-    let mut inputs = edtf_strings().expect("the fixtures read");
+    let mut inputs = edtf_inputs().expect("the fixtures read");
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("outputs-without-a-line");
     write(&root, &generated(&inputs).expect("the record builds"))
         .expect("the scratch record is writable");
@@ -329,7 +352,7 @@ fn a_fixture_input_with_no_line_fails_the_check() {
 
 #[test]
 fn an_added_input_rewrites_no_line() {
-    let inputs = edtf_strings().expect("the fixtures read");
+    let inputs = edtf_inputs().expect("the fixtures read");
     let before = generated(&inputs).expect("the record builds");
     for added in ["1492-10-12", "1492-02-30"] {
         let mut more = inputs.clone();

@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) the edtf contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The committed fuzz corpus holds every seed the fixtures define (#302).
+//! The committed fuzz corpus holds every seed (#302).
 //!
-//! The EDTF seed set is every string of `tests/fixtures/inputs`, every
-//! example and invalid case of the `LoC` interop corpus, and every example of
-//! ISO 8601 that is EDTF: the inputs the rest of this suite reads. A seed
+//! The EDTF seed set is every input of core's outputs record (#662): the
+//! strings the fixtures define and every qualification of a date. A seed
 //! of the normaliser's target is a text and the options it is read under, in
 //! the form `normalize_input` defines (#558): each EDTF string under the
 //! defaults of each language, and every `input` of the normaliser's outputs
@@ -36,13 +35,12 @@ use std::env;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
 
 use arbitrary::{self, Arbitrary as _, Unstructured};
 use corpus::at;
 use normalize_input::Input;
 use normalize_options::{LANGUAGES, NUMERIC_ORDERS, centuries};
-use seeds::{edtf_strings, iso_examples};
+use seeds::edtf_inputs;
 use serde::Deserialize;
 
 /// Which seed set a fuzz target's corpus must hold.
@@ -64,10 +62,6 @@ const TARGETS: [(&str, Seeds); 3] = [
     ("normalize", Seeds::Prose),
 ];
 
-/// Held while the committed corpus is read or written, so the scratch
-/// tests never copy a corpus the writer is halfway through filling.
-static COMMITTED: Mutex<()> = Mutex::new(());
-
 /// The command that rewrites missing seeds, quoted in every failure.
 const REMEDY: &str = "EDTF_WRITE_FUZZ_CORPUS=1 MISE_ENV=rust mise x -- cargo test \
                       -p edtf-core --test fuzz_corpus";
@@ -75,17 +69,6 @@ const REMEDY: &str = "EDTF_WRITE_FUZZ_CORPUS=1 MISE_ENV=rust mise x -- cargo tes
 /// The committed corpora, one directory per target.
 fn committed_corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus")
-}
-
-/// The EDTF seed set.
-///
-/// # Errors
-///
-/// A fixture cannot be read or does not have its known shape.
-fn edtf_seeds() -> io::Result<BTreeSet<String>> {
-    let mut seeds = edtf_strings()?;
-    seeds.extend(iso_examples()?);
-    Ok(seeds)
 }
 
 /// A line of the normaliser's outputs record: what was read, and not what it
@@ -240,34 +223,25 @@ fn check(corpus: &Path, seeds: &BTreeSet<String>, write: bool) -> io::Result<Res
     })
 }
 
-/// A fresh copy of the committed corpus under the target's scratch space.
+/// A corpus of `seeds` alone under the target's scratch space.
 ///
 /// # Errors
 ///
-/// The committed corpus cannot be read, or the copy cannot be written.
-fn scratch_copy(name: &str) -> io::Result<PathBuf> {
-    let _guard = COMMITTED.lock().unwrap_or_else(PoisonError::into_inner);
+/// The last run's corpus cannot be removed, this one cannot be written, or
+/// two seeds have one name.
+fn scratch_corpus(name: &str, seeds: &BTreeSet<String>) -> io::Result<PathBuf> {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     if root.exists() {
         fs::remove_dir_all(&root).map_err(at(&root))?;
     }
-    for (target, _) in TARGETS {
-        let from = committed_corpus().join(target);
-        let to = root.join(target);
-        fs::create_dir_all(&to).map_err(at(&to))?;
-        for listed in fs::read_dir(&from).map_err(at(&from))? {
-            let entry = listed.map_err(at(&from))?;
-            fs::copy(entry.path(), to.join(entry.file_name())).map_err(at(&entry.path()))?;
-        }
-    }
+    check(&root, seeds, true)?.map_err(io::Error::other)?;
     Ok(root)
 }
 
 #[test]
 fn committed_corpus_holds_every_seed() {
     let write = env::var_os("EDTF_WRITE_FUZZ_CORPUS").is_some_and(|value| value == "1");
-    let seeds = edtf_seeds().expect("the fixtures read");
-    let _guard = COMMITTED.lock().unwrap_or_else(PoisonError::into_inner);
+    let seeds = edtf_inputs().expect("the fixtures read");
     let verdict = check(&committed_corpus(), &seeds, write).expect("the corpus is readable");
     let report = verdict.err().unwrap_or_default();
     assert!(report.is_empty(), "{report}");
@@ -275,8 +249,8 @@ fn committed_corpus_holds_every_seed() {
 
 #[test]
 fn a_deleted_seed_is_named_then_rewritten() {
-    let seeds = edtf_seeds().expect("the fixtures read");
-    let corpus = scratch_copy("fuzz-corpus-deleted").expect("the corpus copies");
+    let seeds = edtf_inputs().expect("the fixtures read");
+    let corpus = scratch_corpus("fuzz-corpus-deleted", &seeds).expect("the corpus is writable");
     let seed = seeds.first().expect("the fixtures define seeds");
     let [(target, _), ..] = TARGETS;
     let dir = corpus.join(target);
@@ -284,32 +258,32 @@ fn a_deleted_seed_is_named_then_rewritten() {
     fs::remove_file(&path).expect("delete one seed file");
 
     let report = check(&corpus, &seeds, false)
-        .expect("the copy is readable")
+        .expect("the corpus is readable")
         .expect_err("a missing seed fails");
     assert!(report.contains(&format!("{seed:?}")), "{report}");
     assert!(report.contains(&dir.display().to_string()), "{report}");
     assert!(report.contains(REMEDY), "{report}");
 
     check(&corpus, &seeds, true)
-        .expect("the copy is writable")
+        .expect("the corpus is writable")
         .expect("the writer restores the seed");
     assert_eq!(fs::read(&path).expect("rewritten seed"), seed.as_bytes());
     check(&corpus, &seeds, false)
-        .expect("the copy is readable")
+        .expect("the corpus is readable")
         .expect("the restored corpus passes");
 }
 
 #[test]
 fn a_taken_name_is_never_overwritten() {
-    let seeds = edtf_seeds().expect("the fixtures read");
-    let corpus = scratch_copy("fuzz-corpus-taken").expect("the corpus copies");
+    let seeds = edtf_inputs().expect("the fixtures read");
+    let corpus = scratch_corpus("fuzz-corpus-taken", &seeds).expect("the corpus is writable");
     let seed = seeds.first().expect("the fixtures define seeds");
     let [(target, _), ..] = TARGETS;
     let path = seed_path(&corpus.join(target), seed.as_bytes());
     fs::write(&path, "not the seed").expect("plant other bytes");
 
     let report = check(&corpus, &seeds, true)
-        .expect("the copy is readable")
+        .expect("the corpus is readable")
         .expect_err("a taken name fails");
     assert!(report.contains(&path.display().to_string()), "{report}");
     assert!(report.contains("not the seed"), "{report}");
