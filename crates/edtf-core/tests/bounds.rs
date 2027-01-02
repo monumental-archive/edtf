@@ -109,6 +109,30 @@ fn a_season_is_bounded_by_its_year() {
 }
 
 #[test]
+fn a_date_under_open_years_is_bounded_by_them() {
+    assert_bounds("1950S2-04-12", "1900-04-12", "1999-04-12");
+    // Only leap years have the day, and 1900 is none.
+    assert_bounds("1950S2-02-29", "1904-02-29", "1996-02-29");
+    assert_bounds("1950S2-24", "1900-01-01", "1999-12-31");
+    assert_bounds("Y12345-04", "12345-04-01", "12345-04-30");
+    assert_bounds("Y-17E7-02", "-170000000-02-01", "-170000000-02-29");
+    // `Y12S1` is 10 to 19, and so is its canonical form.
+    assert_bounds("Y12S1", "0010-01-01", "0019-12-31");
+    assert_bounds("0012S3", "0010-01-01", "0019-12-31");
+}
+
+#[test]
+fn a_negative_year_is_bounded_before_year_zero() {
+    assert_bounds("-0050S2", "-0099-01-01", "-0001-12-31");
+    assert_bounds("-0001S1", "-0999-01-01", "-0001-12-31");
+    assert_bounds("-0009S3", "-0009-01-01", "-0001-12-31");
+    assert_bounds("-0150S2", "-0199-01-01", "-0100-12-31");
+    assert_bounds("-0050S2-04-12", "-0099-04-12", "-0001-04-12");
+    // Without the sign, year zero is a year.
+    assert_bounds("0050S2", "0000-01-01", "0099-12-31");
+}
+
+#[test]
 fn significant_digit_bounds() {
     assert_bounds("1950S2", "1900-01-01", "1999-12-31");
     assert_bounds("1950S4", "1950-01-01", "1950-12-31");

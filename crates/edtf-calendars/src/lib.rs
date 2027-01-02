@@ -37,8 +37,8 @@
 //!   an EDTF interval from the first to the last Gregorian day — never a
 //!   silently "converted" year.
 //! - **Every value is EDTF**: [`convert`] builds its result through
-//!   `edtf-core`'s constructors and refuses one EDTF cannot spell (a
-//!   Gregorian day outside the years −9999 to 9999) with
+//!   `edtf-core`'s constructors, each day under a four-digit year, and refuses
+//!   a Gregorian day outside the years −9999 to 9999 with
 //!   [`CalendarError::OutOfRange`]. [`parse_julian`] reads the text forms
 //!   `Y`, `Y-MM` and `Y-MM-DD`.
 //! - **Every [`JulianDate`] is a real day**: [`JulianDate::new`] is the one way
@@ -97,12 +97,11 @@ pub enum CalendarError {
     /// day given without a month), or a text read as a [`JulianDate`] under
     /// the `serde` feature gives no month or no day.
     InvalidDate,
-    /// The result has no EDTF spelling, or does not fit the numeric range
-    /// this library computes with: [`convert`] refuses a Gregorian day
-    /// outside the years −9999 to 9999, because a year past them needs
-    /// EDTF's `Y` form, which carries no month or day (ISO 8601-2
-    /// §4.7.2); [`parse_julian`] refuses a year too large for `i64`; and
-    /// the day arithmetic refuses a converted year past `i64`.
+    /// The result is past the years this library writes or computes with:
+    /// [`convert`] refuses a Gregorian day outside the years −9999 to 9999,
+    /// because it writes a day under a four-digit year alone; [`parse_julian`]
+    /// refuses a year too large for `i64`; and the day arithmetic refuses a
+    /// converted year past `i64`.
     OutOfRange,
 }
 
@@ -404,13 +403,15 @@ pub fn parse_julian(input: &str) -> Result<(i64, Option<u8>, Option<u8>), Calend
     Ok((year, month, day))
 }
 
-/// The EDTF date naming the Gregorian day `day`, or `None` when EDTF has no
-/// spelling for it.
+/// The EDTF date naming the Gregorian day `day`, or `None` outside the years
+/// −9999 to 9999, which four digits cannot write.
 ///
-/// Built through `edtf-core`'s constructors. A year past ±9999 takes the
-/// `Y` form, and [`Date::new`] refuses it a month. That refusal (or the
-/// year range, D30) is the only one a real Gregorian day can meet.
+/// Built through `edtf-core`'s constructors, which refuse no real Gregorian
+/// day of those years.
 fn edtf_date(day: BoundDate) -> Option<Date> {
+    if !(-9999..=9999).contains(&day.year()) {
+        return None;
+    }
     Date::new(
         Year::from_value(day.year()).ok()?,
         Some(DateField::from_value(day.month()).ok()?),
@@ -449,7 +450,7 @@ fn convert_day(year: i64, month: u8, day: u8) -> Result<Date, CalendarError> {
 /// use edtf_calendars::{CalendarError, convert};
 ///
 /// assert_eq!(convert(1917, Some(10), Some(25)).unwrap().to_string(), "1917-11-07");
-/// // Julian 31 December 9999 is Gregorian 13 March 10000: no EDTF spelling.
+/// // Julian 31 December 9999 is Gregorian 13 March 10000: past four digits.
 /// assert_eq!(convert(9999, Some(12), Some(31)), Err(CalendarError::OutOfRange));
 /// ```
 ///
@@ -457,8 +458,7 @@ fn convert_day(year: i64, month: u8, day: u8) -> Result<Date, CalendarError> {
 ///
 /// [`CalendarError::InvalidDate`] when the parts are not a real Julian
 /// calendar day, month or year; [`CalendarError::OutOfRange`] when a
-/// Gregorian day of the result falls outside the years −9999 to 9999,
-/// which EDTF cannot spell with a month and day.
+/// Gregorian day of the result falls outside the years −9999 to 9999.
 pub fn convert(year: i64, month: Option<u8>, day: Option<u8>) -> Result<Edtf, CalendarError> {
     let (first, last) = match (month, day) {
         (Some(of_month), Some(of_day)) => {

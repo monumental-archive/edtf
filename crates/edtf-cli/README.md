@@ -10,7 +10,7 @@ Command-line EDTF (ISO 8601-2:2019 Annex A) toolbox over `edtf-core`:
   `level` is that of the value's canonical form.
 - `relation` — three-valued temporal relations between two expressions.
 - `from-julian` — proleptic Julian (Old Style) → Gregorian EDTF via
-  `edtf-calendars`; a result EDTF cannot spell is refused.
+  `edtf-calendars`; a result outside the years −9999 to 9999 is refused.
 - `normalize` — prose dates → EDTF via `edtf-normalize`, one JSON object
   per input: `normalized`, `ambiguous` with every reading, or `noMatch`.
   It exits non-zero if any input is a `noMatch`.

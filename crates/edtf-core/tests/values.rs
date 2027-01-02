@@ -254,6 +254,33 @@ fn significant_digit_year_sweeps_its_denoted_range() {
     assert_eq!(years.last().map(String::as_str), Some("1999"));
 }
 
+/// A date, or a date and time, under such a year has a value in each of its
+/// years that has the day (D11, D26), and a negative year has none at zero.
+#[test]
+fn a_date_under_open_years_has_a_value_in_each() {
+    assert_values(
+        "-0009S3",
+        &[
+            "-0009", "-0008", "-0007", "-0006", "-0005", "-0004", "-0003", "-0002", "-0001",
+        ],
+    );
+    assert_values("1900S3-02-29", &["1904-02-29", "1908-02-29"]);
+    assert_values(
+        "-0002S3-02-29T10:00:00",
+        &["-0008-02-29T10:00:00", "-0004-02-29T10:00:00"],
+    );
+    assert_values("?1950S4-04", &["1950?-04"]);
+    assert_values("Y12345-04-12", &["Y12345-04-12"]);
+    assert_values(
+        "Y12345-04..Y12345-06",
+        &["Y12345-04", "Y12345-05", "Y12345-06"],
+    );
+    assert_values(
+        "{Y12345-12..Y12346-02}",
+        &["Y12345-12", "Y12346-01", "Y12346-02"],
+    );
+}
+
 #[test]
 fn full_precision_significant_year_is_a_single_value() {
     assert_values("1950S4", &["1950"]);
@@ -336,6 +363,7 @@ fn a_range_between_anything_but_two_single_values_is_not_enumerable() {
         "[2001-21..2001-23]",
         "[1985..1990-05]",
         "[1950S2..2000]",
+        "[1950S2-04..1960-04]",
         "[1985-04-12T23:20:30..1985-04-13T01:00:00]",
         // One end is enough, whichever it is.
         "{1670?..1672}",

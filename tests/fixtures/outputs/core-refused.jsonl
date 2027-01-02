@@ -7,5 +7,5 @@
 {"input":"1985-1","error":"invalid EDTF at offset 5: month must be two digits (or X)"}
 {"input":"1985-13","error":"invalid EDTF at offset 5: month must be 01-12 or a sub-year code 21-41"}
 {"input":"2004-20","error":"invalid EDTF at offset 5: month must be 01-12 or a sub-year code 21-41"}
-{"input":"20050924T100000","error":"invalid EDTF at offset 0: date-times require a complete YYYY-MM-DD date"}
+{"input":"20050924T100000","error":"invalid EDTF at offset 4: expected '-' before month"}
 {"input":"hello","error":"invalid EDTF at offset 0: year must have exactly four digits (or X)"}

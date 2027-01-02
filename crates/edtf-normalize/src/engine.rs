@@ -125,7 +125,8 @@ fn checked(date: Result<Date, ValueError>) -> Expr {
     date.map_or(Expr::Impossible, Expr::Date)
 }
 
-/// A four-digit `Year` for `year`, or `None` outside the standard range.
+/// A four-digit `Year` for `year`, or `None` outside the standard range: the
+/// year of every month and day the normaliser writes (N8).
 fn year_of(year: i64) -> Option<Year> {
     if !(-9999..=9999).contains(&year) {
         return None;
@@ -1366,13 +1367,18 @@ fn carried(like: &Date, q: Qualifier) -> Qualifier {
 }
 
 /// `bound` cut to the precision of `like`, its year in the form its value
-/// takes (`year_any`), carrying `like`'s qualifier and `q`.
+/// takes (`year_any`), carrying `like`'s qualifier and `q`. `None` is a month
+/// or a day in a year beyond ±9999 (N8).
 fn cut(bound: BoundDate, like: &Date, q: Qualifier) -> Option<Date> {
-    let year = year_any(bound.year())?;
-    let (month, day) = match (like.month(), like.day()) {
-        (None, _) => (None, None),
-        (Some(_), None) => (Some(DateField::from_value(bound.month()).ok()?), None),
+    let (year, month, day) = match (like.month(), like.day()) {
+        (None, _) => (year_any(bound.year())?, None, None),
+        (Some(_), None) => (
+            year_of(bound.year())?,
+            Some(DateField::from_value(bound.month()).ok()?),
+            None,
+        ),
         (Some(_), Some(_)) => (
+            year_of(bound.year())?,
             Some(DateField::from_value(bound.month()).ok()?),
             Some(DateField::from_value(bound.day()).ok()?),
         ),
@@ -1733,7 +1739,7 @@ fn distribute_year(dates: &mut [(&mut Expr, &mut Vec<Note>)]) -> Option<()> {
     if n_masked == 0 || n_masked == dates.len() {
         return Some(());
     }
-    let mut stated: Option<(i64, YearKind)> = None;
+    let mut stated: Option<i64> = None;
     for (e, _) in &*dates {
         if masked(e) {
             continue;
@@ -1741,19 +1747,21 @@ fn distribute_year(dates: &mut [(&mut Expr, &mut Vec<Note>)]) -> Option<()> {
         let Expr::Date(d) = e else { continue };
         let v = d.year().exact()?;
         match stated {
-            None => stated = Some((v, d.year().kind())),
-            Some((s, _)) if s == v => {}
+            None => stated = Some(v),
+            Some(s) if s == v => {}
             Some(_) => return None,
         }
     }
-    let (_, kind) = stated?;
+    let year = year_of(stated?);
     for (e, n) in &mut *dates {
         let Expr::Date(d) = e else { continue };
         if year_less(d) {
             // The stated year can make the date impossible: February 29
-            // in a common year (N14).
-            let year = Year::new(kind).ok()?.with_qualifier(d.year().qualifier());
-            **e = checked(Date::new(year, d.month(), d.day()));
+            // in a common year (N14), or a year beyond ±9999.
+            **e = year.map_or(Expr::Impossible, |written| {
+                let qualified = written.with_qualifier(d.year().qualifier());
+                checked(Date::new(qualified, d.month(), d.day()))
+            });
             n.retain(|note| *note != Note::MissingYearMasked);
             n.push(Note::EndpointYearDistributed);
         }

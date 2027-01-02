@@ -12,7 +12,8 @@
 //! - unspecified digits denote their valid completions (§9.2.2 Example 6:
 //!   `1560-X2` is "either February or December");
 //! - significant-digit years denote a swept year range (§4.4.3: `1950S2` is
-//!   some year 1900–1999).
+//!   some year 1900–1999), and a date or a date and time under one sweeps the
+//!   same years.
 //!
 //! Everything else is a singleton (a concrete date, datetime, season or
 //! `Y`-year yields itself, verbatim) or [`Unenumerable`]: intervals denote
@@ -34,14 +35,13 @@ use alloc::{
 use core::{
     error::Error,
     fmt::{self, Display, Formatter},
-    ops::RangeInclusive,
 };
 
 use crate::{
-    bounds::{BoundDate, day_candidates_of, month_candidates_of},
+    bounds::{BoundDate, Years, day_candidates_of, month_candidates_of},
     types::{
         Date, DateField, DateTime, Edtf, Precision, RangeItem, RangeOperand, RangeSpan, SetElement,
-        ValueError, Year, YearKind,
+        Time, ValueError, Year,
     },
 };
 
@@ -125,7 +125,7 @@ impl Edtf {
     pub fn values(&self) -> Result<Values, Unenumerable> {
         let state = match self {
             Self::Interval(_) => return Err(Unenumerable::Interval),
-            Self::DateTime(dt) => State::One(ElementValues::DateTime(Some(*dt))),
+            Self::DateTime(dt) => State::One(ElementValues::of_datetime(dt)),
             Self::Date(d) => State::One(ElementValues::Date(DateValues::new(d))),
             Self::Set(s) => {
                 let queue: Result<VecDeque<_>, _> =
@@ -179,8 +179,8 @@ impl Iterator for Values {
 enum ElementValues {
     /// A date element, masked or concrete.
     Date(DateValues),
-    /// A date-time element: itself, once.
-    DateTime(Option<DateTime>),
+    /// A date-time element: its time on each value of its date.
+    DateTime(DateValues, Time),
     /// A range element, walked endpoint to endpoint.
     Range(RangeWalk),
 }
@@ -190,10 +190,15 @@ impl ElementValues {
     fn new(element: &SetElement) -> Result<Self, Unenumerable> {
         match element {
             SetElement::Date(d) => Ok(Self::Date(DateValues::new(d))),
-            SetElement::DateTime(dt) => Ok(Self::DateTime(Some(*dt))),
+            SetElement::DateTime(dt) => Ok(Self::of_datetime(dt)),
             SetElement::Interval(_) => Err(Unenumerable::Interval),
             SetElement::Range(item) => Self::of_item(item),
         }
+    }
+
+    /// Build a walker for one date-time.
+    fn of_datetime(dt: &DateTime) -> Self {
+        Self::DateTime(DateValues::new(&dt.date()), dt.time())
     }
 
     /// Build a walker for one item of range notation, or say why it has
@@ -213,7 +218,9 @@ impl ElementValues {
     fn next(&mut self) -> Option<Edtf> {
         match self {
             Self::Date(walk) => walk.next().map(Edtf::Date),
-            Self::DateTime(written) => written.take().map(Edtf::DateTime),
+            Self::DateTime(walk, time) => walk
+                .next()
+                .map(|date| Edtf::DateTime(built(DateTime::new(date, *time)))),
             Self::Range(walk) => walk.next().map(Edtf::Date),
         }
     }
@@ -232,7 +239,7 @@ fn built<T>(value: Result<T, ValueError>) -> T {
 /// The date these numbers spell, at the precision of `source` and with each
 /// component carrying its counterpart's qualifier there (D28). The year
 /// takes its canonical form: four digits within ±9999 (D2: `-0000` cannot
-/// arise — the value would be 0), `Y`-prefixed beyond (D1).
+/// arise — the value would be 0), `Y`-prefixed beyond (§4.7.2).
 fn concrete_date(source: &Date, year: i64, month: Option<u8>, day: Option<u8>) -> Date {
     let field = |value: Option<u8>, slot: Option<DateField>| {
         value
@@ -249,29 +256,18 @@ fn concrete_date(source: &Date, year: i64, month: Option<u8>, day: Option<u8>) -
 /// Values of a single (possibly masked or significant-digit) date.
 #[derive(Debug, Clone)]
 enum DateValues {
-    /// Fully specified: yields itself, verbatim, once.
+    /// One value: yields itself, verbatim, once.
     Singleton(Option<Date>),
-    /// `S`-suffix year sweep (§4.4.3), ascending, year precision.
-    Sweep {
-        /// The date as written.
-        source: Date,
-        /// The years still to yield.
-        years: RangeInclusive<i64>,
-    },
-    /// Unspecified digits: valid completions in ascending calendar order.
-    Masked(Masked),
+    /// Unspecified digits or an `S` suffix: valid completions in ascending
+    /// calendar order.
+    Completions(Completions),
 }
 
 impl DateValues {
     /// Build a walker for one date.
     fn new(d: &Date) -> Self {
-        if d.year().significant_digits().is_some() {
-            Self::Sweep {
-                source: *d,
-                years: years_of(d),
-            }
-        } else if d.has_unspecified() {
-            Self::Masked(Masked::new(d))
+        if d.has_unspecified() || d.year().significant_digits().is_some() {
+            Self::Completions(Completions::new(d))
         } else {
             Self::Singleton(Some(*d))
         }
@@ -281,33 +277,27 @@ impl DateValues {
     fn next(&mut self) -> Option<Date> {
         match self {
             Self::Singleton(d) => d.take(),
-            Self::Sweep { source, years } => Some(concrete_date(source, years.next()?, None, None)),
-            Self::Masked(walk) => walk.next(),
+            Self::Completions(walk) => walk.next(),
         }
     }
 }
 
-/// The years a date's earliest and latest days span.
-const fn years_of(d: &Date) -> RangeInclusive<i64> {
-    let (earliest, latest) = d.span();
-    earliest.year()..=latest.year()
-}
-
-/// Walk over the valid completions of a masked date: years ascend, months
-/// ascend within each year and days within each month. Validation (D11)
-/// guarantees at least one completion overall; a masked negative year never
-/// completes to `-0000` (D2) and masked months draw from 01–12 only (D14).
+/// Walk over the valid completions of a date: years ascend, months ascend
+/// within each year and days within each month. Validation (D11) guarantees
+/// at least one completion overall; a negative year never completes to
+/// `-0000` (D2) and masked months draw from 01–12 only (D14).
 ///
 /// A month or day the date does not have is a slot with one completion,
 /// its absence, so one walk serves every precision.
 #[derive(Debug, Clone)]
-struct Masked {
-    /// The masked date.
-    mask: Date,
-    /// The year being walked.
+struct Completions {
+    /// The date as written.
+    source: Date,
+    /// The years still to walk.
+    years: Years,
+    /// The year being walked. Before the first there is none, and no day to
+    /// try in it.
     year: i64,
-    /// The years not yet tried against the mask.
-    years: RangeInclusive<i64>,
     /// The months still to walk in `year`.
     months: vec::IntoIter<Option<u8>>,
     /// The month being walked.
@@ -316,14 +306,13 @@ struct Masked {
     days: vec::IntoIter<Option<u8>>,
 }
 
-impl Masked {
-    /// Build the walk for a masked date, before its first year.
+impl Completions {
+    /// Build the walk for a date, before its first year.
     fn new(d: &Date) -> Self {
-        let years = years_of(d);
         Self {
-            mask: *d,
-            year: *years.start(),
-            years,
+            source: *d,
+            years: Years::of(&d.year()),
+            year: 0,
             months: Vec::new().into_iter(),
             month: None,
             days: Vec::new().into_iter(),
@@ -335,15 +324,15 @@ impl Masked {
         loop {
             let (year, month) = (self.year, self.month);
             if let Some(day) = self.days.find(|day| in_calendar(year, month, *day)) {
-                return Some(concrete_date(&self.mask, year, month, day));
+                return Some(concrete_date(&self.source, year, month, day));
             }
             if let Some(next) = self.months.next() {
                 self.month = next;
-                self.days = slot_values(self.mask.day(), |f| day_candidates_of(f).collect());
+                self.days = slot_values(self.source.day(), |f| day_candidates_of(f).collect());
             } else {
-                let mask = self.mask.year();
-                self.year = self.years.find(|candidate| completes(*candidate, &mask))?;
-                self.months = slot_values(self.mask.month(), |f| month_candidates_of(f).collect());
+                self.year = self.years.next()?;
+                self.months =
+                    slot_values(self.source.month(), |f| month_candidates_of(f).collect());
             }
         }
     }
@@ -355,27 +344,6 @@ fn in_calendar(year: i64, month: Option<u8>, day: Option<u8>) -> bool {
     month
         .zip(day)
         .is_none_or(|(m, d)| BoundDate::new(year, m, d).is_ok())
-}
-
-/// Whether a year has every digit `mask` specifies. The years of a mask's span
-/// have its sign.
-fn completes(year: i64, mask: &Year) -> bool {
-    match (built(Year::from_value(year)).kind(), mask.kind()) {
-        (
-            YearKind::Standard {
-                digits,
-                negative: _,
-            },
-            YearKind::Standard {
-                digits: pattern,
-                negative: _,
-            },
-        ) => digits
-            .iter()
-            .zip(pattern)
-            .all(|(digit, specified)| specified.is_none() || *digit == specified),
-        _ => false,
-    }
 }
 
 /// The values a month or day slot takes, ascending. A slot the date does

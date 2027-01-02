@@ -46,6 +46,7 @@ BEGIN
     ASSERT edtf_level('156X-12-25') = 2, 'level 2';
     ASSERT edtf_level('?1985') = 2, 'level of the text, not of its value';
     ASSERT edtf_level(edtf_canonical('?1985')) = 1, 'level of the value';
+    ASSERT edtf_level('Y1985') = 1, 'the Y is a feature of the text';
     ASSERT edtf_level('junk') IS NULL, 'level of an invalid expression is NULL';
 
     -- edtf_canonical -----------------------------------------------------

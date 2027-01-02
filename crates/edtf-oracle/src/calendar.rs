@@ -38,11 +38,6 @@ fn year(text: &str) -> Year {
     }
 }
 
-/// Whether the year has more than four digits (D1).
-pub(crate) fn is_beyond_four_digits(text: &str) -> bool {
-    year(text).digits.len() > 4
-}
-
 /// Whether the year has at most 18 digits (D30).
 pub(crate) fn is_in_range(text: &str) -> bool {
     year(text).digits.len() <= 18
@@ -58,8 +53,8 @@ pub(crate) fn has_its_significant_digits(text: &str) -> bool {
 
 /// The years the text admits, as magnitudes in order from either end: each
 /// `X` is any digit, and so is each digit that is not significant, counted
-/// from the left (4.4.3, D19). An `X` after a sign never makes `-0000`, which
-/// is no year (D2).
+/// from the left (4.4.3, D19). None makes `-0000` after a sign: a negative
+/// year is before year zero (4.4.1.2, D2).
 fn magnitudes(written: &Year) -> Option<impl DoubleEndedIterator<Item = i64> + Clone> {
     let kept = written.significant.unwrap_or(written.digits.len());
     let pattern: String = (0..)
@@ -68,8 +63,8 @@ fn magnitudes(written: &Year) -> Option<impl DoubleEndedIterator<Item = i64> + C
         .collect();
     let first = pattern.replace('X', "0").parse().ok()?;
     let last = pattern.replace('X', "9").parse().ok()?;
-    let no_zero = written.negative && written.digits.contains('X');
-    Some((first..=last).filter(move |value| fits(&pattern, *value) && !(no_zero && *value == 0)))
+    let negative = written.negative;
+    Some((first..=last).filter(move |value| fits(&pattern, *value) && !(negative && *value == 0)))
 }
 
 /// Whether the digits of `value` are those of `pattern`, whose `X` is any.
@@ -120,14 +115,12 @@ const fn grouping(code: i64) -> Option<(i64, i64)> {
 fn components(text: &str) -> (Year, Option<String>, Option<String>) {
     let date = text.split_once('T').map_or(text, |(date, _)| date);
     let plain = date.replace(['?', '~', '%'], "");
-    if plain.starts_with('Y') {
-        return (year(&plain), None, None);
-    }
-    // The first character is a digit, an `X` or the sign of the year.
-    let (sign, unsigned) = plain.split_at(plain.len().min(1));
+    // A hyphen before the year's first digit is its sign.
+    let unsigned = plain.trim_start_matches(['Y', '-']);
+    let lead = plain.strip_suffix(unsigned).unwrap_or_default();
     let mut parts = unsigned.split('-').map(str::to_owned);
     let first = parts.next().unwrap_or_default();
-    (year(&format!("{sign}{first}")), parts.next(), parts.next())
+    (year(&format!("{lead}{first}")), parts.next(), parts.next())
 }
 
 /// The first and last day within one year that the month and day admit.
@@ -149,9 +142,11 @@ fn within(year: i64, month: Option<&str>, day: Option<&str>) -> Option<(Day, Day
 }
 
 /// The first and last day `text`, a date or a date and time, can be on;
-/// `None` where no completion of its unspecified digits is a day.
+/// `None` where no completion of its open digits is a day.
 fn span(text: &str) -> Option<(Day, Day)> {
     let (written, month, day) = components(text);
+    // What a leap year lacks, every year lacks: 10^17 of them may be open.
+    within(4, month.as_deref(), day.as_deref())?;
     let sign = if written.negative { -1 } else { 1 };
     let days = |magnitude: i64| {
         within(
@@ -166,30 +161,9 @@ fn span(text: &str) -> Option<(Day, Day)> {
     Some((least.0.min(greatest.0), least.1.max(greatest.1)))
 }
 
-/// The day `text` writes, where it writes one with no unspecified digit.
-fn written_day(text: &str) -> Option<Day> {
-    let (written, month, day) = components(text);
-    Some((
-        written.digits.parse().ok()?,
-        month?.parse().ok()?,
-        day?.parse().ok()?,
-    ))
-}
-
-/// Whether the month has the day, in its longest year (Table 1).
-pub(crate) fn is_in_month(text: &str) -> bool {
-    written_day(text).is_none_or(|(_, month, day)| day <= length(month, true))
-}
-
-/// Whether the day is no 29 February of a common year (3.1.1.21). A year and
-/// its negative are both leap years or neither.
-pub(crate) fn is_in_year(text: &str) -> bool {
-    written_day(text).is_none_or(|(year, month, day)| (month, day) != (2, 29) || is_leap(year))
-}
-
-/// Whether some completion of its unspecified digits is a day (D11).
-pub(crate) fn has_a_completion(text: &str) -> bool {
-    !text.contains('X') || span(text).is_some()
+/// Whether the date, in some completion of its open digits, is a day (D11).
+pub(crate) fn is_a_day(text: &str) -> bool {
+    span(text).is_some()
 }
 
 /// Whether the end can be as late as the start (D18), by days (D23). `text`

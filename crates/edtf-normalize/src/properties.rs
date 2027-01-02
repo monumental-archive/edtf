@@ -1640,13 +1640,15 @@ pub struct SharedYearObservation {
 
 /// What a list of `dates` gives with `year` written on each that has none.
 ///
-/// A year can make one of them impossible: 29 February in a common year.
+/// A year can make one of them impossible: 29 February in a common year, or
+/// any month in a year beyond four digits (N8).
 fn with_year(dates: &[Date], year: i64) -> Answer {
     let written: Option<Vec<SetElement>> = dates
         .iter()
         .map(|date| {
             if month_without_year(date) {
-                let stated = Year::from_value(year).ok()?;
+                let four_digits = (-9999..=9999).contains(&year).then_some(year)?;
+                let stated = Year::from_value(four_digits).ok()?;
                 Date::new(stated, date.month(), date.day()).ok()
             } else {
                 Some(*date)
@@ -2611,7 +2613,7 @@ mod planted {
 
     #[test]
     fn an_operand_with_no_successor_form_composes() {
-        // No month or day has a form in a year beyond four digits (N8).
+        // No month or day is written in a year beyond four digits (N8).
         for operand in [
             "9999-12",
             "9999-12-31",

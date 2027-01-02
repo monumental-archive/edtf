@@ -83,7 +83,7 @@ COMMANDS:
         EDTF; input Y, Y-MM or Y-MM-DD (astronomical years). Year/month
         precision prints an interval, never a bare 'converted' year \u{2014}
         Julian 1917 is 1917-01-14/1918-01-13. A result outside the
-        Gregorian years -9999 to 9999 has no EDTF spelling and is refused
+        Gregorian years -9999 to 9999 is refused
     normalize    read prose dates ('circa 1920'); print one JSON object
         per input: normalized, ambiguous (every reading) or noMatch;
         exit 0 only if no input is a noMatch

@@ -192,29 +192,55 @@ fn a_negative_year_has_unspecified_digits() {
 #[test]
 fn a_year_is_in_range() {
     assert_read(&["Y10000", "Y-10000", "Y1E4", "Y999999999999999999", "Y1E17"]);
-    assert_refused(&["Y9999", "Y1985", "Y1E3", "Y0", "Y-0", "Y012345", "Y"]);
+    // 4.7.2 recommends four digits for these, and does not refuse them.
+    assert_read(&["Y9999", "Y1985", "Y-1985", "Y1E3", "Y1"]);
+    assert_refused(&["Y0", "Y-0", "Y012345", "Y"]);
     assert_refused(&["Y1000000000000000000", "Y1E18", "Y10E17", "Y1E19", "Y1E"]);
-    assert_refused(&["12345", "-12345", "-0000", "Y12345-04"]);
-    // D20 is of the significand alone.
-    assert_read(&["Y17000E0", "Y17000E00", "Y17E07"]);
-    assert_refused(&["Y017E7"]);
+    assert_refused(&["12345", "-12345", "-0000"]);
+    // An exponent is a positive integer, and no zero leads it (4.4.2).
+    assert_refused(&["Y17000E0", "Y17000E00", "Y17E07", "Y017E7"]);
 }
 
-/// D1: a letter-prefixed year is qualified at its right, and not at its left.
+/// 4.7.2, 4.7.3 and 4.7.4 each define the year component: it is qualified on
+/// either side (4.5), and a month and a day follow it.
 #[test]
-fn a_prefixed_year_is_qualified_at_its_right() {
-    for text in ["Y17000?", "Y17E7?", "Y17000S2?", "Y17E7S2?", "Y17000"] {
-        assert!(is_read_by(text, &grammar::PREFIXED_YEAR_ALONE), "{text:?}");
+fn each_form_of_a_year_is_the_year_component() {
+    for (texts, of) in [
+        (["Y17000?", "Y12345-04", "Y12345-04-12", "Y-12345-21"], 1),
+        (["Y17E7?", "Y17E7-04", "1950S2-04-12", "1950S2-33"], 2),
+        (["?Y17000", "~Y17000?", "?Y17E7S2", "?Y17000-04"], 2),
+        (["Y17000?-04", "Y17000-04?-12", "1950S2-~04", "Y17E7-XX"], 2),
+        (["Y12345-XX", "Y12345-04-XX", "Y12345-XX-XX", "Y1985-24"], 1),
+    ] {
+        for text in texts {
+            assert_eq!(level(text), Some(of), "{text:?}");
+        }
     }
-    assert_refused(&["?Y17000", "~Y17000?", "?Y17E7", "?Y17000S2", "?Y17E7S2"]);
+    assert_eq!(level("Y12345-04-12T23:20:30"), Some(1));
+    assert_eq!(level("1950S2-04-12T23:20:30"), Some(2));
+    // A date under open digits has a completion (D11).
+    assert_read(&["1950S2-02-29", "Y20000-02-29", "Y9E17S1-02-29"]);
+    assert_refused(&["1900S4-02-29", "Y12345-02-29", "Y12345-02-30"]);
+    assert_refused(&["Y9E17S1-02-30", "Y9E17S1-02-3X", "19XXS2-04"]);
+    assert_read(&["Y12345-04-12/Y12346", "Y12345-04..Y12346-02"]);
+    assert_refused(&["Y12346/Y12345-12", "Y12345-04..Y12345-03"]);
+}
+
+/// The years of a negative year end before year zero (4.4.1.2), where its
+/// count of significant digits leaves every digit but zeros open.
+#[test]
+fn a_negative_year_ends_before_year_zero() {
+    assert_read(&["-0099/-0050S2", "-0050S2/-0099", "-0050S2/0000"]);
+    assert_refused(&["0000/-0050S2", "0000/-0009S3", "-0000S2"]);
+    assert_read(&["0000/0050S2", "0050S2/0000"]);
 }
 
 #[test]
 fn significant_digits_are_within_the_year() {
-    assert_read(&["1950S1", "1950S4", "1950S04", "-1985S2", "Y12345S5"]);
+    assert_read(&["1950S1", "1950S4", "-1985S2", "Y12345S5"]);
     assert_read(&["Y17E7S9", "Y100000000000000000S18", "0000S2"]);
     assert_refused(&[
-        "1950S0", "1950S5", "1950S", "Y12345S6", "Y17E7S10", "1950S14",
+        "1950S0", "1950S04", "1950S5", "1950S", "Y12345S6", "Y17E7S10", "1950S14",
     ]);
 }
 
@@ -257,6 +283,8 @@ fn a_leap_second_ends_a_day_of_utc() {
     assert_read(&["1985-04-12T19:59:60-04:00", "1985-04-12T05:29:60+05:30"]);
     assert_read(&["1985-04-12T00:59:60+01", "1985-04-12T22:59:60-01"]);
     assert_read(&["1985-04-12T23:59:60", "1985-04-12T12:00:60"]);
+    assert_read(&["Y12345-04-12T23:59:60Z"]);
+    assert_refused(&["Y12345-04-12T12:00:60Z"]);
     assert_refused(&["1985-04-12T12:00:60Z", "1985-04-12T23:58:60Z"]);
     assert_refused(&["1985-04-12T12:00:60+01:00", "1985-04-12T23:59:60+01:00"]);
     assert_refused(&["1985-04-12T23:59:60-01", "1985-04-12T00:59:60-01"]);
@@ -367,6 +395,9 @@ fn a_range_applies_to_any_date() {
         "[1985?..1990]",
         "[2001-21..2001-23]",
         "[1950S2..1990]",
+        "[1950S4-04..1990-01]",
+        "Y12345-04-12T23:20:30..Y12346-02",
+        "1985..Y17E7-04-12T23:20:30Z",
         "[1985-04-12T23:20:30..1990-01-01]",
         "1985-04-12T23:20:30..",
         "..1985-04-12T23:20:30Z",
@@ -374,6 +405,7 @@ fn a_range_applies_to_any_date() {
         assert_eq!(level(text), Some(2), "{text:?}");
     }
     assert_refused(&["[1985/1990..2000]", "[1985..1990/2000]", "[1990..198X]"]);
+    assert_refused(&["Y12345-04-12T23:20:30..Y12345-04-11"]);
 }
 
 /// A time of day is on its day, whatever its shift, and two on one day are

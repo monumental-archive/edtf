@@ -7,7 +7,8 @@
 
 use edtf_core::{
     Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Precision, Qualifier, Range,
-    RangeSpan, Set, SetKind, Time, TimeShift, ValueError, Year, YearKind, is_valid, level,
+    RangeSpan, Relation, Set, SetKind, Time, TimeShift, ValueError, Year, YearKind, is_valid,
+    level,
 };
 
 fn assert_level(input: &str, want: u8) {
@@ -265,9 +266,6 @@ fn a_bare_range_answers_for_the_marks_of_its_items() {
 
 #[test]
 fn decisions() {
-    assert_invalid("Y1985"); // D1: Y-form needs |year| > 9999
-    assert_invalid("Y-1985");
-    assert_invalid("Y12E2"); // D1: resolves to 1200
     assert_invalid("-0000"); // D2
     assert_invalid("../.."); // D6: no dated endpoint
     assert_invalid("/");
@@ -280,7 +278,6 @@ fn decisions() {
     assert_invalid("-12345"); // D13: >4-digit negative needs Y-form
     assert!(is_valid("-1985-04-12")); // D17: negative year with month/day
     assert_level("-1985-04-12", 1);
-    assert_invalid("Y20000-04"); // Y-years are year-only
 
     // D20: no leading zeros in Y-year significands. Found by cargo-fuzz:
     // "Y08470847E1S9" used to parse with a 9-digit S-budget, then its
@@ -301,6 +298,146 @@ fn decisions() {
     assert_invalid("y17e7");
     assert_invalid("1950s2");
     assert_invalid("1985-04-12t23:20:30z");
+}
+
+/// What `input` prints as, and whether that text parses to the same value.
+fn canonical(input: &str) -> Option<(String, bool)> {
+    let value = Edtf::parse(input).ok()?;
+    let text = value.to_string();
+    let same = Edtf::parse(&text).is_ok_and(|reparsed| reparsed == value);
+    Some((text, same))
+}
+
+/// Assert `input` prints as `text`, and is the value `text` parses to.
+fn assert_canonical(input: &str, text: &str) {
+    assert_eq!(canonical(input), Some((text.to_owned(), true)), "{input:?}");
+}
+
+/// The level of `input` as a text, and of its value.
+fn levels(input: &str) -> Option<(u8, u8)> {
+    level(input).zip(Edtf::parse(input).ok().map(|value| value.level()))
+}
+
+/// 4.7.2 recommends against a letter-prefixed year within ±9999 and does not
+/// refuse it (D1): it is the year its four-digit form writes.
+#[test]
+fn a_should_is_a_recommendation() {
+    for (input, text, of_text, of_value) in [
+        ("Y1985", "1985", 1, 0),
+        ("Y-1985", "-1985", 1, 1),
+        ("Y12", "0012", 1, 0),
+        ("Y9999", "9999", 1, 0),
+        ("Y1E3", "1000", 2, 0),
+        ("Y999E1", "9990", 2, 0),
+        // The four digits write two zeros more, and both count (4.4.3).
+        ("Y12S1", "0012S3", 2, 2),
+        ("Y-1E3S1", "-1000S1", 2, 2),
+        ("Y1985-04-12", "1985-04-12", 1, 0),
+        ("Y1985-04-12T23:20:30", "1985-04-12T23:20:30", 1, 0),
+    ] {
+        assert_canonical(input, text);
+        assert_eq!(levels(input), Some((of_text, of_value)), "{input:?}");
+    }
+    // One past the four digits has no other form.
+    assert_canonical("Y10000", "Y10000");
+    assert_canonical("Y1E4", "Y1E4");
+}
+
+/// Each form of a year is the year component (4.7.2, 4.7.3, 4.7.4), so a
+/// month, a sub-year code and a day follow any of them, and the calendar's
+/// rules hold for the date (D11).
+#[test]
+fn a_year_in_any_form_takes_a_month_and_a_day() {
+    for (input, of_value) in [
+        ("Y12345-04-12", 1),
+        ("Y-12345-04", 1),
+        ("Y12345-XX", 1),
+        ("Y12345-21", 1),
+        ("Y17E7-04", 2),
+        ("Y17E7S3-04-12", 2),
+        ("1950S2-04-12", 2),
+        ("1950S2-02-29", 2),
+        ("-1950S2-33", 2),
+        ("1950S2-XX-3X", 2),
+        ("Y12345-04-12T23:20:30", 1),
+        ("-1985S2-04-12T23:20:30Z", 2),
+        ("Y12345-04-12/Y12346", 1),
+        ("{Y12345-04..Y12346-02}", 2),
+        ("[1950S2-04,..Y17E7-04]", 2),
+        ("[1950S2-04..1960-04]", 2),
+        ("Y12345-04..Y12345-06", 2),
+    ] {
+        assert_canonical(input, input);
+        assert_eq!(levels(input), Some((of_value, of_value)), "{input:?}");
+    }
+    for refused in [
+        // 1900 is the one year the digits admit, and is no leap year.
+        "1900S4-02-29",
+        "Y12345-02-30",
+        "Y12345-02-29",
+        "Y12345-13",
+        "Y12345-21-01",
+        // 10^17 years, and no February has the day.
+        "Y900000000000000000S1-02-30",
+        "Y9E17S1-0X-32",
+        "19XXS2-04",
+        "Y12345-04T23:20:30",
+        "Y12345-04-12?T23:20:30",
+    ] {
+        assert_invalid(refused);
+    }
+}
+
+/// The letter-prefixed year substitutes for the year component (4.7.2), so a
+/// qualifier stands at its left as at any component's (4.5, 8.4.5).
+#[test]
+fn a_year_in_any_form_takes_a_qualifier_to_its_left() {
+    for (input, text, of_value) in [
+        ("?Y17000", "Y17000?", 1),
+        ("~Y17000?", "Y17000%", 1),
+        ("?Y17E7", "Y17E7?", 2),
+        ("?Y17000S3", "Y17000S3?", 2),
+        ("?Y17000-04", "Y17000?-04", 2),
+        ("?Y17000-?04", "Y17000-04?", 1),
+        ("?Y1985", "1985?", 1),
+    ] {
+        assert_canonical(input, text);
+        assert_eq!(levels(input), Some((2, of_value)), "{input:?}");
+    }
+}
+
+/// An exponent and a count are each `[i]`, a positive integer (4.4.2, 4.4.3),
+/// which zeros lead in the explicit forms alone (4.3.2; D20).
+#[test]
+fn an_exponent_and_a_count_are_positive_integers() {
+    for refused in [
+        "Y17000E0",
+        "Y17E07",
+        "1950S02",
+        "Y12345S02",
+        "Y0",
+        "Y-0",
+        "Y01985",
+        "Y17E-7",
+    ] {
+        assert_invalid(refused);
+    }
+}
+
+/// A negative year is a number of years before year zero (4.4.1.2), so its
+/// open digits never reach 0000.
+#[test]
+fn a_negative_year_never_reaches_year_zero() {
+    for refused in ["0000/-0050S2", "0000/-0099", "-0000S2"] {
+        assert_invalid(refused);
+    }
+    assert_canonical("-0099/-0050S2", "-0099/-0050S2");
+    let before_zero = Edtf::parse("-0050S2").expect("a negative year of two digits");
+    let zero = Edtf::parse("0000").expect("year zero");
+    assert_eq!(
+        before_zero.relation(&zero).definite(),
+        Some(Relation::Before)
+    );
 }
 
 /// A rule of a four-digit year holds for the negative one (4.4.1.2 a, D17):
@@ -725,8 +862,8 @@ fn year_constructors_name_the_rule_their_arguments_break() {
             "year out of supported range",
         ),
         (
-            Year::new(YearKind::Big { value: -9999 }).map(drop),
-            "Y-prefixed years require |year| > 9999",
+            Year::new(YearKind::Big { value: 0 }).map(drop),
+            "a Y-prefixed year cannot be zero",
         ),
         (
             exponential(0, 5),
@@ -734,7 +871,10 @@ fn year_constructors_name_the_rule_their_arguments_break() {
         ),
         (exponential(2, 64), "year out of supported range"),
         (exponential(1, 18), "year out of supported range"),
-        (exponential(9, 3), "Y-prefixed years require |year| > 9999"),
+        (
+            exponential(17_000, 0),
+            "exponential year exponent cannot be zero",
+        ),
         (
             Year::from_value(i64::MIN).map(drop),
             "year out of supported range",
@@ -765,6 +905,11 @@ fn year_constructors_name_the_rule_their_arguments_break() {
         ),
     ]);
     assert_eq!(exponential(17, 7), Ok(()));
+    // Within ±9999 the year is the one its four digits write (4.7.2).
+    assert_eq!(
+        Year::new(YearKind::Big { value: -9999 }),
+        Year::from_value(-9999)
+    );
     // Zeros beside an unspecified digit are not the year -0000.
     assert_eq!(
         standard(true, [Some(0), Some(0), Some(0), None]).map(|year| year.value()),
@@ -775,11 +920,11 @@ fn year_constructors_name_the_rule_their_arguments_break() {
 /// Every rule a date's constructors check, named in the error (D31).
 #[test]
 fn date_constructors_name_the_rule_their_arguments_break() {
-    let swept = Year::from_value(1985)
-        .and_then(|valid| valid.with_significant_digits(2))
-        .expect("two significant digits fit a four-digit year");
+    let whole = Year::from_value(1900)
+        .and_then(|valid| valid.with_significant_digits(4))
+        .expect("four significant digits fit a four-digit year");
     let common_year = Year::from_value(1985).expect("a four-digit year");
-    let january = DateField::from_value(1).expect("two digits");
+    let february = DateField::from_value(2).expect("two digits");
     let masked_month = DateField::new([Some(2), None]).expect("a masked field");
     assert_rules(vec![
         (
@@ -791,12 +936,8 @@ fn date_constructors_name_the_rule_their_arguments_break() {
             "date field digits must be 0-9",
         ),
         (
-            date(20_000, Some(1), None).map(drop),
-            "Y-prefixed years are year-precision only",
-        ),
-        (
-            Date::new(swept, Some(january), None).map(drop),
-            "significant-digit years are year-precision only",
+            Date::new(whole, Some(february), DateField::from_value(29).ok()).map(drop),
+            "day is out of range for the month",
         ),
         (
             date(1985, None, Some(1)).map(drop),
@@ -835,7 +976,8 @@ fn date_constructors_name_the_rule_their_arguments_break() {
 #[test]
 fn time_constructors_name_the_rule_their_arguments_break() {
     let midnight = Time::new(0, 0, 0, None).expect("midnight is a time");
-    let datetime_date = "a date-time's date must be a complete, unqualified YYYY-MM-DD date";
+    let datetime_date =
+        "a date-time's date must be complete, unqualified and without unspecified digits";
     let day = date(-1985, Some(4), Some(12)).expect("a day of a negative year");
     let qualified = |uncertain, approximate| {
         let qualifier = Qualifier {

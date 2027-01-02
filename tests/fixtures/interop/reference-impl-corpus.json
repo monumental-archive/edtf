@@ -510,16 +510,6 @@
       "reason": "D4: negative zero shift"
     },
     {
-      "edtf": "Y9999",
-      "sources": ["edtf.js"],
-      "reason": "D1: Y-prefix requires |year| > 9999"
-    },
-    {
-      "edtf": "Y-9999",
-      "sources": ["edtf.js"],
-      "reason": "D1: Y-prefix requires |year| > 9999"
-    },
-    {
       "edtf": "Y00001",
       "sources": ["edtf.js"],
       "reason": "D20: no leading zeros in Y-year significands"
@@ -528,11 +518,6 @@
       "edtf": "Y-00001",
       "sources": ["edtf.js"],
       "reason": "D20: no leading zeros in Y-year significands"
-    },
-    {
-      "edtf": "Y17E7-12-26",
-      "sources": ["python-edtf"],
-      "reason": "Y-years are year-precision only (4.7.2)"
     },
     {
       "edtf": "[1999}",
@@ -799,6 +784,26 @@
       "our_level": 2,
       "decision": "D22",
       "note": "masked year with explicit sub-year code; edtf.js non-standard level 3"
+    },
+    {
+      "edtf": "Y9999",
+      "sources": ["edtf.js"],
+      "our_level": 1,
+      "decision": "ISO 8601-2 4.7.2",
+      "note": "4.7.2 says the letter-prefixed year 'should' be used beyond four digits only: a recommendation, which the canonical form 9999 follows"
+    },
+    {
+      "edtf": "Y-9999",
+      "sources": ["edtf.js"],
+      "our_level": 1,
+      "decision": "ISO 8601-2 4.7.2"
+    },
+    {
+      "edtf": "Y17E7-12-26",
+      "sources": ["python-edtf"],
+      "our_level": 2,
+      "decision": "ISO 8601-2 4.7.2",
+      "note": "the letter-prefixed year is a substitute for the year component, and 4.7.3 defines the exponential year as one, so a month and a day may follow it"
     }
   ]
 }

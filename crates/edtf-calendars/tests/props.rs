@@ -216,10 +216,10 @@ proptest! {
                 prop_assert_eq!(matches!(value, Edtf::Date(_)), day.is_some());
             }
             (Err(CalendarError::OutOfRange), Ok((earliest, latest))) => {
-                let spelled = |date: BoundDate| (-9999..=9999).contains(&date.year());
+                let four_digits = |date: BoundDate| (-9999..=9999).contains(&date.year());
                 prop_assert!(
-                    !spelled(earliest) || !spelled(latest),
-                    "{}..{} has a spelling", earliest, latest
+                    !four_digits(earliest) || !four_digits(latest),
+                    "{}..{} is within four digits", earliest, latest
                 );
             }
             (Err(refusal), Err(arithmetic)) => prop_assert_eq!(refusal, arithmetic),

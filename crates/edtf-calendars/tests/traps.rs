@@ -140,14 +140,13 @@ fn precision_honesty() {
     );
 }
 
-/// A result EDTF cannot spell is refused.
+/// A Gregorian day outside the years −9999 to 9999 is refused, since each day
+/// is written under a four-digit year.
 ///
-/// A Gregorian day outside the years
-/// −9999 to 9999 needs the `Y` form, which carries no month or day. The
-/// edges sit where Julian and Gregorian years part: Julian 9999 ends in
+/// The edges sit where Julian and Gregorian years part: Julian 9999 ends in
 /// Gregorian 10000, and Julian -9999 begins in Gregorian -10000.
 #[test]
-fn results_without_an_edtf_spelling_are_refused() {
+fn results_past_the_four_digit_years_are_refused() {
     assert_eq!(
         convert(9999, Some(12), Some(31)),
         Err(CalendarError::OutOfRange)
@@ -163,7 +162,7 @@ fn results_without_an_edtf_spelling_are_refused() {
         convert(i64::MIN, None, None),
         Err(CalendarError::OutOfRange)
     );
-    // The last spellable Julian day, and the first.
+    // The last Julian day that is converted, and the first.
     assert_converts(9999, Some(10), Some(19), "9999-12-31");
     assert_eq!(
         convert(9999, Some(10), Some(20)),
