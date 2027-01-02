@@ -370,6 +370,37 @@ fn before_after_take_iso_forms() {
     no_match("before 1914-21");
 }
 
+/// N8: a period starts or ends where its operand does, as the operand is
+/// written, whether that is one date or a span.
+#[test]
+fn a_period_row_takes_a_spans_end_as_written() {
+    ok("since xxxx to 1900", "XXXX/..", 2);
+    ok("until 1900 to xxxx", "../XXXX", 2);
+    ok("since XXXX-01/1985", "XXXX-01/..", 2);
+    ok("until 1985/XXXX-01", "../XXXX-01", 2);
+    ok("since June to July", "XXXX-06/..", 2);
+    ok("since 198X to 1995", "198X/..", 1);
+    ok("until 1975 to 198X", "../198X", 1);
+    ok("since 1950S2 to 1990", "1950S2/..", 2);
+    // A span whose ends have every digit, and one date.
+    ok("since January-March 1940", "1940-01/..", 1);
+    ok("since xxxx", "XXXX/..", 2);
+    // The end keeps its own qualifier and takes the phrase's.
+    ok("since 198X? to 1995", "198X?/..", 1);
+    ok("until circa 1975 to 198X?", "../198X%", 1);
+    // A season is its own unit in a set row, but not without a year.
+    ok("since XXXX-21", "XXXX-21/..", 2);
+    // A set row counts from a day, and a year not stated has none.
+    for input in [
+        "no earlier than xxxx to 1900",
+        "before June",
+        "no later than XXXX-21",
+        "no earlier than XXXX-21",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
 /// `-XXXX` states a year before year zero, so nothing of it is missing (N9):
 /// it takes no year from the date beside it (N16), and it is an operand of
 /// before and after (N8).

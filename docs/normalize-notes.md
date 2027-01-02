@@ -384,9 +384,13 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   6.1) and square brackets one member (6.2), and before every year of 1984 to
   1986 and before whichever one applies are both before 1984. A month before a
   year range belongs to the span's start ("June 1980-1984" is `1980-06/1984`),
-  so "before June 1980-1984" is before that span, `[..1980-05]`. For the two
-  period rows `X` is the operand itself when it is one date ("until the 1980s"
-  → `../198X`) and its `hi` or `lo` when it is a span. A season has no
+  so "before June 1980-1984" is before that span, `[..1980-05]`. The two
+  period rows take the end they read as written, whether the operand is one
+  date or a span: "since" the start and "until" the end, each with its own
+  qualifier and the phrase's ("until the 1980s" → `../198X`, "since 198X to
+  1995" → `198X/..`, "until 1975 to 198X" → `../198X`, "since 1950S2 to 1990"
+  → `1950S2/..`), since a day cut from it would state a year or a month the
+  prose never gave. A season has no
   predecessor or successor (N7), so strictly before or after one is refused;
   the other rows use the season date itself ("no later than
   spring 1920" → `[..1920-21]`). A **year-less operand** — a year with no
@@ -394,7 +398,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   is `XXXX-06`) or `xxxx` — is refused for the four set rows: its units
   would be read off core's 0000–9999 bounds (`[..0000-05]` for "before
   June"), stating a year the prose never gave. "until" and "since" take it as written
-  ("until June" → `../XXXX-06`). A span is read by one end per set
+  ("until June" → `../XXXX-06`), and a span's year-less end too ("since xxxx
+  to 1900" → `XXXX/..`, "until 1900 to xxxx" → `../XXXX`, "since June to
+  July" → `XXXX-06/..`). A span is read by one end per set
   row, so a row refuses it only when the end the row reads is year-less
   ("xxxx to 1900" is `XXXX/1900`): "before" and "on or after" read the
   start, so "before xxxx to 1900" and "no earlier than xxxx to 1900" are
@@ -652,7 +658,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   readings are too many to list (N19);
   before and after compose: a form gives what its meaning gives over the
   operand's readings, and is refused where that has no form over any of
-  them, a qualifier at the operand's edge carried through (N8, N14); case
+  them, a qualifier at the operand's edge carried through, a period takes the
+  operand's start or end as written, and no form states a year where the end
+  it reads states none (N8, N14); case
   and whitespace never change an answer (N18); every emitted string
   re-reads as itself (N13); an option changes only what it resolves,
   whatever the other options are (N5, N6); no `XXXX` beside a stated year
