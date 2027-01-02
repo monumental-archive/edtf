@@ -73,6 +73,12 @@
 //!     with an unknown part (N9), for a year beyond four digits (N3) and for a
 //!     year with significant digits (N6). A list joined by "and" with a side
 //!     that is a one-of set has no value, and is refused (N14).
+//! 18. A solidus between two items is a range sign and an "or": it gives what
+//!     each gives, the range first ([`check_solidus`], N4).
+//! 19. A shortened end year names the year its digits say, in every form, and
+//!     the month or the sub-year code it may be is reported beside it
+//!     ([`check_shortened_end`], N4, N13). Each part of that date has the
+//!     qualifiers of the end it is in the range ([`check_marked_end`], N10).
 
 use core::iter;
 
@@ -210,6 +216,19 @@ fn observe_all(inputs: Vec<String>, options: Options) -> Forms {
             (input, answer)
         })
         .collect()
+}
+
+/// The readings of `input` that are one date. A month in digits may be a
+/// shortened end year too, whose readings are two years (N13).
+fn read_dates(input: &str, options: Options) -> Answer {
+    let outcome = normalize_with(input, options);
+    if let Outcome::NoMatch { reason } = outcome {
+        return Answer::Refused(reason);
+    }
+    let dates = readings(&outcome)
+        .into_iter()
+        .filter_map(|(value, _)| matches!(value, Edtf::Date(_)).then(|| value.to_string()));
+    Answer::Read(dates.collect())
 }
 
 /// Whether an EDTF string carries no qualifier.
@@ -2471,7 +2490,8 @@ pub fn check_era(observations: &[EraObservation]) {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SignedYearObservation {
-    /// "june 0500" or "0500 june", whose negative is the sign's reading.
+    /// The dates of "june 0500" or "0500 june", whose negatives are the sign's
+    /// readings. A year before year zero has no shortened end (N4).
     pub unsigned: Answer,
     /// "june - 0500", the separator's readings; `None` where the year is
     /// first, and a hyphen before it separates nothing.
@@ -2514,7 +2534,7 @@ pub fn observe_signed_year(
     let read = |input: &str| Answer::of(&normalize_with(input, options));
     let signed = HYPHENS.map(|hyphen| form.with(&format!("{hyphen}{digits}")));
     Some(SignedYearObservation {
-        unsigned: read(&form.with(&digits)),
+        unsigned: read_dates(&form.with(&digits), options),
         separated: (!first).then(|| read(&after(" - "))),
         apart: observe_all(signed.into(), options),
         joined: gaps(&HYPHENS, &[["", ""]]),
@@ -2577,8 +2597,8 @@ pub struct CrossYearObservation {
 /// A row of the language's table of the parts of a year, with `year` and the
 /// year after it.
 ///
-/// The second year is written whole and, where N4 reads it, by its last two
-/// digits. The other range forms give what these do (rule 1).
+/// The second is written whole and, where N4 reads it, by its last two digits
+/// and by its last one. The other range forms give what these do (rule 1).
 ///
 /// `None` where either year is beyond ±9999, which prose does not write.
 #[must_use = "an observation asserts nothing until `check_cross_year_season` is given it"]
@@ -2594,14 +2614,16 @@ pub fn observe_cross_year_season(
         (value.unsigned_abs() <= 9999).then(|| format!("{sign}{:04}", value.unsigned_abs()))
     };
     let (first, second) = (written(year)?, written(next)?);
-    // 00 opens another century, 01 to 12 are months, and a negative remainder
-    // is that of a year before year zero.
-    let short = (next % 100 > 12).then(|| format!("{word} {first}-{}", next % 100));
+    // A year before year zero is never shortened, and one digit never opens
+    // another decade.
+    let last_two = (year > 0).then(|| format!("{:02}", next % 100));
+    let last_one = (year > 0 && next % 10 != 0).then(|| format!("{}", next % 10));
+    let short = last_two.into_iter().chain(last_one);
     let start = format!("{first}-{code}");
     let through = format!("{start}/{second}");
     let across = matches!(code, 22 | 24 | 28 | 30).then(|| format!("{start}/{second}-{code}"));
     let forms = iter::once(format!("{word} {first} - {second}"))
-        .chain(short)
+        .chain(short.map(|end| format!("{word} {first} - {end}")))
         .map(|input| observe_honest(&input, options))
         .collect();
     Some(CrossYearObservation {
@@ -2979,6 +3001,238 @@ pub fn check_phrase(observation: &PhraseObservation) {
         "{:?} is not read as its value",
         observation.phrase
     );
+}
+
+// ---------------------------------------------------------------------------
+// 18. A solidus is a range sign and an "or" (N4)
+
+/// Two items with a solidus between them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SolidusObservation {
+    /// "june - july 1940", read.
+    pub range: Answer,
+    /// "june or july 1940", read.
+    pub list: Answer,
+    /// "june / july 1940" and "june/july 1940", read.
+    pub forms: Forms,
+}
+
+/// `left` and `right` with a solidus between them, spaced and not, beside the
+/// range and the list they are: alone, then with a before/after phrase, the one
+/// at `phrase` of the language's, counted round.
+///
+/// `None` unless each side reads alone and holds no range candidate or looser
+/// word. The unspaced form is left out where it is one date or EDTF, which is
+/// that alone (N5, N18), and where a side holds a solidus of its own.
+#[must_use = "an observation asserts nothing until `check_solidus` is given it"]
+pub fn observe_solidus(
+    left: &str,
+    right: &str,
+    phrase: usize,
+    options: Options,
+) -> Option<[SolidusObservation; 2]> {
+    let lang = lang_for(options.language);
+    let read = |input: &str| Answer::of(&normalize_with(input, options));
+    let sides = [left, right];
+    if !sides
+        .into_iter()
+        .all(|side| binds_within(side, Level::Range, lang) && read(side) != refusal())
+    {
+        return None;
+    }
+    let joined = format!("{left}/{right}");
+    let is_one = edtf(&lex(&joined, lang)).is_some() || is_joined_date(&joined, options);
+    let own = sides.into_iter().any(|side| side.contains('/'));
+    let unspaced = (!is_one && !own).then_some(joined);
+    let texts: Vec<String> = iter::once(format!("{left} / {right}"))
+        .chain(unspaced)
+        .collect();
+    let range = format!("{left} - {right}");
+    let list = list_form(left, lang.or_words.first()?, right);
+    let under = |template: Option<&OpenTemplate>| {
+        let within = |text: &str| {
+            template.map_or_else(|| String::from(text), |row| row.parts(text).concat())
+        };
+        SolidusObservation {
+            range: read(&within(&range)),
+            list: read(&within(&list)),
+            forms: observe_all(texts.iter().map(|text| within(text)).collect(), options),
+        }
+    };
+    let phrases = open_templates(lang.open_phrases, lang.open_postfixes);
+    Some([under(None), under(phrases.iter().cycle().nth(phrase))])
+}
+
+/// A text outside the grammar (N11).
+const fn refusal() -> Answer {
+    Answer::Refused(NoMatchReason::OutOfGrammar)
+}
+
+/// Rule 18: a solidus between two items gives every reading of their range,
+/// then every other one of their list, and is refused where either is, as the
+/// first refused one is.
+///
+/// # Panics
+///
+/// When a form gives anything else.
+pub fn check_solidus(observations: &[SolidusObservation]) {
+    for observation in observations {
+        check_one_solidus(observation);
+    }
+}
+
+/// [`check_solidus`], of one text.
+fn check_one_solidus(observation: &SolidusObservation) {
+    let expected = match (&observation.range, &observation.list) {
+        (Answer::Read(range), Answer::Read(list)) => {
+            let others = list.iter().filter(|edtf| !range.contains(edtf));
+            Answer::Read(range.iter().chain(others).cloned().collect())
+        }
+        (refused @ Answer::Refused(_), _) | (_, refused) => refused.clone(),
+    };
+    for (input, answer) in &observation.forms {
+        assert_eq!(
+            *answer, expected,
+            "a solidus is not the range and the list: {input:?}"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 19. A shortened end year (N4, N13)
+
+/// A year of four digits and an end of one or two, in the forms that give one
+/// answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ShortenedEndObservation {
+    /// The readings N4 and N13 give the two, in order; none is a refusal.
+    pub expected: Vec<String>,
+    /// Each form, read.
+    pub forms: Forms,
+}
+
+/// The year that `end` shortens after `start`, each as written: `start` with
+/// its last digits replaced, where that is later, or else, for 00 after a year
+/// that ends in 99, the next year (N4).
+fn lengthened(start: &str, end: &str) -> Option<String> {
+    let kept = start.get(..start.len().checked_sub(end.len())?)?;
+    let same = format!("{kept}{end}");
+    // Texts of one length are in the order of their numbers.
+    if *same > *start {
+        return Some(same);
+    }
+    let century: u8 = kept.parse().ok()?;
+    let next = century.checked_add(1).filter(|&next| next < 100)?;
+    (end == "00" && start.ends_with("99")).then(|| format!("{next:02}{end}"))
+}
+
+/// `start` and `end`, one or two digits, in every range form and on each side
+/// of a solidus.
+///
+/// An unspaced hyphen and an unspaced solidus can write one date, so each is
+/// observed apart from the forms that cannot: ISO's month of two digits is that
+/// month alone.
+#[must_use = "an observation asserts nothing until `check_shortened_end` is given it"]
+pub fn observe_shortened_end(
+    start: u16,
+    end: &str,
+    options: Options,
+) -> Option<[ShortenedEndObservation; 4]> {
+    let year = format!("{start:04}");
+    let number: u8 = end.parse().ok()?;
+    let dated = format!("{year}-{number:02}");
+    let month = (1..=12).contains(&number).then(|| dated.clone());
+    let code = (21..=41).contains(&number).then_some(dated);
+    let named = lengthened(&year, end);
+    let range = named.as_ref().map(|later| format!("{year}/{later}"));
+    let list = named.as_ref().map(|later| format!("[{year},{later}]"));
+    let in_range: Vec<String> = month.iter().chain(&code).chain(&range).cloned().collect();
+    let either: Vec<String> = month.iter().chain(&range).chain(&list).cloned().collect();
+    // A dash, a space or a word separates no date, so the date needs a range
+    // beside it.
+    let beside = |readings: &[String]| match named {
+        Some(_) => readings.to_vec(),
+        None => Vec::new(),
+    };
+    let iso_month = month.filter(|_| end.len() == 2);
+    let joined = iso_month.map_or_else(|| in_range.clone(), |only| vec![only]);
+    let hyphens = HYPHENS.map(|hyphen| format!("{year}{hyphen}{end}"));
+    let mut others = range_forms(&year, end, options.language);
+    others.retain(|form| !hyphens.contains(form));
+    let observed = |expected, inputs| ShortenedEndObservation {
+        expected,
+        forms: observe_all(inputs, options),
+    };
+    Some([
+        observed(joined, hyphens.into()),
+        observed(beside(&in_range), others),
+        observed(either.clone(), vec![format!("{year}/{end}")]),
+        observed(beside(&either), vec![format!("{year} / {end}")]),
+    ])
+}
+
+/// Rule 19: a shortened end year gives the range N4 reads, and the date N13
+/// names beside it, and no other reading.
+///
+/// # Panics
+///
+/// When a form gives anything else.
+pub fn check_shortened_end(observations: &[ShortenedEndObservation]) {
+    for ShortenedEndObservation { expected, forms } in observations {
+        let answer = if expected.is_empty() {
+            refusal()
+        } else {
+            Answer::Read(expected.clone())
+        };
+        for (input, given) in forms {
+            assert_eq!(*given, answer, "a shortened end year: {input:?}");
+        }
+    }
+}
+
+/// A year and a shortened end, each with its own qualifiers, in every form but
+/// the unspaced hyphen's, and the values each text reads as.
+///
+/// An unspaced hyphen can write EDTF, whose marks are its own (N13).
+#[must_use = "an observation asserts nothing until `check_marked_end` is given it"]
+pub fn observe_marked_end(start: &str, end: &str, options: Options) -> Vec<(String, Vec<Edtf>)> {
+    let hyphens = HYPHENS.map(|hyphen| format!("{start}{hyphen}{end}"));
+    let solidus = format!("{start} / {end}");
+    range_forms(start, end, options.language)
+        .into_iter()
+        .filter(|form| !hyphens.contains(form))
+        .chain([solidus])
+        .map(|form| {
+            let values = observe_values(&form, options);
+            (form, values)
+        })
+        .collect()
+}
+
+/// Rule 19, of qualifiers: the date a colliding text may be has those of the
+/// range's start on its year and those of the range's end on its second number.
+///
+/// # Panics
+///
+/// When a part has any other.
+pub fn check_marked_end(observations: &[(String, Vec<Edtf>)]) {
+    for (input, values) in observations {
+        let [Edtf::Date(date), Edtf::Interval(range), ..] = values.as_slice() else {
+            continue;
+        };
+        let ends = [range.start(), range.end()]
+            .map(|end| endpoint_date(end).map(|dated| dated.year().qualifier()));
+        let parts = [
+            Some(date.year().qualifier()),
+            date.month().map(DateField::qualifier),
+        ];
+        assert_eq!(
+            parts, ends,
+            "a part has not its end's qualifiers: {input:?}"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -4387,6 +4641,194 @@ mod planted {
         }]);
     }
 
+    #[test]
+    fn a_solidus_is_observed_beside_the_range_and_the_list() {
+        let observe = |left, right| observe_solidus(left, right, 0, en());
+        let [months, _] = observe("june", "july 1940").expect("each side reads alone");
+        // Every phrase is drawn, and the first again after the last.
+        let text_under = |at| {
+            let [_, under] = observe_solidus("1911 ce", "1912", at, en())?;
+            under.forms.first().map(|form| form.0.clone())
+        };
+        let phrases = open_forms("1911 ce / 1912", Language::English);
+        for (at, phrase) in phrases.iter().enumerate() {
+            assert_eq!(text_under(at).as_ref(), Some(phrase));
+        }
+        assert_eq!(text_under(phrases.len()).as_ref(), phrases.first());
+        assert_eq!(months.range, read(&["1940-06/1940-07"]));
+        assert_eq!(months.list, read(&["[1940-06,1940-07]"]));
+        let inputs = |observation: SolidusObservation| -> Vec<String> {
+            observation.forms.into_iter().map(|form| form.0).collect()
+        };
+        assert_eq!(inputs(months), ["june / july 1940", "june/july 1940"]);
+        // EDTF and an all-numeric date are that alone, and a date's own solidi
+        // do not tell which separates it.
+        for (left, right) in [
+            ("1985", "1990"),
+            ("1985", "4 bc"),
+            ("june 1985", "3/4/1990"),
+            ("3/1985", "june 1990"),
+        ] {
+            let only = observe(left, right).map(|[alone, _]| inputs(alone));
+            assert_eq!(only, Some(vec![format!("{left} / {right}")]));
+        }
+        for (left, right) in [
+            ("12", "1985"),
+            ("1985", "no date here"),
+            ("1985 - 1986", "1990"),
+            ("1985", "before 1990"),
+            ("1985 or 1986", "1990"),
+        ] {
+            assert_eq!(observe(left, right), None, "{left} and {right}");
+        }
+    }
+
+    /// "june/july 1940", read as `answer`, beside what `range` and `list` are.
+    fn solidus(range: Answer, list: Answer, answer: Answer) -> [SolidusObservation; 1] {
+        [SolidusObservation {
+            range,
+            list,
+            forms: vec![(String::from("june/july 1940"), answer)],
+        }]
+    }
+
+    #[test]
+    fn a_solidus_that_gives_both_readings_passes() {
+        let (range, list) = (read(&["1985/1985"]), read(&["1985"]));
+        check_solidus(&solidus(range, list, read(&["1985/1985", "1985"])));
+        // A reading of both is reported once.
+        check_solidus(&solidus(read(&["a"]), read(&["a", "b"]), read(&["a", "b"])));
+        let impossible = || Answer::Refused(NoMatchReason::ImpossibleDate);
+        check_solidus(&solidus(impossible(), refusal(), impossible()));
+        check_solidus(&solidus(read(&["a"]), refusal(), refusal()));
+    }
+
+    #[test]
+    #[should_panic(expected = "a solidus is not the range and the list: \"june/july 1940\"")]
+    fn a_solidus_read_as_the_range_alone_fails() {
+        check_solidus(&solidus(read(&["a"]), read(&["b"]), read(&["a"])));
+    }
+
+    #[test]
+    #[should_panic(expected = "a solidus is not the range and the list")]
+    fn a_solidus_read_where_the_list_is_refused_fails() {
+        check_solidus(&solidus(read(&["a"]), refusal(), read(&["a"])));
+    }
+
+    #[test]
+    fn a_shortened_end_is_observed_with_the_readings_it_should_give() {
+        for (start, end, [hyphen, word, solidus, spaced]) in [
+            (
+                1904,
+                "5",
+                [
+                    &["1904-05", "1904/1905"][..],
+                    &["1904-05", "1904/1905"],
+                    &["1904-05", "1904/1905", "[1904,1905]"],
+                    &["1904-05", "1904/1905", "[1904,1905]"],
+                ],
+            ),
+            (
+                1911,
+                "12",
+                [
+                    &["1911-12"],
+                    &["1911-12", "1911/1912"],
+                    &["1911-12", "1911/1912", "[1911,1912]"],
+                    &["1911-12", "1911/1912", "[1911,1912]"],
+                ],
+            ),
+            (
+                1914,
+                "21",
+                [
+                    &["1914-21", "1914/1921"],
+                    &["1914-21", "1914/1921"],
+                    &["1914/1921", "[1914,1921]"],
+                    &["1914/1921", "[1914,1921]"],
+                ],
+            ),
+            (1985, "21", [&["1985-21"], &[], &[], &[]]),
+            (1999, "12", [&["1999-12"], &[], &["1999-12"], &[]]),
+            (
+                1999,
+                "00",
+                [
+                    &["1999/2000"],
+                    &["1999/2000"],
+                    &["1999/2000", "[1999,2000]"],
+                    &["1999/2000", "[1999,2000]"],
+                ],
+            ),
+            (1914, "13", [&[], &[], &[], &[]]),
+            (1909, "0", [&[], &[], &[], &[]]),
+            (9999, "00", [&[], &[], &[], &[]]),
+        ] {
+            let observed = observe_shortened_end(start, end, en()).expect("the end is a number");
+            let expected = observed.each_ref().map(|one| one.expected.clone());
+            assert_eq!(expected, [hyphen, word, solidus, spaced], "{start} {end}");
+        }
+        let observed = observe_shortened_end(1904, "5", en()).expect("the end is a number");
+        let inputs = observed.map(|one| one.forms.into_iter().map(|form| form.0).collect());
+        let [hyphen, word, solidus, spaced]: [Vec<String>; 4] = inputs;
+        assert_eq!(hyphen.len(), HYPHENS.len());
+        assert!(word.contains(&"from 1904 to 5".into()) && word.contains(&"1904\u{2013}5".into()));
+        assert!(!word.contains(&"1904-5".into()));
+        assert_eq!([solidus, spaced], [["1904/5"], ["1904 / 5"]]);
+        assert_eq!(observe_shortened_end(1904, "x", en()), None);
+    }
+
+    #[test]
+    #[should_panic(expected = "a shortened end year: \"1904-5\"")]
+    fn a_shortened_end_read_as_its_month_alone_fails() {
+        check_shortened_end(&[ShortenedEndObservation {
+            expected: vec!["1904-05".into(), "1904/1905".into()],
+            forms: vec![("1904-5".into(), read(&["1904-05"]))],
+        }]);
+    }
+
+    #[test]
+    #[should_panic(expected = "a shortened end year: \"1914-13\"")]
+    fn a_shortened_end_read_where_it_names_no_later_year_fails() {
+        check_shortened_end(&[ShortenedEndObservation {
+            expected: Vec::new(),
+            forms: vec![("1914-13".into(), read(&["1914/2013"]))],
+        }]);
+    }
+
+    #[test]
+    fn a_marked_end_is_observed_in_every_form_that_is_no_edtf() {
+        let observed = observe_marked_end("circa 1911", "12?", en());
+        let holds = |form: &str| observed.iter().any(|(input, _)| input == form);
+        assert!(holds("from circa 1911 to 12?") && holds("circa 1911 / 12?"));
+        assert!(!holds("circa 1911-12?"));
+        assert!(observed.contains(&(
+            "from circa 1911 to 12?".into(),
+            vec![parsed("1911~-12?"), parsed("1911%/1912?")]
+        )));
+        check_marked_end(&observed);
+        // One reading has nothing beside it.
+        check_marked_end(&[("1911-12".into(), vec![parsed("1911-12")])]);
+    }
+
+    #[test]
+    #[should_panic(expected = "a part has not its end's qualifiers: \"1914 - circa 21\"")]
+    fn a_date_without_its_ends_qualifier_fails() {
+        check_marked_end(&[(
+            "1914 - circa 21".into(),
+            vec![parsed("1914-21"), parsed("1914/1921~")],
+        )]);
+    }
+
+    #[test]
+    #[should_panic(expected = "a part has not its end's qualifiers")]
+    fn a_date_whose_year_lacks_its_starts_qualifier_fails() {
+        check_marked_end(&[(
+            "from circa 1914 to 21".into(),
+            vec![parsed("1914-21"), parsed("1914~/1921")],
+        )]);
+    }
+
     /// Items, each as it is written once and whole.
     fn items(texts: &[[&str; 2]]) -> Vec<SharedItem> {
         texts
@@ -4642,16 +5084,28 @@ mod planted {
             let observation = observe(season, 1941).expect("prose writes the years");
             assert_eq!(observation.expected, expected);
         }
-        // The last two digits are a year from 13, and of the same century.
+        // A year after year zero is shortened to two digits and to one.
         for (year, inputs) in [
-            (1941, vec!["winter 1941 - 1942", "winter 1941-42"]),
-            (1911, vec!["winter 1911 - 1912"]),
-            (1912, vec!["winter 1912 - 1913", "winter 1912-13"]),
-            (1998, vec!["winter 1998 - 1999", "winter 1998-99"]),
-            (1999, vec!["winter 1999 - 2000"]),
+            (
+                1941,
+                vec!["winter 1941 - 1942", "winter 1941 - 42", "winter 1941 - 2"],
+            ),
+            (
+                1911,
+                vec!["winter 1911 - 1912", "winter 1911 - 12", "winter 1911 - 2"],
+            ),
+            (1999, vec!["winter 1999 - 2000", "winter 1999 - 00"]),
+            (
+                1,
+                vec!["winter 0001 - 0002", "winter 0001 - 02", "winter 0001 - 2"],
+            ),
+            (0, vec!["winter 0000 - 0001"]),
             (-500, vec!["winter -0500 - -0499"]),
             (-1, vec!["winter -0001 - 0000"]),
-            (9998, vec!["winter 9998 - 9999", "winter 9998-99"]),
+            (
+                9998,
+                vec!["winter 9998 - 9999", "winter 9998 - 99", "winter 9998 - 9"],
+            ),
             (-9999, vec!["winter -9999 - -9998"]),
         ] {
             let observation = observe(("winter", 24), year).expect("prose writes the years");

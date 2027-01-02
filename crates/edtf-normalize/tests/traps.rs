@@ -100,10 +100,6 @@ fn an_era_without_its_year_is_refused() {
         "June BC",
         "1930s BC",
         "500 BC AD",
-        // Of two joined numbers the year has four digits, era or not.
-        "9/44 BC",
-        "13/9 BC",
-        "10/9 BC",
         // EDTF states its own sign.
         "-0044 BC",
     ] {
@@ -264,7 +260,6 @@ fn words_that_say_no_year_are_refused() {
         "an unknown day in the first half of 1940",
         "an unknown month in the first quarter of 1940",
         "an unknown day in an unknown month in 1985",
-        "an unknown day in 1985/1990",
         // Commas stand between groups of three digits or nowhere.
         "the year 1,0000",
         "the year 1000,000",
@@ -1602,10 +1597,337 @@ fn bc_starts_refuse_elided_end_years() {
     ok("500 BC to 418 BC", "-0499/-0417", 1);
 }
 
+/// N4, N13: a shortened end year has one or two digits in every range form,
+/// and a solidus is a range sign and an "or".
+#[test]
+fn a_shortened_end_year_reads_in_every_form() {
+    for (inputs, expected) in [
+        (
+            &["1/2/1914 - 18", "from 1/2/1914 to 18"][..],
+            &["1914-02-01/1918", "1914-01-02/1918"][..],
+        ),
+        (
+            &[
+                "1911\u{2013}12",
+                "1911 \u{2013} 12",
+                "1911 - 12",
+                "from 1911 to 12",
+            ],
+            &["1911-12", "1911/1912"],
+        ),
+        (&["1904\u{2013}5", "1904-5"], &["1904-05", "1904/1905"]),
+        (&["1999/00"], &["1999/2000", "[1999,2000]"]),
+        // Under a phrase each reading is what its sign gives there (N8, N14).
+        (
+            &["no later than 1911/12"],
+            &["[..1911-12]", "[..1912]", "[..1911,1912]"],
+        ),
+        (
+            &["1911/12", "1911 / 12"],
+            &["1911-12", "1911/1912", "[1911,1912]"],
+        ),
+        (&["1066/7"], &["1066-07", "1066/1067", "[1066,1067]"]),
+        (&["1939/40", "1939 / 40"], &["1939/1940", "[1939,1940]"]),
+        (&["1914/18"], &["1914/1918", "[1914,1918]"]),
+        (
+            &["June/July 1940"],
+            &["1940-06/1940-07", "[1940-06,1940-07]"],
+        ),
+        (&["19th/20th century"], &["18XX/19XX", "[18XX,19XX]"]),
+        (&["circa 1939/40"], &["1939~/1940~", "[1939~,1940~]"]),
+        (&["10/9 BC"], &["-0009/-0008", "[-0009,-0008]"]),
+        // The year has four digits in a month's date (N5), so a shorter one,
+        // or one with an era, has none.
+        (&["911/12"], &["0911/0912", "[0911,0912]"]),
+        (
+            &["winter 1911\u{2013}12"],
+            &["1911-24/1912-24", "1911-24/1912"],
+        ),
+        (
+            &["winter 1939/40"],
+            &["1939-24/1940-24", "1939-24/1940", "[1939-24,1940]"],
+        ),
+        // A part word is dropped before a month as before a year (N1).
+        (
+            &["early 1904\u{2013}5", "early 1904-5"],
+            &["1904-05", "1904/1905"],
+        ),
+        // Each reading of it is an operand or an alternative (N8, N14).
+        (&["before 1904-5"], &["[..1904-04]", "[..1903]"]),
+        (&["1904-5 or 1920"], &["[1904-05,1920]", "[1904/1905,1920]"]),
+    ] {
+        for input in inputs {
+            ambiguous(input, expected);
+        }
+    }
+    for (input, expected, level) in [
+        ("13/2/1914 - 18", "1914-02-13/1918", 0),
+        ("1999\u{2013}00", "1999/2000", 0),
+        ("from 1999 to 00", "1999/2000", 0),
+        ("1985/03", "1985-03", 0),
+        ("2008/07", "2008-07", 0),
+        ("before 1985/03", "[..1985-02]", 2),
+        ("1914\u{2013}18", "1914/1918", 0),
+        // EDTF is that alone, and so is an all-numeric date (N5).
+        ("1939/1945", "1939/1945", 0),
+        ("1911-12", "1911-12", 0),
+        ("1911\u{2010}12", "1911-12", 0),
+        ("1985-21", "1985-21", 1),
+        ("1999/12", "1999-12", 0),
+        ("911\u{2013}12", "0911/0912", 0),
+        ("1911 AD \u{2013} 12", "1911/1912", 0),
+        // Two joined numbers, one of four digits, are N5's with an era too.
+        ("1985/4 BC", "-1984-04", 1),
+        // As the end of a range it is its date (N13).
+        ("1904-5 to 1910", "1904-05/1910", 0),
+        // A month or a day before the years keeps the ends from 13 on.
+        ("24 February 1941-42", "1941-02-24/1942", 0),
+        ("June 1940\u{2013}41", "1940-06/1941", 0),
+        ("1911-04 - 18", "1911-04/1918", 0),
+    ] {
+        ok(input, expected, level);
+    }
+    let mut day_first = Options::default();
+    day_first.numeric_order = Some(NumericOrder::DayFirst);
+    assert_normalized("1/2/1914 - 18", day_first, "1914-02-01/1918");
+    for input in [
+        "1909\u{2013}1",
+        "1914-13",
+        "1990\u{2013}85",
+        "1998\u{2013}10",
+        "1998\u{2013}02",
+        "1985\u{2013}03",
+        "1998 - 10",
+        "from 1998 to 10",
+        "24 February 1710/11",
+        "24 February 1710\u{2013}11",
+        "24 February 1999\u{2013}00",
+        "June 1911\u{2013}12",
+        "12 May 1915 - 5",
+        "1911-04 - 12",
+        "June 1940/41",
+        // A spaced solidus is no date's own separator either.
+        "1999 / 12",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
+/// N10, N13: where a shortened end reads as the month or the code of one date
+/// too, each part of that date has the qualifiers of the end it is in the
+/// range.
+#[test]
+fn each_part_of_a_colliding_date_keeps_its_own_qualifier() {
+    for (input, expected) in [
+        ("1914 - circa 21", ["1914-~21", "1914/1921~"]),
+        ("from 1914 to circa 21", ["1914-~21", "1914/1921~"]),
+        ("1914? - ca. 21", ["1914?-~21", "1914?/1921~"]),
+        ("from circa 1914 to 21", ["1914~-21", "1914~/1921"]),
+        ("from 1914 ? to 21", ["1914?-21", "1914?/1921"]),
+        ("1914 ? - 21", ["1914?-21", "1914?/1921"]),
+        ("from 1914? to 21", ["1914?-21", "1914?/1921"]),
+        ("circa 1914 - 21", ["1914-21~", "1914~/1921~"]),
+        ("from circa 1914 to circa 21", ["1914-21~", "1914~/1921~"]),
+        ("1914 - 21?", ["1914-21?", "1914?/1921?"]),
+        ("from circa 1914 to 21?", ["1914~-21?", "1914%/1921?"]),
+        (
+            "no later than 1914 - circa 21",
+            ["[..1914-~21]", "[..1921~]"],
+        ),
+        ("1911 \u{2013} circa 12", ["1911-~12", "1911/1912~"]),
+        ("from circa 1911 to 12", ["1911~-12", "1911~/1912"]),
+    ] {
+        ambiguous(input, &expected);
+    }
+    ambiguous("1911?/c12", &["1911?-~12", "1911?/1912~", "[1911?,1912~]"]);
+}
+
+/// N8, N10, N14: a phrase or a qualifier around a solidus is around each of its
+/// readings.
+#[test]
+fn what_stands_around_a_solidus_holds_for_each_reading() {
+    for (input, expected) in [
+        // A qualifier of the whole is each item's, a period's too.
+        (
+            "circa January -1000/9990",
+            [
+                "-1000-01~/9990~",
+                "[-1000-01~,9990~]",
+                "[1000-01~/1000~,9990~]",
+            ],
+        ),
+        // A phrase is that of the item it stands beside in the "or".
+        (
+            "before 1911/12",
+            ["[..1911-11]", "[..1910]", "[..1910,1912]"],
+        ),
+        (
+            "1911/12 or later",
+            ["[1911-12..]", "[1911..]", "[1911,1912..]"],
+        ),
+    ] {
+        ambiguous(input, &expected);
+    }
+}
+
+/// N4, N10, N20: where a solidus cuts a word that is EDTF as a whole, each half
+/// reads as it does alone.
+#[test]
+fn each_half_of_a_cut_word_is_the_date_it_is_alone() {
+    for (inputs, expected) in [
+        // A mark inside EDTF is the date's own, whichever it is (N10).
+        (
+            &["January 1000/1000-01-%01", "January 1000 / 1000-01-%01"][..],
+            &["1000-01/1000-01-%01", "[1000-01,1000-01-%01]"][..],
+        ),
+        (
+            &["1 February 1789/1956?-01-%22"],
+            &["1789-02-01/1956?-01-%22", "[1789-02-01,1956?-01-%22]"],
+        ),
+        // Each half of an EDTF interval is the date it is alone, so an era
+        // shared with it is no part's of it (N20).
+        (
+            &[
+                "later than Y-10000-01/2914 BC January",
+                "later than Y-10000-01 / 2914 BC January",
+            ],
+            &["[-2913-02..]", "[Y-10000-02..,-2913-01]"],
+        ),
+        (
+            &["before 3000-01/2914 or 5 BC"],
+            &["[..-3000-12,-0004]", "[..-3000-12,-2913,-0004]"],
+        ),
+        // A year's sign is one beside a solidus too (N4).
+        (
+            &["January -1000/9990", "January -1000 / 9990"],
+            &["-1000-01/9990", "[-1000-01,9990]", "[1000-01/1000,9990]"],
+        ),
+        // A mark after the last item is both items' (N10).
+        (
+            &["winter 1941/1942~"],
+            &["1941-24~/1942-24~", "1941-24~/1942~", "[1941-24~,1942~]"],
+        ),
+    ] {
+        for input in inputs {
+            ambiguous(input, expected);
+        }
+    }
+}
+
+/// N4: what stands beside a solidus reads as it does beside a hyphen and
+/// beside an "or".
+#[test]
+fn a_solidus_stands_between_any_two_items() {
+    for (inputs, expected) in [
+        (&["AD 50/60"][..], &["0050/0060", "[0050,0060]"][..]),
+        // A mark, an approximate prefix and EDTF stand beside a solidus as
+        // beside a hyphen.
+        (&["1939?/40"], &["1939?/1940", "[1939?,1940]"]),
+        (&["1939/c1945"], &["1939/1945~", "[1939,1945~]"]),
+        (
+            &["1985-04/June 1990", "1985-04 / June 1990"],
+            &["1985-04/1990-06", "[1985-04,1990-06]"],
+        ),
+        // An era after a list is each item's, cut or not (N20).
+        (
+            &["10/9 or 5 BC"],
+            &["[-0009/-0008,-0004]", "[-0009,-0008,-0004]"],
+        ),
+        // A day alone takes its month and year across a solidus, alone and in a
+        // list (N16).
+        (
+            &[
+                "12/13 January 1940",
+                "12 / 13 January 1940",
+                "January 12/13, 1940",
+                "12th/13th January 1940",
+            ],
+            &["1940-01-12/1940-01-13", "[1940-01-12,1940-01-13]"],
+        ),
+        (
+            &["12/13 or 15 January 1940"],
+            &[
+                "[1940-01-12/1940-01-13,1940-01-15]",
+                "[1940-01-12,1940-01-13,1940-01-15]",
+            ],
+        ),
+        (
+            &["12 or 13/14 January 1940"],
+            &[
+                "[1940-01-12,1940-01-13/1940-01-14]",
+                "[1940-01-12,1940-01-13,1940-01-14]",
+            ],
+        ),
+        // A year's digits may be in groups (N3), and a part of a year and a
+        // clause stand beside a solidus (N7, N10).
+        (
+            &["2,000,000/1,000,000 BC"],
+            &["Y-1999999/Y-999999", "[Y-1999999,Y-999999]"],
+        ),
+        (&["q1/q3 1940"], &["1940-33/1940-35", "[1940-33,1940-35]"]),
+        (
+            &[
+                "1914/18, the year uncertain",
+                "1914/1918, the year uncertain",
+            ],
+            &["1914/1918?", "[1914,1918?]"],
+        ),
+        (
+            &["an unknown day in 1985/1990"],
+            &["1985-XX-XX/1990", "[1985-XX-XX,1990]"],
+        ),
+        // A stated year is that of each item of both readings (N16).
+        (
+            &["June/July or September 1940"],
+            &["[1940-06/1940-07,1940-09]", "[1940-06,1940-07,1940-09]"],
+        ),
+        (
+            &["June or July/August 1940"],
+            &["[1940-06,1940-07/1940-08]", "[1940-06,1940-07,1940-08]"],
+        ),
+        (&["early 1914/1918"], &["1914/1918", "[1914,1918]"]),
+    ] {
+        for input in inputs {
+            ambiguous(input, expected);
+        }
+    }
+    for input in [
+        // Three items are no range.
+        "June/July/August 1940",
+        // "before June or July 1940" has no form: a month without a year (N8).
+        "before June/July 1940",
+        // A set of one of its items is no member of a set of all (N14).
+        "1939/40 and 1945",
+        // The years of the list disagree (N16).
+        "1939/40 or June",
+        // A double year of Old Style, whichever way its day is written.
+        "February 5, 1710/11",
+        "June 1939/",
+        "/1940 June",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+    // A range that ends before it starts refuses the "or" too (N14).
+    for input in [
+        "July/June 1940",
+        "9/44 BC",
+        "1945/1940",
+        // An era beside a year that was part of an EDTF interval is its era.
+        "00XX/1028 BC January",
+        "1985-04/1980-05",
+        // A day after its month's name takes no shared era (N20).
+        "April 31/5 BC",
+        // Nor does the "or" need a form then.
+        "no later than XXXX / June -1965",
+    ] {
+        refused(input, NoMatchReason::ImpossibleDate);
+    }
+}
+
 #[test]
 fn spaced_hyphens_mirror_the_unspaced_limits() {
     // N4/N13: spacing must not smuggle readings past the NNNN-NN rules.
-    no_match("2000 - 05"); // 01-12 read as months, never ranges
+    ambiguous("2000 - 05", &["2000-05", "2000/2005"]);
     ambiguous("1914 - 21", &["1914-21", "1914/1921"]);
     ok("1914 - 18", "1914/1918", 0);
 }
@@ -1677,17 +1999,12 @@ fn a_hyphen_with_no_date_part_before_it_is_the_years_sign() {
     ok("-1000-01/0000", "-1000-01/0000", 1);
     // An era says which side of year one its year is on, so it takes no sign
     // (N3), and a hyphen before it is a separator alone.
-    for input in [
-        "-0500 BC",
-        "-0500 June BC",
-        "-0500 BC June",
-        "-1985/4 BC",
-        "-1985-04 BC",
-    ] {
+    for input in ["-0500 BC", "-0500 June BC", "-0500 BC June", "-1985-04 BC"] {
         refused(input, NoMatchReason::OutOfGrammar);
     }
     ok("January -0500 BC", "-0499-01/-0499", 1);
     ok("-1985-4 BC", "-1985/-0003", 1);
+    ambiguous("-1985/4 BC", &["-1985/-0003", "[-1985,-0003]"]);
     // A year of another width has no sign here, and core has no year -0000.
     refused("-500 June", NoMatchReason::OutOfGrammar);
     refused("-0000 June", NoMatchReason::OutOfGrammar);
@@ -2319,7 +2636,6 @@ fn a_clause_is_about_the_parts_of_the_date_before_it() {
         "spring 2004, the month uncertain",
         "1914-21, the month uncertain",
         "12 April 1985 at 23:20:30, the day uncertain",
-        "1914/1918, the year uncertain",
         "early 19th century, the year uncertain",
         "the day approximate",
     ] {

@@ -31,7 +31,7 @@ use alloc::{format, string::String, vec, vec::Vec};
 use edtf_core::{Edtf, Qualifier, Time};
 
 use crate::{
-    engine::{day_num, elided_end, grouping, table_value},
+    engine::{day_num, elided_end, grouping, month_of, table_value},
     tables::{Era, Lang, Unit},
 };
 
@@ -121,6 +121,11 @@ fn class(c: char) -> Class {
 /// Whether `c` is a hyphen.
 fn is_hyphen(c: char) -> bool {
     class(c) == Class::Hyphen
+}
+
+/// Whether `c` is a solidus.
+fn is_solidus(c: char) -> bool {
+    class(c) == Class::Solidus
 }
 
 /// Whether `c` is a qualification symbol.
@@ -268,6 +273,9 @@ pub(crate) struct Token<'text> {
     pub kind: Kind,
     /// Its text as typed.
     pub typed: &'text str,
+    /// Its word as typed, from it on: what a cut inside the word is read from
+    /// ([`solidus_sides`]).
+    pub rest_of_word: &'text str,
     /// Its text as the tables are compared with it: lower case, ASCII
     /// digits, one hyphen, one apostrophe. A phrase is its row's words.
     pub folded: String,
@@ -286,6 +294,7 @@ impl<'text> Token<'text> {
         Self {
             kind,
             typed,
+            rest_of_word: typed,
             folded,
             written: Vec::new(),
         }
@@ -298,6 +307,7 @@ impl<'text> Token<'text> {
         let Token {
             kind,
             typed: _,
+            rest_of_word: _,
             folded,
             written,
         } = other;
@@ -444,9 +454,10 @@ impl<'text> Token<'text> {
         )
     }
 
-    /// Whether an arm may cut the text here: at a blank or a hyphen.
+    /// Whether an arm may cut the text here: at a blank, a hyphen or a
+    /// solidus.
     const fn is_cut(&self) -> bool {
-        self.is_blank() || self.is_hyphen()
+        self.is_blank() || self.is_hyphen() || matches!(self.kind, Kind::Solidus)
     }
 
     /// Whether a range may be cut here ([`Kind::Hyphen`]).
@@ -596,6 +607,79 @@ pub(crate) fn sides<'list, 'text>(
             left.last().is_none_or(Token::is_blank) && right.first().is_none_or(Token::is_blank);
         (whole && separates(word)).then_some([left, right])
     })
+}
+
+/// What stands on each side of the one solidus in `tokens` that is a token of
+/// its own, or else of the one inside a token: a pair of numbers ("1939/40"),
+/// or an interval that is part of a longer text ("winter 1939/1940").
+///
+/// The dates "12/04/1985" hold solidi of their own, so one that stands between
+/// two of them is found by its token. Where one inside a token is cut, each
+/// half of its word is read by itself: the "1985-04" of "1985-04/1990 June" is
+/// then the one date it is alone.
+pub(crate) fn solidus_sides<'text>(
+    tokens: &[Token<'text>],
+    lang: &Lang,
+) -> Option<[Vec<Token<'text>>; 2]> {
+    let separate = tokens.iter().any(|token| token.kind == Kind::Solidus);
+    let mut places = (0..).zip(tokens).filter(|(_, token)| {
+        token.typed.contains(is_solidus) && (!separate || token.kind == Kind::Solidus)
+    });
+    let (at, token) = places.next()?;
+    if places.next().is_some() || token.typed.matches(is_solidus).count() != 1 {
+        return None;
+    }
+    let (before, [_, rest @ ..]) = tokens.split_at_checked(at)? else {
+        return None;
+    };
+    if separate {
+        return Some([before.to_vec(), rest.to_vec()]);
+    }
+    let width = |list: &[Token<'_>]| -> usize { list.iter().map(|one| one.typed.len()).sum() };
+    let word_at = before
+        .iter()
+        .rposition(Token::is_blank)
+        .map_or(0, |blank| blank.saturating_add(1));
+    let (words_before, in_word) = before.split_at_checked(word_at)?;
+    let (before_solidus, _) = cut_while(token.typed, |c| !is_solidus(c));
+    let opening = in_word.first().unwrap_or(token).rest_of_word;
+    let left = opening.get(..width(in_word).saturating_add(before_solidus.len()))?;
+    // What of the word stands after the token, which a mark may have left.
+    let after_token = token.rest_of_word.len().saturating_sub(token.typed.len());
+    let count_in_word = (0..rest.len())
+        .find(|&count| {
+            rest.get(..count)
+                .is_none_or(|some| width(some) >= after_token)
+        })
+        .unwrap_or(rest.len());
+    let (in_word_after, words_after) = rest.split_at_checked(count_in_word)?;
+    // A mark that is the interval's own keeps the interval whole (N10).
+    let is_mark = |one: &Token<'_>| one.kind == Kind::Word && one.typed.chars().all(is_symbol);
+    if in_word_after.iter().any(is_mark) {
+        return None;
+    }
+    let to_end = token.typed.len().saturating_add(width(in_word_after));
+    let right = token
+        .rest_of_word
+        .get(..to_end)?
+        .get(before_solidus.len()..)?;
+    let side = |others: [&[Token<'text>]; 2], text: &'text str| {
+        let [first, last] = others;
+        let mut item = [first, &lex(text, lang), last].concat();
+        join_eras(&mut item, lang);
+        mark_signs(&mut item, lang);
+        item
+    };
+    let start = side([words_before, &[]], left);
+    let mut end = side([&[], words_after], right.strip_prefix(is_solidus)?);
+    // An era shared with the item is no part of its text ([`before_era`]).
+    if let (Some(era), Some(year)) = (token.era(), end.first_mut()) {
+        if let Some(kind) = year.in_era(era.bc) {
+            year.kind = kind;
+            year.written.clear();
+        }
+    }
+    Some([start, end])
 }
 
 /// The EDTF value `tokens` are, taken whole.
@@ -755,14 +839,19 @@ pub(crate) fn lex<'text>(input: &'text str, lang: &Lang) -> Vec<Token<'text>> {
     });
     let timed = join(input, named, |_, from| time_at(from, lang));
     let mut tokens = join(input, timed, |before, from| doubt_at(before, from, lang));
+    mark_signs(&mut tokens, lang);
+    tokens
+}
+
+/// Mark each hyphen of `tokens` that can be a year's sign as one ([`sign_at`]).
+fn mark_signs(tokens: &mut [Token<'_>], lang: &Lang) {
     for at in 0..tokens.len() {
-        if let Some(sign) = sign_at(&tokens, at, lang) {
+        if let Some(sign) = sign_at(tokens, at, lang) {
             if let Some(hyphen) = tokens.get_mut(at) {
                 hyphen.kind = Kind::Hyphen { sign: Some(sign) };
             }
         }
     }
-    tokens
 }
 
 /// The tokens read so far.
@@ -823,8 +912,65 @@ impl<'text> Lexer<'text, '_> {
         }
     }
 
-    /// Read one word: its pieces and the hyphens between them.
+    /// Read one word: the texts that its solidi separate.
     fn word(&mut self, word: &'text str) {
+        let mut rest = word;
+        for at in self.separating_solidi(word) {
+            let taken = word.len().saturating_sub(rest.len());
+            let (part, from) = rest.split_at(at.saturating_sub(taken));
+            let (solidus, after_solidus) = cut_while(from, is_solidus);
+            self.joined(part);
+            self.push(Kind::Solidus, solidus);
+            rest = after_solidus;
+        }
+        self.joined(rest);
+    }
+
+    /// Where each solidus of `word` stands that separates two items ("19th/20th",
+    /// "1985-04/june"), the first of several in a row.
+    ///
+    /// One inside EDTF or an all-numeric date is part of it, unless a number
+    /// suffix follows the last number, as in "1985/4-й". One between two dates
+    /// of EDTF is not, though the two are no interval ("1985-04/1980-05").
+    fn separating_solidi(&self, word: &'text str) -> Vec<usize> {
+        let bare = |text: &'text str| {
+            let number = prefix(text, self.lang).map_or(text, |(_, number)| number);
+            number.trim_end_matches(is_symbol)
+        };
+        if !word.contains(is_solidus) || read_edtf(bare(word), self.lang).is_some() {
+            return Vec::new();
+        }
+        let is_date = |text| matches!(read_edtf(text, self.lang), Some((Edtf::Date(_), _)));
+        if let [(at, _)] = *word.match_indices(is_solidus).take(2).collect::<Vec<_>>() {
+            let (left, from) = word.split_at(at);
+            let right = from.strip_prefix(is_solidus).unwrap_or_default();
+            if is_date(bare(left)) && is_date(bare(right)) {
+                return vec![at];
+            }
+        }
+        let mut found = Vec::new();
+        let mut from = 0_usize;
+        // What stands between two hyphens, each with the hyphen after it.
+        for run in word.split_inclusive(is_hyphen) {
+            let text = run.trim_end_matches(is_hyphen);
+            let after_text = word.get(from.saturating_add(text.len())..);
+            let suffixed = self.opens_suffix(after_text.unwrap_or_default());
+            if suffixed || !is_numeric_date(bare(text)) {
+                let firsts = text.match_indices(is_solidus).filter(|&(at, _)| {
+                    !text
+                        .get(..at)
+                        .is_some_and(|left| left.ends_with(is_solidus))
+                });
+                found.extend(firsts.map(|(at, _)| from.saturating_add(at)));
+            }
+            from = from.saturating_add(run.len());
+        }
+        found
+    }
+
+    /// Read a text that no solidus separates: its pieces and the hyphens
+    /// between them.
+    fn joined(&mut self, word: &'text str) {
         let first = self.tokens.len();
         let mut rest = self.piece(word);
         while let Some(hyphen) = rest.chars().next() {
@@ -885,8 +1031,8 @@ impl<'text> Lexer<'text, '_> {
         }
     }
 
-    /// Read a piece without its symbols: one token, or the texts between
-    /// its solidi.
+    /// Read a piece without its symbols: one token, or an ordinal and the
+    /// letter written onto it.
     fn core(&mut self, core: &'text str) {
         let whole = self
             .numeral(core)
@@ -898,23 +1044,11 @@ impl<'text> Lexer<'text, '_> {
             })
             .or_else(|| numeric(core))
             .or_else(|| is_clock(core).then(|| Kind::Time(time_of(core, ""))));
-        if let Some(kind) = whole {
-            self.push(kind, core);
-            return;
-        }
-        let mut rest = core;
-        while !rest.is_empty() {
-            let (part, after_part) = cut_while(rest, |c| class(c) != Class::Solidus);
-            if let Some((ordinal, kind, letter)) = self.lettered(part) {
-                self.push(kind, ordinal);
-                self.push(Kind::Word, letter);
-            } else {
-                let kind = self.numeral(part).or_else(|| numeric(part));
-                self.push(kind.unwrap_or(Kind::Word), part);
-            }
-            let (solidus, after_solidus) = cut_while(after_part, |c| class(c) == Class::Solidus);
-            self.push(Kind::Solidus, solidus);
-            rest = after_solidus;
+        if let (None, Some((ordinal, kind, letter))) = (&whole, self.lettered(core)) {
+            self.push(kind, ordinal);
+            self.push(Kind::Word, letter);
+        } else {
+            self.push(whole.unwrap_or(Kind::Word), core);
         }
     }
 
@@ -1001,7 +1135,7 @@ impl<'text> Lexer<'text, '_> {
     ///
     /// One may begin where an arm may start to read: at the word's start,
     /// after an approximate prefix or after a hyphen.
-    fn write(&mut self, word: &str, first: usize) {
+    fn write(&mut self, word: &'text str, first: usize) {
         let tokens = self.tokens.get(first..).unwrap_or_default();
         let mut found = Vec::with_capacity(tokens.len());
         let mut rest = word;
@@ -1009,17 +1143,14 @@ impl<'text> Lexer<'text, '_> {
         for (at, token) in tokens.iter().enumerate() {
             let from = tokens.get(at..).unwrap_or_default();
             let whole = before.is_none_or(|kind| *kind == Kind::Prefix);
-            found.push(
-                if whole || matches!(before, Some(Kind::Hyphen { sign: _ })) {
-                    written(rest, from, whole, self.lang)
-                } else {
-                    Vec::new()
-                },
-            );
+            let opens = whole || matches!(before, Some(Kind::Hyphen { sign: _ }));
+            let texts = opens.then(|| written(rest, from, whole, self.lang));
+            found.push((rest, texts.unwrap_or_default()));
             rest = rest.strip_prefix(token.typed).unwrap_or_default();
             before = Some(&token.kind);
         }
-        for (token, texts) in self.tokens.iter_mut().skip(first).zip(found) {
+        for (token, (from_it, texts)) in self.tokens.iter_mut().skip(first).zip(found) {
+            token.rest_of_word = from_it;
             token.written = texts;
         }
     }
@@ -1073,6 +1204,21 @@ fn written(text: &str, tokens: &[Token<'_>], whole: bool, lang: &Lang) -> Vec<Wr
         .flatten()
         .filter_map(read)
         .collect()
+}
+
+/// Whether `text` is an all-numeric date with solidi (N5): three numbers, or a
+/// month number and a year of four digits in either order.
+fn is_numeric_date(text: &str) -> bool {
+    let Some(Kind::Numeric { fields }) = numeric(text) else {
+        return false;
+    };
+    let is_month = |field: Digits| month_of(field).is_some();
+    match *fields.as_slice() {
+        [first, second] => {
+            first.width == 4 && is_month(second) || second.width == 4 && is_month(first)
+        }
+        _ => true,
+    }
 }
 
 /// `text` as a numeric date: two or three numbers separated by one of `/`
@@ -1261,17 +1407,29 @@ pub(crate) fn before_era<'text>(item: &[Token<'text>], bc: bool, lang: &Lang) ->
     tokens.push(Token::new(Kind::Space, ""));
     tokens.extend(era);
     let mut cut = cut_codes(tokens, lang);
-    let dated = (0..cut.len()).find_map(|at| {
-        let (before, from) = cut.split_at_checked(at)?;
-        let (kind, _) = year_at(before.last(), from, lang)?;
-        Some((at, Token::new(kind, from.first()?.typed)))
-    });
-    if let Some((at, year)) = dated {
-        cut.truncate(at);
-        end_written(&mut cut);
-        cut.push(year);
-    }
+    join_eras(&mut cut, lang);
     cut
+}
+
+/// Make one token of each year of `tokens` and the era beside it, as [`lex`]
+/// does.
+fn join_eras(tokens: &mut Vec<Token<'_>>, lang: &Lang) {
+    let mut from = 0;
+    while let Some((before, rest)) = tokens.split_at_checked(from) {
+        let dated = year_at(before.last(), rest, lang).and_then(|(kind, len)| {
+            // The text is the year's: that of an era would be read as one.
+            let year = rest.iter().find(|token| token.fields().is_some())?;
+            Some((Token::new(kind, year.typed), len))
+        });
+        if let Some((year, len)) = dated {
+            let after_era = tokens.split_off(from.saturating_add(len));
+            tokens.truncate(from);
+            end_written(tokens);
+            tokens.push(year);
+            tokens.extend(after_era);
+        }
+        from = from.saturating_add(1);
+    }
 }
 
 /// Drop every EDTF text of the last word of `tokens` that runs on past them.
@@ -2018,6 +2176,108 @@ mod tests {
     }
 
     #[test]
+    fn a_solidus_outside_a_numeric_date_and_edtf_is_a_token() {
+        for (input, expected) in [
+            ("19th/20th", vec!["19th", "/", "20th"]),
+            ("1985-04/june", vec!["1985-04", "/", "june"]),
+            ("june/1985-04-12", vec!["june", "/", "1985-04-12"]),
+            ("1939?/40", vec!["1939", "?", "/", "40"]),
+            ("1939/c1940", vec!["1939", "/", "c", "1940"]),
+            ("june/july/may", vec!["june", "/", "july", "/", "may"]),
+            ("1985-04/1980-05?", vec!["1985-04", "/", "1980-05", "?"]),
+            // One inside a date or EDTF is part of it, with a prefix before it
+            // and a mark after it.
+            ("c1911/12?", vec!["c", "1911/12", "?"]),
+            ("7/2008", vec!["7/2008"]),
+            // Two numbers that are no month and year are two items (N5).
+            ("1939/40", vec!["1939", "/", "40"]),
+            ("12/13", vec!["12", "/", "13"]),
+            ("911/12", vec!["911", "/", "12"]),
+            ("10/9 BC", vec!["10", "/", "9 BC"]),
+            ("2,000,000/1,000,000", vec!["2,000,000", "/", "1,000,000"]),
+            ("c198X/199X?", vec!["c", "198X/199X", "?"]),
+            (
+                "12/04/1985-15/04/1985",
+                vec!["12/04/1985", "-", "15/04/1985"],
+            ),
+        ] {
+            assert_eq!(cut(&en(input)), expected, "{input}");
+        }
+        for (input, expected) in [
+            ("19-й/20-й", vec!["19-й", "/", "20-й"]),
+            // A suffix makes the number before it no part of a date.
+            ("1985/4-й", vec!["1985", "/", "4-й"]),
+            ("1985/4-10", vec!["1985/4", "-", "10"]),
+        ] {
+            assert_eq!(cut(&ru(input)), expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn a_text_is_cut_at_its_one_solidus() {
+        let sides = |tokens: &[Token<'_>]| {
+            solidus_sides(tokens, lang_for(Language::English)).map(|both| {
+                both.map(|side| {
+                    let opened: Vec<String> = opened(&side).into_iter().map(|of| of.1).collect();
+                    (cut(&side).concat(), opened)
+                })
+            })
+        };
+        let side = |text: &str, opened: &[&str]| {
+            (
+                String::from(text),
+                opened.iter().copied().map(String::from).collect(),
+            )
+        };
+        for (input, left, right) in [
+            ("1939/40", side("1939", &["1939"]), side("40", &[])),
+            ("1911/12", side("1911", &["1911"]), side("12", &[])),
+            (
+                "june 1939/1940",
+                side("june[ ]1939", &[]),
+                side("1940", &["1940"]),
+            ),
+            // What was part of a longer EDTF text is read by itself.
+            (
+                "1985-04-12/1990-05 june",
+                side("1985-04-12", &["1985-04-12"]),
+                side("1990-05[ ]june", &["1990-05"]),
+            ),
+            // The solidus between two dates, and not one inside them.
+            (
+                "3/4/1985 / 5/1990",
+                side("3/4/1985[ ]", &[]),
+                side("[ ]5/1990", &[]),
+            ),
+            // An era is each year's that it stands beside.
+            ("ad 1911/12", side("1911", &[]), side("12", &[])),
+        ] {
+            assert_eq!(sides(&en(input)), Some([left, right]), "{input}");
+        }
+        for none in [
+            "1985",
+            "3/4/1985",
+            "june/july/may",
+            "june//july",
+            "3/1985 4/1985",
+        ] {
+            assert_eq!(sides(&en(none)), None, "{none}");
+        }
+        let era_of_side = |input: &str| {
+            let both = solidus_sides(&en(input), lang_for(Language::English))?;
+            Some(both.map(|half| half.last().and_then(Token::era).map(|era| era.bc)))
+        };
+        assert_eq!(era_of_side("ad 1911/12"), Some([Some(false), None]));
+        assert_eq!(era_of_side("10/9 bc"), Some([None, Some(true)]));
+        // Its sign is a year's once the year is a token of its own (N4).
+        let cut_year = en("january -1000/9990");
+        let signs = |tokens: &[Token<'_>]| tokens.iter().filter_map(Token::sign).count();
+        assert_eq!(signs(&cut_year), 0);
+        let both = solidus_sides(&cut_year, lang_for(Language::English));
+        assert_eq!(both.map(|ends| ends.map(|end| signs(&end))), Some([1, 0]));
+    }
+
+    #[test]
     fn a_prefix_is_cut_from_the_number_it_is_written_onto() {
         assert_eq!(cut(&en("ca.1860-c1865")), ["ca.", "1860", "-", "c", "1865"]);
         assert_eq!(cut(&en("Circa1860")), ["Circa", "1860"]);
@@ -2125,8 +2385,8 @@ mod tests {
             ["до н. э.", "-", "первая половина"]
         );
         assert_eq!(cut(&en("later-than")), ["later", "-", "than"]);
-        assert_eq!(cut(&en("1/later than")), ["1", "/", "later", "[ ]", "than"]);
-        assert_eq!(cut(&en("later than/")), ["later", "[ ]", "than", "/"]);
+        assert_eq!(cut(&en("1/later than")), ["1", "/", "later than"]);
+        assert_eq!(cut(&en("later than/")), ["later than", "/"]);
         assert_eq!(kind(&en("before"), 0), Some(Kind::Word));
         // The blank before a phrase is a token of its own.
         assert_eq!(cut(&en(" later than")), ["[ ]", "later than"]);
@@ -2283,7 +2543,6 @@ mod tests {
             ("500 June BC", vec!["500", "[ ]", "June", "[ ]", "BC"]),
             ("198X BC", vec!["198X", "[ ]", "BC"]),
             ("500-BC", vec!["500", "-", "BC"]),
-            ("500 BC/", vec!["500", "[ ]", "BC", "/"]),
             ("500 BCx", vec!["500", "[ ]", "BCx"]),
             ("500 in BC", vec!["500", "[ ]", "in", "[ ]", "BC"]),
             // A year has one era.
@@ -2294,13 +2553,14 @@ mod tests {
             ("AD 12/04/1985", vec!["AD", "[ ]", "12/04/1985"]),
             ("AD 1985-04", vec!["AD", "[ ]", "1985-04"]),
             ("AD 19th", vec!["AD", "[ ]", "19th"]),
-            ("1/AD 500", vec!["1", "/", "AD", "[ ]", "500"]),
             ("AD-500", vec!["AD", "-", "500"]),
         ] {
             assert_eq!(cut(&en(input)), expected, "{input}");
         }
         // It stands on either side of a range's hyphen, and before a mark.
         assert_eq!(cut(&en("27 BC-AD 14?")), ["27 BC", "-", "AD 14", "?"]);
+        // A solidus separates two items too.
+        assert_eq!(cut(&en("27 BC/AD 14")), ["27 BC", "/", "AD 14"]);
     }
 
     #[test]
@@ -2323,8 +2583,8 @@ mod tests {
             ("1,000,june", vec!["1,000", "[,]", "june"]),
             ("x, 1,000", vec!["x", "[,]", "[ ]", "1,000"]),
             ("june,45,000", vec!["june", "[,]", "45,000"]),
-            ("x/2,000", vec!["x", "/", "2", "[,]", "000"]),
-            ("1,000/x", vec!["1", "[,]", "000", "/", "x"]),
+            ("x/2,000", vec!["x", "/", "2,000"]),
+            ("1,000/x", vec!["1,000", "/", "x"]),
             // All of the numbers are its groups, or none is.
             ("1", vec!["1"]),
             ("1, 000", vec!["1", "[,]", "[ ]", "000"]),
@@ -2374,8 +2634,8 @@ mod tests {
             ("year 1,985", vec!["year", "[ ]", "1,985"]),
             ("month 12000", vec!["month", "[ ]", "12000"]),
             ("year 12000s", vec!["year", "[ ]", "12000s"]),
-            ("year 12000/x", vec!["year", "[ ]", "12000", "/", "x"]),
-            ("1/year 12000", vec!["1", "/", "year", "[ ]", "12000"]),
+            ("year 12000/x", vec!["year 12000", "/", "x"]),
+            ("1/year 12000", vec!["1", "/", "year 12000"]),
             ("year 12000 bc", vec!["year", "[ ]", "12000 bc"]),
             ("year", vec!["year"]),
         ] {

@@ -57,7 +57,7 @@ it does not name is a letter of a word.
 | `‒` (U+2012), `–` (U+2013), `—` (U+2014), `―` (U+2015) | a typographic dash: a range sign, a word of its own (N4) |
 | Unicode white space, the non-breaking space included | a space: separates words |
 | `,` | a comma: separates words, as a space does; between a number's groups of three digits it is the number's ("170,000,000", N3); inside a set or a range (`..1850,1863..`) it is EDTF's own (N18) |
-| `/` | the solidus of a numeric date (N5) or an interval |
+| `/` | the solidus of a numeric date (N5) or an interval; between two other items, a range sign and an "or" (N4) |
 | `.` | the separator of a numeric date (N5); else noise at the end of a word ("jan.") and anywhere in an era phrase ("b.c.") |
 | `:` | the separator of a time of day (N21); else noise at the end of a leading word ("circa: 1920") |
 | `'`, `’` (U+2019) | the apostrophe of a decade ("'80s", "1980's") |
@@ -228,7 +228,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   any width: "15/03/44 BC" → `-0043-03-15`. **Two numbers joined by a solidus
   or a hyphen keep N5's rule, with an era or without: the year has four
   digits.** Two that N5 does not read are a range where a hyphen joins them
-  ("44-3 BC"), and an era after the end of a range or a list is every item's
+  ("44-3 BC"), a range or an "or" list where a solidus does ("10/9 BC", N4),
+  and an era after the end of a range or a list is every item's
   (N20).
   **An era may stand before the year where the language writes it so**; each
   row of the table says whether its phrase may. In English the rows for AD
@@ -263,29 +264,58 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   the internal inconsistency is recorded as an ism and its year outputs are
   not adopted.
 
-- **N4 — elided end years:** in a hyphen range whose right side is two
-  digits, the end year inherits the start's century: "1914-18" → `1914/1918`,
-  "1851-52" → `1851/1852`. The start is one year: a masked one ("195X - 60")
-  or one with fewer significant digits than its digits ("1950S2 - 60") names
-  several, so nothing can be elided after it, while "1950S4 - 60" is
-  `1950S4/1960`. The elided value must exceed the start year;
-  otherwise no range reading exists. Two-digit ends 01–12 are never ranges
-  (they read as EDTF months) and 21–41 collide with sub-year codes (N13) —
-  and these limits apply identically to the spaced and range-word forms
-  ("1914 - 21", "from 1914 to 21"), so spacing cannot smuggle a reading past
-  them. A **BC start refuses elision entirely** ("500 BC to 18" → `NoMatch`):
+- **N4 — elided end years** (amended, #671): in a range of years an end of one
+  or two digits takes the start's leading digits: "1914-18" → `1914/1918`,
+  "1851-52" → `1851/1852`, "1904–5" → `1904/1905`. The start is one year: a
+  masked one ("195X - 60") or one with fewer significant digits than its
+  digits ("1950S2 - 60") names several, so nothing can be elided after it,
+  while "1950S4 - 60" is `1950S4/1960`. Each reading of a start with several
+  takes the end ("1/2/1914 - 18" is `1914-02-01/1918` or `1914-01-02/1918`),
+  since each states that one year. The year it makes must come after the
+  start; otherwise no range reading exists ("1909–1", "1914-13"). One end is
+  of the next century: 00 after a year that ends in 99 is the next year, up to
+  9999, which is how a season, a school year or a financial year is written,
+  so "1999–00" is `1999/2000`. No other is, so "1998–02" and "1985–03" are
+  refused. An end of 1 to 12 is a month too, and one of 21 to 41 a sub-year
+  code (N13) — and these limits apply identically to the spaced and range-word
+  forms ("1914 - 21", "from 1914 to 21"), so spacing cannot smuggle a reading
+  past them. **After a month or a day only an end from 13 on is a year**: "24
+  February 1941-42" is `1941-02-24/1942`, while "1911-04 - 12", "24 February
+  1710–11" and "June 1911–12" are refused, because a number up to 12 after a
+  month may be a day, and a double year on a date is Old Style dating, which
+  is the question of #411. A season has no days, so "winter 1911–12" reads
+  (N17). A **BC start refuses elision entirely** ("500 BC to 18" → `NoMatch`):
   no deterministic reading exists — the CE reading, the BC-ordinal reading,
   and truncating century arithmetic all disagree — so per the contract the
   normalizer refuses rather than fabricates. One implementation reads every
   form: the unspaced token, the spaced hyphen and the range words all go
   through the same endpoint pairing, so they cannot disagree. A range may
-  start and end in the same year (`1914-1914` → `1914/1914`); only a
-  reversed range is refused. Core's rule says which range is reversed, by
-  the days each side can be (D18), and the normaliser has none of its own:
-  "from 1950 to 1940" is refused as an impossible date (N14), and "from
-  1950S2 to 1940" is `1950S2/1940`, since the start may be 1900. Year 0 is
-  1 BC, so it refuses elision too.
-  The months rule is one case of a wider one: **a date is one unit**. In
+  start and end in the same year (`1914-1914` → `1914/1914`); only a reversed
+  range is refused. Core's rule says which range is reversed, by the days each
+  side can be (D18), and the normaliser has none of its own: "from 1950 to
+  1940" is refused as an impossible date (N14), and "from 1950S2 to 1940" is
+  `1950S2/1940`, since the start may be 1900. Year 0 is 1 BC, so it refuses
+  elision too.
+  **A solidus between two items that are not one date is a range sign and an
+  "or"**, and both readings are reported (N14), the range first. ISO 8601-1
+  3.2.6 makes it the sign that separates the start and the end of an interval,
+  and prose writes it for "or" as often: "1939/40" is `1939/1940` or
+  `[1939,1940]`, "June/July 1940" is `1940-06/1940-07` or `[1940-06,1940-07]`,
+  "19th/20th century" is `18XX/19XX` or `[18XX,19XX]`, "10/9 BC" is
+  `-0009/-0008` or `[-0009,-0008]`, and "12/13 January 1940" is
+  `1940-01-12/1940-01-13` or `[1940-01-12,1940-01-13]` (N16). Each goes
+  through the pairing its sign goes through, so a qualifier, a year, an era
+  and the word "century" hold as they do in a hyphen range and in an "or"
+  list; and where either has no reading the text is refused (N14). Under a
+  before/after phrase each is what its sign gives there, so the phrase of an
+  "or" is that of the alternative it stands beside: "no later than 1911/12" is
+  `[..1911-12]`, `[..1912]` or `[..1911,1912]`, the last as "no later than
+  1911 or 1912" is. Text that is EDTF as it stands is that alone
+  ("1939/1945"), and so is an all-numeric date (N5). No shortened end follows
+  a month or a day across a solidus ("June 1940/41"), and a number after a
+  date that states its year is no day there, since it may be the second year
+  of an Old Style date ("February 5, 1710/11").
+  A month in digits is one case of a wider rule: **a date is one unit**. In
   ISO 8601 extended format the hyphen separates a date's own components
   (ISO 8601-1 §3.2.6), so a hyphen inside a run that core reads as one
   date with a month, season or sub-year code — masked digits and a
@@ -372,7 +402,21 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   Recorded so it is not re-proposed: an en dash read as a hyphen when the
   result parses would make a character's meaning depend on what follows
   it, and would report as valid EDTF an input that was not; "1985–04" read
-  as April with a note would pick between that and a mistyped range.
+  as April with a note would pick between that and a range.
+  Recorded for the same reason (#671): the range alone where a month also
+  reads, since "1911/12" is written for December 1911 too; "1911-12" with two
+  readings, since it is how ISO writes a year and month, and every such date
+  from 1900 to 1911 and 2000 to 2011 would come back ambiguous; a year counted
+  across two as the set alone or the interval alone, or a solidus as the range
+  alone, since it is written for a span and for "one of the two"; "1999–00"
+  refused, since the next year is the one span it can mean; every two-digit
+  end that is not later read in the next century ("1914-13" as `1914/2013`),
+  since nothing there says that the end is a shortened year, and every
+  sub-year code typed after a later year would have two readings; an end that
+  opens with 0 read so ("1998–02" as `1998/2002`), since after a solidus the 0
+  is how a month is padded, and "1985/03" and "2008/07" would each gain a span
+  of years; and an end up to 12 after a month or a day, which would be one
+  confident answer to a text with two readings.
 
 - **N5 — all-numeric dates:** "12/04/1985" is DD/MM or MM/DD; without context
   the order is *unknowable* and the result is `Ambiguous` with both readings
@@ -411,9 +455,12 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   a four-digit year joined by a hyphen read as they do with a solidus, in
   either order: "9-1989", "09-1989" and "1989-9" are `1989-09`, as "9/1989"
   is. ISO 8601 writes the year first with a two-digit month, so these are
-  prose, not ISO. A shortened end year needs two digits (N4), so "1914-9"
-  has no range reading: it is `1914-09`. A first field over 12 ("13-1989")
-  or a two-digit year ("9-89") is refused.
+  prose, not ISO. With the year first the month may be a shortened end year
+  too (N4), and then both are reported, the month first (N13): "1914-9" is
+  `1914-09` or `1914/1919`, and "1911/12" is `1911-12`, `1911/1912` or
+  `[1911,1912]`. Where no later year can be meant it is the month alone:
+  "1989-9", "1999/12" and "1985/03". A first field over 12 ("13-1989") or a two-digit
+  year ("9-89") is refused.
 
   **Between a day and a month's name English may write "of"**, a row of the
   language's table: "12th of April 1985", "the 12th of April 1985" and "12 of
@@ -689,7 +736,12 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   and "1914/1918 ~" are `1914~/1918~`. python-edtf attaches the trailing
   qualifier to the end year only (`1868/1871?`); prose uncertainty scopes
   the whole range, so we diverge. Endpoint-local qualifiers stay local:
-  "1856-ca. 1865" → `1856/1865~`.
+  "1856-ca. 1865" → `1856/1865~`. Where the text reads as one date too (N13),
+  the start's is the year's and the end's is the second number's: "1914 - circa
+  21" is `1914-~21` or `1914/1921~`, and "from circa 1914 to 21" is `1914~-21`
+  or `1914~/1921`. ISO 8601-2 gives each its place: a mark after the year is of
+  the year only (8.4.4 c), and that of one component stands at its left
+  (8.2.3).
 
   **Doubt about one part of a date is a clause after the date:** a comma, "the",
   the parts it is about ("year", "month", "day", joined by "and"), and
@@ -754,6 +806,17 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   `[1914~/1921~,1930~]`, since only the range's symbol is the whole
   expression's (N10). A symbol inside the text ("1914?-21") is EDTF's own, and
   the text passes through (N10).
+  **A month number collides as a code does** (amended, #671), where the number
+  is 1 to 12 and a later year can be meant: "1911–12", "1911 - 12" and "from
+  1911 to 12" are `1911-12` or `1911/1912`, and "1904-5" and "1904–5" are
+  `1904-05` or `1904/1905`. ISO's own writing is outside it: the token that
+  core reads, "1911-12" with any hyphen of the repertoire, is that month and
+  nothing else. A dash, a spaced hyphen and a range word are no date's own
+  separator (N4), so in those forms the date is reported only beside a range:
+  "1998–10" is refused. "1904-5" as the end of a range is its month ("1904-5
+  to 1910" → `1904-05/1910`). Across a solidus the month comes before the two
+  readings N4 gives it, and no sub-year code is read: "1939/40" is `1939/1940`
+  or `[1939,1940]`.
 
 - **N14 — alternatives are one set, and dead readings poison:** "1863 or 1864"
   ("1863 или 1864") → `[1863,1864]`, ISO's one-of set (ISO 8601-2 6.2), which
@@ -1133,8 +1196,12 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   that date in the year the era gives, for every era phrase in each place it may
   stand (N3); a hyphen that touches a year gives the date in the
   negative year and the range, each where N4 says it reads; every
-  season word with two adjacent years has the readings of N17; and two
-  all-numeric dates in one text are read in one order (N5). The rules
+  season word with two adjacent years has the readings of N17; two
+  all-numeric dates in one text are read in one order (N5); a solidus between
+  two items gives what a range sign gives there, then what an "or" gives, alone
+  and under each before/after phrase (N4);
+  and a year with any end of one or two digits has the range N4 reads, with the
+  date N13 names beside it, in every range form and across a solidus. The rules
   of an era and of a hyphen run over every form of `year_forms`, the one
   list of the date forms that hold a year. A range or a list that writes an
   era, the word "century", a century's ordinal, a decade's century or the

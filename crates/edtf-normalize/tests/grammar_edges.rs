@@ -243,7 +243,6 @@ fn a_part_word_before_anything_else_is_refused() {
         "early 1985-04-12",
         "early spring",
         "early spring 1940",
-        "early 1914/1918",
         "early late 1850",
         "early 1930s BC",
         "early -0500 BC",
@@ -350,8 +349,9 @@ fn a_hyphen_joins_a_month_number_and_a_year_as_a_solidus_does() {
         ok(input, "1989-09");
     }
     ok("11-1919", "1919-11");
-    // An elided end year needs two digits (N4), so this is only a month.
-    ok("1914-9", "1914-09");
+    // One digit may be a shortened end year too (N4, N13), where it is later
+    // than the start's last.
+    ambiguous("1914-9", &["1914-09", "1914/1919"]);
     // 13 is no month, and a two-digit year has no known century.
     for input in ["13-1989", "9-89"] {
         no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
@@ -437,7 +437,8 @@ fn a_typographic_dash_is_a_range_sign_and_never_inside_a_date() {
         ok(&format!("1000{dash}12 january 1914"), "1000/1914-01-12");
         ok(&format!("1985-04{dash}1990"), "1985-04/1990");
         ok(&format!("1985-04-12{dash}1986"), "1985-04-12/1986");
-        // 01 to 12 is never an elided end year, so no range reading exists.
+        // The month is reported beside a range reading, and never alone (N13).
+        ambiguous(&format!("1911{dash}12"), &["1911-12", "1911/1912"]);
         no_match_because(
             &format!("1985{dash}04"),
             Options::default(),
@@ -482,8 +483,8 @@ fn a_typographic_dash_is_no_date_separator() {
     for template in [
         "1985{}04{}12",
         "1985{}04{}1990",
-        "before 1985{}04",
-        "1914 or 1985{}04",
+        "before 1985{}12",
+        "1914 or 1985{}12",
     ] {
         refuses_a_dash(template, Options::default());
     }
@@ -1012,9 +1013,6 @@ fn a_month_or_a_day_is_one_or_two_digits() {
         "013/04/1985",
         "004/004/1985",
         // Month and year, and a day beside a month's name.
-        "004/1985",
-        "1985/004",
-        "1985/0004",
         "012 April 1985",
         "April 00012",
     ] {

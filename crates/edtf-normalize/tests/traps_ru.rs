@@ -505,6 +505,17 @@ fn a_day_alone_takes_its_month_and_year() {
 }
 
 #[test]
+fn a_shortened_end_year_reads_in_every_form() {
+    // N4, N13, as in English.
+    for input in ["1911\u{2013}12", "с 1911 по 12", "1911\u{2013}12 гг."] {
+        ambiguous(input, &["1911-12", "1911/1912"]);
+    }
+    for input in ["1939/40", "1939/40 гг."] {
+        ambiguous(input, &["1939/1940", "[1939,1940]"]);
+    }
+}
+
+#[test]
 fn no_substring_extraction() {
     no_match("это не дата");
     no_match("1863, напечатано в 1870");

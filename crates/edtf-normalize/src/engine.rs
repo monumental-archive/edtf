@@ -36,7 +36,7 @@ use crate::{
     Outcome,
     lexer::{
         Digits, Kind, Sign, Stops, Token, before_era, edtf, era_of, first_word, last_word, lex,
-        sides, trimmed, words,
+        sides, solidus_sides, trimmed, words,
     },
     tables::{
         APPROXIMATE, Frame, Lang, Open, Span, Unit, UnitOpen, UnknownEnd, lang_for, season_name,
@@ -95,6 +95,18 @@ struct Candidate {
     /// whole expression's here: [`scope_symbol`] says so of the range that
     /// "~1914-21" may be, and not of the season (N13).
     symbol_scopes: bool,
+    /// The solidus that makes it a range, beside which the text is an "or"
+    /// list too (N4). [`parse_reading`] reads that list, and takes it off.
+    solidus: Option<Solidus>,
+}
+
+/// A solidus that is a range sign, by what stands after it.
+#[derive(Debug, Clone, Copy)]
+enum Solidus {
+    /// An end that says its own date.
+    Whole,
+    /// A shortened end, of this year.
+    Shortened(i64),
 }
 
 impl Candidate {
@@ -106,6 +118,7 @@ impl Candidate {
             notes,
             order: None,
             symbol_scopes: false,
+            solidus: None,
         }
     }
 }
@@ -363,7 +376,7 @@ fn century_ordinal(t: &Token<'_>, lang: &Lang) -> Option<(u8, bool)> {
 }
 
 /// A written field that can be a month: one or two digits, 1 to 12 (N5).
-fn month_of(field: Digits) -> Option<u8> {
+pub(crate) fn month_of(field: Digits) -> Option<u8> {
     u8::try_from(field.value)
         .ok()
         .filter(|month| field.width <= 2 && (1..=12).contains(month))
@@ -989,6 +1002,7 @@ fn numeric_date(word: &[Token<'_>], settled: Settled) -> Option<Reading> {
             notes: vec![Note::NumericOrderAmbiguous],
             order: Some(order),
             symbol_scopes: false,
+            solidus: None,
         };
         return Some(vec![
             in_order(day_first?, "day-month-year", NumericOrder::DayFirst),
@@ -1490,19 +1504,86 @@ fn with_note(mut reading: Reading, note: Note) -> Reading {
 /// Everything a whole input, or one side of a list, can be (N4, N8, N14).
 ///
 /// A before/after phrase, an interval with an unknown end, or anything a
-/// before/after phrase opens.
+/// before/after phrase opens, with the qualifier `outer` of the whole. A list
+/// takes that on each side, before its set is built.
 fn parse_reading(
     tokens: &[Token<'_>],
     settled: Settled,
     lang: &Lang,
+    outer: Qualifier,
 ) -> Result<Option<Reading>, TooManyReadings> {
-    if let Some(reading) = parse_open(tokens, settled, lang)? {
+    let found = match parse_open(tokens, settled, lang)? {
+        None => match parse_unknown_end(tokens, settled, lang)? {
+            None => parse_operand(tokens, settled, lang)?,
+            unknown => unknown,
+        },
+        open => open,
+    };
+    let Some(mut reading) = found.and_then(|all| qualify_reading(all, outer)) else {
+        return Ok(None);
+    };
+    let solidi: Vec<Solidus> = reading
+        .iter_mut()
+        .filter_map(|c| c.solidus.take())
+        .collect();
+    let Some(&solidus) = solidi.first() else {
         return Ok(Some(reading));
+    };
+    let Some(list) = parse_solidus_list(tokens, solidus, settled, lang, outer)? else {
+        // An impossible range is one whatever the list is (N14).
+        let impossible = reading.iter().any(|c| matches!(c.expr, Expr::Impossible));
+        return Ok(impossible.then_some(reading));
+    };
+    Ok(Some([reading, list].concat()))
+}
+
+/// The "or" list that `tokens` are too where a solidus makes a range of them
+/// (N4).
+///
+/// It is the whole text that is the list, so a before/after phrase is that of
+/// the alternative it stands beside, as with an "or": "no later than 1911/12"
+/// is "no later than 1911 or 1912". A shortened end is read as its year.
+fn parse_solidus_list(
+    tokens: &[Token<'_>],
+    solidus: Solidus,
+    settled: Settled,
+    lang: &Lang,
+    outer: Qualifier,
+) -> Result<Option<Reading>, TooManyReadings> {
+    let Some([left, mut right]) = solidus_sides(tokens, lang) else {
+        return Ok(None);
+    };
+    let written;
+    if let Solidus::Shortened(year) = solidus {
+        let Some(date) = date_y(year) else {
+            return Ok(None);
+        };
+        written = Edtf::Date(date).to_string();
+        if let Some(end) = right.iter_mut().find(|token| plain(token).is_some()) {
+            if let [whole] = lex(&written, lang).as_slice() {
+                *end = whole.clone();
+            }
+        }
     }
-    if let Some(reading) = parse_unknown_end(tokens, settled, lang)? {
-        return Ok(Some(reading));
-    }
-    parse_operand(tokens, settled, lang)
+    let list = parse_sides(
+        &[&left, &right],
+        [&left, &right],
+        SetKind::OneMember,
+        settled,
+        lang,
+        outer,
+    )?;
+    Ok(list.map(|mut alternatives| {
+        for c in &mut alternatives {
+            if c.reading.is_empty() {
+                c.reading = String::from("solidus as \"or\"");
+            }
+            if matches!(solidus, Solidus::Shortened(_)) {
+                c.notes.push(Note::ElidedEndYear);
+            }
+        }
+        alternatives
+    }))
 }
 
 /// What a before/after phrase opens: a date, a year by its estimate (N6), a range
@@ -1512,8 +1593,9 @@ fn parse_reading(
 /// at that hyphen too, and each reading is reported, the sign's first (N4):
 /// "January -0500". Where no range reads, a hyphen written as a sign is that
 /// alone ("an unknown month in -0500"), and one written as a joiner joins
-/// nothing, so there is no reading. Any other text is a date or a range, never
-/// both.
+/// nothing, so there is no reading. A year and a month in digits whose month
+/// may be a shortened end year is both too, unless it is EDTF: "1904-5" (N13).
+/// Any other text is a date or a range, never both.
 ///
 /// It has no before/after arm, so a phrase inside another ("before before
 /// 1900") is outside the grammar, however many there are. It is never a range
@@ -1530,8 +1612,11 @@ fn parse_operand(
         return Ok(Some(reading));
     }
     let Some(signed) = parse_single(tokens, settled, lang, false) else {
-        return parse_range(tokens, settled, lang);
+        return parse_joined(tokens, settled, lang);
     };
+    if may_be_shortened(tokens, lang) {
+        return Ok(parse_joined(tokens, settled, lang)?.or(Some(signed)));
+    }
     // A sign with nothing before it, or a part word alone, separates nothing
     // ("-0500 June", "early -0500"). A part of a year is a name as a month is.
     let named = first_word(tokens).is_some_and(|(first, _)| grouping(first, lang).is_some());
@@ -1555,6 +1640,26 @@ fn parse_operand(
         }
     }
     Ok(Some(all))
+}
+
+/// Whether `tokens`, a date, are a year and a month in digits whose month may
+/// be a shortened end year (N4), whatever is said of their parts and with a part
+/// word before them or without. EDTF's own writing of the two is that month and
+/// nothing else ("1911-12", N13).
+fn may_be_shortened(tokens: &[Token<'_>], lang: &Lang) -> bool {
+    let (said_of, _) = split_doubts(tokens);
+    let date = without_part(said_of, lang);
+    let Some((fields, Beside::Nothing)) = numeric_fields(date) else {
+        return false;
+    };
+    matches!(*fields.as_slice(), [year, end]
+        if year.width == 4 && elided_end(year.value, end).is_some())
+        && edtf(date).is_none()
+}
+
+/// `tokens` without the part word that opens them ("early 1904", N1).
+fn without_part<'list, 'text>(tokens: &'list [Token<'text>], lang: &Lang) -> &'list [Token<'text>] {
+    split_modifier(tokens, lang).map_or(tokens, |(_, rest)| rest)
 }
 
 /// The one way a construct reads its parts (N14, N16).
@@ -2019,8 +2124,9 @@ fn range_ends<'list, 'text>(
     settled: Settled,
     lang: &Lang,
 ) -> Vec<[&'list [Token<'text>]; 2]> {
-    let reads =
-        |&[left, right]: &[&[Token<'_>]; 2]| endpoint_pair(left, right, settled, lang).is_some();
+    let reads = |&[left, right]: &[&[Token<'_>]; 2]| {
+        endpoint_pair(left, right, Separator::Hyphen, settled, lang).is_some()
+    };
     let in_words = lang
         .range_pairs
         .iter()
@@ -2486,21 +2592,15 @@ fn parse_sides(
         shared.earlier_day.clone_from(&earlier_day);
         earlier_day = MonthOfDay::for_later(text, earlier_day, lang);
         after_year = ends_with_year(text, lang);
-        let part =
-            read_beside(text, shared, lang, |inner, mut q| {
-                merge(&mut q, outer);
-                Ok(parse_reading(inner, settled, lang)?
-                    .and_then(|reading| qualify_reading(reading, q)))
-            })?;
+        let part = read_beside(text, shared, lang, |inner, mut q| {
+            merge(&mut q, outer);
+            parse_reading(inner, settled, lang, q)
+        })?;
         let Some(reading) = part else {
             return Ok(None);
         };
         parts.push(reading);
     }
-    let (word, note) = match kind {
-        SetKind::OneMember => (" or ", Note::OrAlternatives),
-        SetKind::AllMembers => (" and ", Note::AndMembers),
-    };
     // A symbol kept before a code is the whole list's only where the list
     // starts with it: after a phrase ("until ~1914-21 or 1930") it is inside.
     let opens = opening.first().is_some_and(|t| t.keeps_prefix(lang));
@@ -2512,33 +2612,41 @@ fn parse_sides(
                 }
             }
         }
-        if let Some(set) = set_of(kind, &joined) {
-            let mut notes: Vec<Note> = Vec::new();
-            for n in joined.iter().flat_map(|c| c.notes.iter().copied()) {
-                if !notes.contains(&n) {
-                    notes.push(n);
-                }
-            }
-            notes.push(note);
-            let named: Vec<&str> = joined
-                .iter()
-                .map(|c| c.reading.as_str())
-                .filter(|r| !r.is_empty())
-                .collect();
-            return Some(vec![Candidate::new(set, named.join(word), notes)]);
-        }
-        // No side of an "and" list is a reading of it: it states them all.
-        (kind == SetKind::OneMember).then(|| {
-            joined
-                .into_iter()
-                .map(|mut c| {
-                    c.notes.push(note);
-                    c.reading = String::from("alternative");
-                    c
-                })
-                .collect()
-        })
+        gathered(kind, &joined)
     })
+}
+
+/// The set of `kind` that one reading of each side makes. Where that is none,
+/// each side of an "or" list is a reading of it; no side of an "and" list is,
+/// since it states them all (N14).
+fn gathered(kind: SetKind, joined: &[Candidate]) -> Option<Reading> {
+    let (word, note) = match kind {
+        SetKind::OneMember => (" or ", Note::OrAlternatives),
+        SetKind::AllMembers => (" and ", Note::AndMembers),
+    };
+    let Some(set) = set_of(kind, joined) else {
+        let alternatives = || {
+            joined.iter().cloned().map(|mut c| {
+                c.notes.push(note);
+                c.reading = String::from("alternative");
+                c
+            })
+        };
+        return (kind == SetKind::OneMember).then(|| alternatives().collect());
+    };
+    let mut notes: Vec<Note> = Vec::new();
+    for n in joined.iter().flat_map(|c| c.notes.iter().copied()) {
+        if !notes.contains(&n) {
+            notes.push(n);
+        }
+    }
+    notes.push(note);
+    let named: Vec<&str> = joined
+        .iter()
+        .map(|c| c.reading.as_str())
+        .filter(|r| !r.is_empty())
+        .collect();
+    Some(vec![Candidate::new(set, named.join(word), notes)])
 }
 
 /// The set of `kind` the sides of a list make, or `None` where one is a set of
@@ -2823,7 +2931,7 @@ fn range_in_words(
     lang: &Lang,
 ) -> Option<Result<Reading, TooManyReadings>> {
     sides_of_word(tokens, lead, sep)
-        .find_map(|[left, right]| endpoint_pair(left, right, settled, lang))
+        .find_map(|[left, right]| endpoint_pair(left, right, Separator::Hyphen, settled, lang))
 }
 
 /// What stands on each side of every `sep` in `tokens`, after `lead` where a
@@ -2854,6 +2962,42 @@ fn sides_of_hyphens<'list, 'text>(
     })
 }
 
+/// Two dates joined by a range sign, or by a solidus.
+fn parse_joined(
+    tokens: &[Token<'_>],
+    settled: Settled,
+    lang: &Lang,
+) -> Result<Option<Reading>, TooManyReadings> {
+    match parse_range(tokens, settled, lang)? {
+        None => parse_solidus(tokens, settled, lang),
+        range => Ok(range),
+    }
+}
+
+/// The range that two dates with a solidus between them are ("June/July
+/// 1940", N4). Each reading of it says that it is one, so that the "or" list
+/// beside it is read where the whole text is known ([`parse_solidus_list`]).
+fn parse_solidus(
+    tokens: &[Token<'_>],
+    settled: Settled,
+    lang: &Lang,
+) -> Result<Option<Reading>, TooManyReadings> {
+    let Some([left, right]) = solidus_sides(tokens, lang) else {
+        return Ok(None);
+    };
+    let mut range = endpoint_pair(&left, &right, Separator::Solidus, settled, lang).transpose()?;
+    // A shortened end says so itself ([`Shortened::after`]).
+    if range.iter().flatten().all(|c| c.solidus.is_none()) {
+        for c in range.iter_mut().flatten() {
+            c.solidus = Some(Solidus::Whole);
+            if c.reading.is_empty() {
+                c.reading = String::from("solidus as a range separator");
+            }
+        }
+    }
+    Ok(range)
+}
+
 /// Two-sided ranges: "from X to Y", "с X по Y", "X to Y", "X-Y".
 ///
 /// The range words are tried first ([`range_in_words`]). Failing that, every
@@ -2873,7 +3017,7 @@ fn parse_range(
         return in_words.transpose();
     }
     let splits: Vec<Reading> = sides_of_hyphens(tokens)
-        .filter_map(|[left, right]| endpoint_pair(left, right, settled, lang))
+        .filter_map(|[left, right]| endpoint_pair(left, right, Separator::Hyphen, settled, lang))
         .collect::<Result<_, _>>()?;
     if splits.is_empty() {
         return Ok(None);
@@ -2902,17 +3046,31 @@ fn scope_symbol(mut reading: Reading) -> Option<Reading> {
     Some(reading)
 }
 
-/// The year a written range end of two digits names after the year `start`
-/// (N4).
+/// The year that a shortened range end of one or two digits names after the
+/// year `start` (N4).
 ///
-/// It takes `start`'s century, and must come after it. A BC start (year 0
-/// is 1 BC, N3) has no deterministic elided reading: truncating arithmetic
-/// would fabricate one. 01 to 12 read as months and are never an end.
+/// It takes `start`'s leading digits and comes after it. Only 00 after a year
+/// that ends in 99 is of the next century, up to 9999: the next year, as a
+/// season or a school year is written ("1999–00"). A BC start (year 0 is 1 BC,
+/// N3) has no deterministic elided reading: truncating arithmetic would
+/// fabricate one.
 pub(crate) fn elided_end(start: i64, end: Digits) -> Option<i64> {
-    (start / 100)
-        .checked_mul(100)?
-        .checked_add(end.value)
-        .filter(|&elided| start >= 1 && end.width <= 2 && end.value > 12 && elided > start)
+    if start < 1 {
+        return None;
+    }
+    let (leading, unit) = match end.width {
+        1 => (start / 10, 10),
+        2 => (start / 100, 100),
+        _ => return None,
+    };
+    let same = leading.checked_mul(unit)?.checked_add(end.value)?;
+    if same > start {
+        return Some(same);
+    }
+    let turns_century = end.width == 2 && end.value == 0 && start % 100 == 99;
+    start
+        .checked_add(1)
+        .filter(|&next| turns_century && next <= 9999)
 }
 
 /// Two readings' descriptions, joined for a range built from them.
@@ -2938,27 +3096,20 @@ fn refuse_elision(starts: &mut [Candidate]) {
     }
 }
 
-/// The start of a range as one date, the two digits of `end` and the year they
-/// name after it: "1914 - 18" (N4).
-fn elided(start: &[Candidate], end: &[Token<'_>]) -> Option<(Date, u8, i64)> {
-    let (
-        [
-            Candidate {
-                expr: Expr::Date(date),
-                reading: _,
-                notes: _,
-                order: _,
-                symbol_scopes: _,
-            },
-        ],
-        [last],
-    ) = (start, end)
-    else {
-        return None;
-    };
-    let digits = plain(last)?;
-    let year = elided_end(date.year().exact()?, digits)?;
-    Some((*date, u8::try_from(digits.value).ok()?, year))
+/// Read one end of a range beside the other ([`read_beside`]), with the
+/// qualifiers around it on it. An end is one date, so no mark on it is an
+/// interval's.
+fn endpoint(
+    text: &[Token<'_>],
+    shared: &Shared<'_>,
+    settled: Settled,
+    lang: &Lang,
+) -> Option<Reading> {
+    let Ok(reading) = read_beside(text, shared, lang, |inner, q| {
+        let date = parse_single(inner, settled, lang, true);
+        Ok::<_, Infallible>(date.and_then(|reading| qualify_reading(reading, q)))
+    });
+    reading
 }
 
 /// Parse both endpoints of a range.
@@ -2977,99 +3128,210 @@ fn elided(start: &[Candidate], end: &[Token<'_>]) -> Option<(Date, u8, i64)> {
 fn endpoint_pair(
     left: &[Token<'_>],
     right: &[Token<'_>],
+    separator: Separator,
     settled: Settled,
     lang: &Lang,
 ) -> Option<Result<Reading, TooManyReadings>> {
-    let endpoint = |text, shared: &Shared<'_>| {
-        let Ok(reading) = read_beside(text, shared, lang, |inner, q| {
-            let date = parse_single(inner, settled, lang, true);
-            Ok::<_, Infallible>(date.and_then(|reading| qualify_reading(reading, q)))
-        });
-        reading
-    };
+    if let Some(shortened) = shortened_pair(left, right, separator, settled, lang) {
+        return Some(shortened);
+    }
     // Neither says anything for the other unless it reads without it. The end is
     // read beside a month that opens the start ("January 12-13"); an era that
     // does waits, since a shortened year comes before it (N4).
-    let month =
-        endpoint(left, &Shared::default()).and_then(|_| MonthOfDay::for_later(left, None, lang));
+    let month = endpoint(left, &Shared::default(), settled, lang)
+        .and_then(|_| MonthOfDay::for_later(left, None, lang));
     let beside_month = Shared {
         earlier_day: month,
         ..Shared::default()
     };
-    let end_first = endpoint(right, &beside_month);
+    let end_first = endpoint(right, &beside_month, settled, lang);
     let said = end_first
         .as_ref()
         .map(|_| Shared::after(right, lang))
         .unwrap_or_default();
-    let mut start_reading = endpoint(left, &said)?;
-    // An endpoint is one date, so a mark on it is never an interval's.
-    let (end_tokens, q) = strip_qualifiers(right, lang, EdgeMark::Expression);
-    let (end_date, doubts) = split_doubts(end_tokens);
-    if matches!(end_date, [year] if year.is_shortened()) {
-        refuse_elision(&mut start_reading);
+    let mut starts = endpoint(left, &said, settled, lang)?;
+    let (end_tokens, _) = strip_qualifiers(right, lang, EdgeMark::Expression);
+    if matches!(split_doubts(end_tokens).0, [year] if year.is_shortened()) {
+        refuse_elision(&mut starts);
     }
-    let end_reading = if let Some(reading) = end_first {
-        reading
-    } else if let Some((start, digits, year)) = elided(&start_reading, end_date) {
-        let end_year = doubted(date_y(year)?, &doubts)?.qualified(q);
-        // No grammar arm builds a day without a month, so a month-less
-        // left endpoint is a bare year — no day check needed. A part word
-        // stands before a year and never before a season (N7), so with one
-        // the number is no sub-year code.
-        let has_part = |c: &Candidate| c.notes.contains(&Note::ModifierDropped);
-        let bare = start.month().is_none() && !start_reading.iter().any(has_part);
-        if (21..=41).contains(&digits) && bare {
-            let code = DateField::from_value(digits).ok()?;
-            let (_, around) = strip_qualifiers(left, lang, EdgeMark::Expression);
-            let stated = start.year().exact()?;
-            let coded = Date::new(start.year(), Some(code), None).ok()?;
-            // A clause after the code is about the one date it then ends.
-            let season = doubted(coded.qualified(around), &doubts)?;
-            return Some(Ok(vec![
-                Candidate::new(
-                    Expr::Date(season),
-                    format!("sub-year code {digits} ({})", season_name(digits)),
-                    vec![Note::SeasonRangeCollision],
-                ),
-                Candidate::new(
-                    interval(start, end_year),
-                    format!("year range {stated}/{year}"),
-                    vec![Note::ElidedEndYear, Note::SeasonRangeCollision],
-                ),
-            ]));
-        }
-        one(Expr::Date(end_year), vec![Note::ElidedEndYear])
-    } else {
-        endpoint(right, &Shared::before(left, lang))?
-    };
-
+    let ends = end_first.or_else(|| endpoint(right, &Shared::before(left, lang), settled, lang))?;
     // "June-July 1940": an endpoint without a year inherits the other
     // endpoint's stated year — the year is elided, not missing (N16);
     // `combine` applies that before this step.
-    combine([start_reading, end_reading], |parts| {
-        let [l, r] = <[Candidate; 2]>::try_from(parts).ok()?;
-        // A range endpoint is a date: an interval, a set, a range or a datetime
-        // cannot stand as one (N1, N18).
-        let (start, end) = match (&l.expr, &r.expr) {
-            (Expr::Date(start), Expr::Date(end)) => (*start, *end),
-            // An impossible endpoint makes the range impossible (N14).
-            (Expr::Impossible, Expr::Date(_) | Expr::Impossible)
-            | (Expr::Date(_), Expr::Impossible) => {
-                return Some(one(Expr::Impossible, Vec::new()));
+    combine([starts, ends], |parts| {
+        let [start, end] = <[Candidate; 2]>::try_from(parts).ok()?;
+        range_between(start, end)
+    })
+    .transpose()
+}
+
+/// The range from one reading of its start to one of its end.
+fn range_between(l: Candidate, r: Candidate) -> Option<Reading> {
+    // A range endpoint is a date: an interval, a set, a range or a datetime
+    // cannot stand as one (N1, N18).
+    let (start, end) = match (&l.expr, &r.expr) {
+        (Expr::Date(start), Expr::Date(end)) => (*start, *end),
+        // An impossible endpoint makes the range impossible (N14).
+        (Expr::Impossible, Expr::Date(_) | Expr::Impossible)
+        | (Expr::Date(_), Expr::Impossible) => {
+            return Some(one(Expr::Impossible, Vec::new()));
+        }
+        _ => return None,
+    };
+    let mut notes = l.notes;
+    notes.extend(r.notes);
+    // "winter 1941-42": one winter across the turn of the year, or winter
+    // 1941 through the whole of 1942? Both readings, honestly (N17).
+    if let Some(both) = cross_year_season(start, end, &notes) {
+        return Some(both);
+    }
+    let reading = join_readings(&l.reading, &r.reading);
+    Some(vec![Candidate::new(interval(start, end), reading, notes)])
+}
+
+/// The readings of a start and a shortened end year, `right`, with `separator`
+/// between them (N4). `None` where `right` is no such year, or none that the
+/// start takes.
+fn shortened_pair(
+    left: &[Token<'_>],
+    right: &[Token<'_>],
+    separator: Separator,
+    settled: Settled,
+    lang: &Lang,
+) -> Option<Result<Reading, TooManyReadings>> {
+    let (end, of_end) = strip_qualifiers(right, lang, EdgeMark::Expression);
+    let ([number], doubts) = split_doubts(end) else {
+        return None;
+    };
+    let digits = plain(number)?;
+    let (start, _) = strip_qualifiers(left, lang, EdgeMark::Expression);
+    let shortened = Shortened {
+        digits,
+        mark: of_end,
+        doubts,
+        months: edtf(without_part(start, lang)).is_some(),
+        separator,
+    };
+    let starts = endpoint(left, &Shared::default(), settled, lang)?;
+    shortened.after(starts).transpose()
+}
+
+/// What separates a year from a shortened end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Separator {
+    /// A hyphen, a dash or a range word: a range sign, and the hyphen that
+    /// EDTF writes before a sub-year code.
+    Hyphen,
+    /// A solidus: a range sign and an "or".
+    Solidus,
+}
+
+/// A shortened end year as written (N4).
+#[derive(Debug)]
+struct Shortened {
+    /// Its one or two digits.
+    digits: Digits,
+    /// The qualifiers around it.
+    mark: Qualifier,
+    /// What is said of its parts after it (N10).
+    doubts: Doubts,
+    /// Whether the start is a year of EDTF, which a hyphen and a month could
+    /// follow: one of four digits with no era (N5).
+    months: bool,
+    /// What stands before it.
+    separator: Separator,
+}
+
+impl Shortened {
+    /// Its readings after each reading of its start (N14).
+    ///
+    /// After a year alone it may be the month or the sub-year code of one date
+    /// too ("1911–12", "1914–21"), and that date comes first (N13).
+    fn after(&self, starts: Reading) -> Result<Option<Reading>, TooManyReadings> {
+        combine([starts], |parts| {
+            let [start] = <[Candidate; 1]>::try_from(parts).ok()?;
+            let Expr::Date(date) = start.expr else {
+                return None;
+            };
+            let year = self.year(&date)?;
+            let last = Candidate::new(
+                Expr::Date(doubted(date_y(year)?, &self.doubts)?.qualified(self.mark)),
+                String::new(),
+                vec![Note::ElidedEndYear],
+            );
+            let has_part = start.notes.contains(&Note::ModifierDropped);
+            let dated = self.date(&date, has_part);
+            let mut years = range_between(start, last)?;
+            let solidus = self.separator == Separator::Solidus;
+            if solidus {
+                for c in &mut years {
+                    c.solidus = Some(Solidus::Shortened(year));
+                }
+            }
+            if dated.is_some() || solidus {
+                for c in &mut years {
+                    if c.reading.is_empty() {
+                        c.reading = format!("year range {}/{year}", date.year().exact()?);
+                    }
+                }
+            }
+            if dated.is_some() {
+                years = with_note(years, Note::SeasonRangeCollision);
+            }
+            Some(dated.into_iter().chain(years).collect())
+        })
+    }
+
+    /// The year it names after `start`.
+    ///
+    /// After a month or a day, a number up to 12 may be a day or the second
+    /// year of an Old Style date, so it is no end there ("1911-04 - 12", "24
+    /// February 1710–11"), and nor is any number after a solidus. A season has
+    /// no days.
+    fn year(&self, start: &Date) -> Option<i64> {
+        let has_days = start.month().is_some() && !is_season(start);
+        let over_months = self.digits.value > 12 && self.separator == Separator::Hyphen;
+        elided_end(start.year().exact()?, self.digits).filter(|_| over_months || !has_days)
+    }
+
+    /// The date that `start`, a year alone, and it write with a hyphen between
+    /// them: a year and a month, or a sub-year code (N13), which a solidus
+    /// never writes. Each part keeps its own qualifiers (N10).
+    ///
+    /// A part word before the year (`has_part`) is one before the month too, and
+    /// is dropped there (N1). A season has no part (N7).
+    fn date(&self, start: &Date, has_part: bool) -> Option<Candidate> {
+        let number = u8::try_from(self.digits.value).ok()?;
+        let reading = match number {
+            1..=12 if self.months => format!("month {number}"),
+            21..=41 if self.separator == Separator::Hyphen && !has_part => {
+                format!("sub-year code {number} ({})", season_name(number))
             }
             _ => return None,
         };
-        let mut notes = l.notes;
-        notes.extend(r.notes);
-        // "winter 1941-42": one winter across the turn of the year, or winter
-        // 1941 through the whole of 1942? Both readings, honestly (N17).
-        if let Some(both) = cross_year_season(start, end, &notes) {
-            return Some(both);
+        // No grammar arm builds a day without a month, so a month-less start
+        // is a bare year.
+        if start.month().is_some() {
+            return None;
         }
-        let reading = join_readings(&l.reading, &r.reading);
-        Some(vec![Candidate::new(interval(start, end), reading, notes)])
-    })
-    .transpose()
+        let field = DateField::from_value(number)
+            .ok()?
+            .with_qualifier(self.mark);
+        // A clause after the number is about the one date it then ends.
+        let date = doubted(
+            Date::new(start.year(), Some(field), None).ok()?,
+            &self.doubts,
+        )?;
+        Some(Candidate::new(
+            Expr::Date(date),
+            reading,
+            has_part
+                .then_some(Note::ModifierDropped)
+                .into_iter()
+                .chain([Note::SeasonRangeCollision])
+                .collect(),
+        ))
+    }
 }
 
 /// Whether nothing of a year is stated: `XXXX`, with no sign and no specified
@@ -3112,13 +3374,16 @@ impl YearSaid {
     /// one would let a typed `XXXX` year leak beside a stated one.
     ///
     /// A period lacks one where no end of it has one, and states one where it
-    /// begins and ends in it. One of its ends at least is a date (D6).
+    /// begins and ends in it. One of its ends at least is a date (D6). The set
+    /// that a solidus makes says what its members do ("June/July or September
+    /// 1940"), and members of two years state no one year.
     fn by(item: &Expr) -> Self {
         let period = match item {
             Expr::Date(date) if year_less(date) => return Self::Missing,
             Expr::Date(date) => return Self::Stated(date.year().exact()),
             Expr::Interval(period) => period,
-            Expr::Set(_, _) | Expr::Value(_) | Expr::Impossible => return Self::Nothing,
+            Expr::Set(_, elements) => return Self::by_members(elements),
+            Expr::Value(_) | Expr::Impossible => return Self::Nothing,
         };
         let ends = [period.start(), period.end()];
         let mut dated = ends.iter().filter_map(endpoint_date);
@@ -3137,6 +3402,34 @@ impl YearSaid {
             _ => Self::Nothing,
         }
     }
+
+    /// What a set of `elements` says, where each is a date or a period.
+    fn by_members(elements: &[SetElement]) -> Self {
+        let Some(members) = elements.iter().map(member).collect::<Option<Vec<Expr>>>() else {
+            return Self::Nothing;
+        };
+        let mut stated = Vec::new();
+        for one in &members {
+            match Self::by(one) {
+                Self::Missing => return Self::Missing,
+                Self::Stated(year) => stated.push(year),
+                Self::Nothing => return Self::Nothing,
+            }
+        }
+        let first = stated.first().copied().flatten();
+        Self::Stated(first.filter(|_| stated.iter().all(|year| *year == first)))
+    }
+}
+
+/// The date or the period that `element` of a set is, by itself.
+const fn member(element: &SetElement) -> Option<Expr> {
+    if let SetElement::Date(date) = element {
+        return Some(Expr::Date(*date));
+    }
+    let SetElement::Interval(period) = element else {
+        return None;
+    };
+    Some(Expr::Interval(*period))
 }
 
 /// The date an end of an interval has, if any.
@@ -3149,7 +3442,8 @@ const fn endpoint_date(end: &IntervalEndpoint) -> Option<Date> {
     }
 }
 
-/// `item`, which lacks its year, in `year`: a period on both of its ends.
+/// `item`, which lacks its year, in `year`: a period on both of its ends, and a
+/// set in each member that lacks it.
 ///
 /// The year can make it impossible: February 29 in a common year (N14).
 fn in_year(item: &Expr, year: Year) -> Expr {
@@ -3169,7 +3463,21 @@ fn in_year(item: &Expr, year: Year) -> Expr {
     match item {
         Expr::Date(date) => checked(dated(*date)),
         Expr::Interval(held) => period(held).map_or(Expr::Impossible, Expr::Interval),
-        Expr::Set(_, _) | Expr::Value(_) | Expr::Impossible => item.clone(),
+        Expr::Set(kind, elements) => {
+            let with_year = |element: &SetElement| {
+                let held =
+                    member(element).filter(|one| matches!(YearSaid::by(one), YearSaid::Missing));
+                match held.map(|one| in_year(&one, year)) {
+                    Some(Expr::Date(date)) => Some(SetElement::Date(date)),
+                    Some(Expr::Interval(lent)) => Some(SetElement::Interval(lent)),
+                    Some(Expr::Set(_, _) | Expr::Value(_) | Expr::Impossible) => None,
+                    None => Some(*element),
+                }
+            };
+            let all: Option<Vec<SetElement>> = elements.iter().map(with_year).collect();
+            all.map_or(Expr::Impossible, |members| Expr::Set(*kind, members))
+        }
+        Expr::Value(_) | Expr::Impossible => item.clone(),
     }
 }
 
@@ -3438,12 +3746,9 @@ pub(crate) fn run(input: &str, opts: Options) -> Outcome {
                 return Err(NoMatchReason::ExplicitNoDate);
             }
         }
-        // A list takes the whole input's qualifier on each side, before its
-        // set is built; any other reading takes it here.
-        let read = match parse_reading(rest, settled, lang) {
-            Ok(Some(reading)) => Ok(qualify_reading(reading, q)),
+        let read = match parse_reading(rest, settled, lang, q) {
             Ok(None) => parse_list(rest, settled, lang, q),
-            Err(TooManyReadings) => Err(TooManyReadings),
+            found => found,
         };
         let Some(mut reading) = read.map_err(|TooManyReadings| NoMatchReason::TooManyReadings)?
         else {
@@ -3521,15 +3826,38 @@ mod tests {
 
     #[test]
     fn an_elided_end_follows_a_start_of_the_common_era() {
+        let one = |value| Digits { value, width: 1 };
         let two = |value| Digits { value, width: 2 };
-        assert_eq!(elided_end(1914, two(18)), Some(1918));
-        assert_eq!(elided_end(1, two(13)), Some(13));
-        assert_eq!(elided_end(0, two(13)), None);
-        assert_eq!(elided_end(-43, two(13)), None);
-        // 01 to 12 are months, and an end comes after its start.
-        assert_eq!(elided_end(1900, two(12)), None);
-        assert_eq!(elided_end(1918, two(18)), None);
-        assert_eq!(elided_end(1918, two(14)), None);
+        for (start, end, expected) in [
+            (1914, two(18), Some(1918)),
+            (1, two(13), Some(13)),
+            (0, two(13), None),
+            (-43, two(13), None),
+            (1918, two(18), None),
+            (1918, two(14), None),
+            (1911, two(12), Some(1912)),
+            (1900, two(1), Some(1901)),
+            (17_000, two(18), Some(17_018)),
+            // One digit takes the start's decade, and never the next one.
+            (1904, one(5), Some(1905)),
+            (1066, one(7), Some(1067)),
+            (1, one(2), Some(2)),
+            (1909, one(9), None),
+            (1909, one(1), None),
+            (1909, one(0), None),
+            (0, one(1), None),
+            // 00 after a year that ends in 99 is the next year, and no other
+            // end is of the next century.
+            (1999, two(0), Some(2000)),
+            (1998, two(2), None),
+            (1909, two(9), None),
+            (1985, two(0), None),
+            (1999, two(10), None),
+            (9899, two(0), Some(9900)),
+            (9999, two(0), None),
+        ] {
+            assert_eq!(elided_end(start, end), expected, "{start} and {end:?}");
+        }
         // An end of three digits or more is no shortened year.
         for width in 3..=5 {
             assert_eq!(elided_end(1914, Digits { value: 18, width }), None);

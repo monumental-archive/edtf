@@ -1,5 +1,4 @@
 {"lang":"en","input":"","reason":"outOfGrammar"}
-{"lang":"en","input":"10/9 BC","reason":"outOfGrammar"}
 {"lang":"en","input":"100000","reason":"outOfGrammar"}
 {"lang":"en","input":"1000000000000000000 AD","reason":"outOfGrammar"}
 {"lang":"en","input":"12 April 1985 at 23:20","reason":"outOfGrammar"}
@@ -20,13 +19,16 @@
 {"lang":"en","input":"1900-1903, cast before 1929","reason":"outOfGrammar"}
 {"lang":"en","input":"1900; 1973","reason":"outOfGrammar"}
 {"lang":"en","input":"1900; printed 1912","reason":"outOfGrammar"}
+{"lang":"en","input":"1909–1","reason":"outOfGrammar"}
 {"lang":"en","input":"1915 late - autumn 1916","reason":"outOfGrammar"}
 {"lang":"en","input":"1915, from Camerawork, October 1916","reason":"outOfGrammar"}
 {"lang":"en","input":"1930s, printed early 1960s","reason":"outOfGrammar"}
 {"lang":"en","input":"1932, printed 1976 by Gunther Sander","reason":"outOfGrammar"}
 {"lang":"en","input":"1938, printed 1940s-1950s","reason":"outOfGrammar"}
 {"lang":"en","input":"1960 and 1961 or 1962","reason":"outOfGrammar"}
+{"lang":"en","input":"1998–02","reason":"outOfGrammar"}
 {"lang":"en","input":"23rd Dynasty","reason":"outOfGrammar"}
+{"lang":"en","input":"24 February 1710/11","reason":"outOfGrammar"}
 {"lang":"en","input":"2nd-1st century BC","reason":"outOfGrammar"}
 {"lang":"en","input":"30 February -0500","reason":"impossibleDate"}
 {"lang":"en","input":"30 February 44 BC","reason":"impossibleDate"}
