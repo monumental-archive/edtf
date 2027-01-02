@@ -107,8 +107,7 @@ Rules:
 - Semantics: starts "sometime in" start, ends "sometime in" end.
 - The Part 1 allowance to omit higher-order components from the end
   (`2018-01-15/02-20`, P1 5.5.1) is **not** in Annex A → reject (LoC agrees).
-- End must not precede start when both resolve (cf. 7.14.2 Example 2 states this
-  for explicit form; apply the same rule).
+- The end must not precede the start when both resolve (P1 3.1.1.8, D18).
 
 ## 3. Level 1 (A.5)
 
@@ -520,15 +519,19 @@ and how other implementations differ, follows where it is known.
   - **State:** withdrawn, by 6.1 and 6.2 (#626).
 - **D10 — A.6.6 Example 6, `..2004-06-01/~2004-06-20`:**
   - **Decided:** the example is read as it is written: its end is 20 June of an
-    approximate 2004. The gloss beside it is the misprint. That text and
-    `..2004-06-01/2004-06-~20`, whose day is approximate, are both read, and they
-    are two values.
+    approximate 2004. Its text and its gloss disagree, and the texts do not say
+    which was meant. The gloss is the meaning of `..2004-06-01/2004-06-~20`,
+    whose day is approximate. Both texts are read, and they are two values.
   - **Standard:** 8.2.3: an individual qualifier stands "immediately to the left
     of the time scale component" it applies to, and the component to the right
-    of this `~` is the year. The gloss of A.6.6 Example 6, "ending approximately
-    the 20th", fits the text of 10.6 Example 1, `..2004-06-01/2004-06-~20`, and
-    not the one it is printed beside.
+    of this `~` is the year, as 8.3.2 a gives `?1985` as "the calendar year 1985
+    is uncertain". The gloss, "ending approximately the 20th", is that of 10.6
+    Example 1, `..2004-06-01/2004-06-~20`, and 10.6 is the clause A.6.6 cites
+    for the example.
   - **State:** stands.
+  - **Rejected:** naming the gloss as the misprint. The gloss is 10.6's own, and
+    the string is the part that differs from the clause the example cites;
+    neither can be proved from the texts.
 - **D11 — unspecified digits that no date completes, `1985-02-3X`:**
   - **Decided:** a date with unspecified digits needs at least one valid
     completion. `1985-0X-31` has five (X is 1, 3, 5, 7 or 8) and is read;
@@ -621,11 +624,14 @@ and how other implementations differ, follows where it is known.
     latest, is invalid (`2004/2003`, `{1672..1670}`, `[1990..198X]`). Overlap
     suffices: `2004-06/2004` and `198X/1985` are valid. Bounds are days (D23),
     so two dates with a time on one day are in order, whatever the times.
-  - **Standard:** the texts are silent on the order of the two ends in the
-    implicit form. 7.14.2 Example 2 calls an explicit form "an invalid
-    expression" where its end "would be earlier than the start date". The
-    profile does not use the explicit form (A.3), and this decision applies the
-    same rule.
+  - **Standard:** P1 3.1.1.8 makes a duration a "non-negative quantity of time
+    equal to the difference between the final and initial instants" of a time
+    interval, so an end before the start is no time interval, in any form. P1
+    5.5 has no line on the order of the two ends. 7.14.2 Example 2 says the same
+    of the explicit form, "an invalid expression" where the end "would be
+    earlier than the start date". 6.3 c, "all elements between two date and time
+    expressions, inclusive", says nothing of a reversed `a..b`, and this
+    decision gives it the same rule.
   - **State:** stands.
 - **D19 — `Y171010000S3`, printed at A.6.3 Example 2 and at 4.7.4 Example 2:**
   - **Decided:** the example is an erratum in both places. `Y171010000S3` is

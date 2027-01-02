@@ -105,8 +105,8 @@ download and `CREATE EXTENSION`.
 
 Every grammar production and every judgment call is documented with ISO
 section citations in [docs/spec-notes.md](docs/spec-notes.md), including the
-decisions (D1 onward). Two examples of Annex A contradict the clause they
-illustrate: A.6.6 Example 6 (D10), and A.6.3 Example 2, which 4.7.4 Example 2
+decisions (D1 onward). The text and the gloss of two examples of Annex A
+disagree: A.6.6 Example 6 (D10), and A.6.3 Example 2, which 4.7.4 Example 2
 prints too (D19).
 
 ## Usage
