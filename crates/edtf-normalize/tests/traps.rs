@@ -1201,8 +1201,8 @@ fn a_mark_before_the_code_keeps_both_readings() {
     // season has it on its year, and the range as "~1914-18" has it.
     for (input, expected) in [
         ("~1914-21", ["1914~-21", "1914~/1921~"]),
-        ("?1914-21", ["1914?-21", "1914?/1921"]),
-        ("%1914-21", ["1914%-21", "1914%/1921"]),
+        ("?1914-21", ["1914?-21", "1914?/1921?"]),
+        ("%1914-21", ["1914%-21", "1914%/1921%"]),
         ("~1914-21?", ["1914~-21?", "1914%/1921%"]),
         ("the ~1914-21", ["1914~-21", "1914~/1921~"]),
         ("no earlier than ~1914-21", ["[1914~-21..]", "[1914~..]"]),
@@ -1215,7 +1215,7 @@ fn a_mark_before_the_code_keeps_both_readings() {
         ("since ~1914-21", ["1914~-21/..", "1914~/.."]),
         ("?1914-21 at the earliest", ["[1914?-21..]", "[1914?..]"]),
         ("%1914-21 at the earliest", ["[1914%-21..]", "[1914%..]"]),
-        ("?1914-21 at the latest", ["[..1914?-21]", "[..1921]"]),
+        ("?1914-21 at the latest", ["[..1914?-21]", "[..1921?]"]),
         // Only the range's mark is the whole list's, and only where it opens
         // the list (N10).
         (
@@ -1226,7 +1226,14 @@ fn a_mark_before_the_code_keeps_both_readings() {
             "1930 or ~1914-21",
             ["[1930,1914~-21]", "[1930,1914~/1921~]"],
         ),
-        ("?1914-21 or 1930", ["[1914?-21,1930]", "[1914?/1921,1930]"]),
+        (
+            "?1914-21 or 1930",
+            ["[1914?-21,1930]", "[1914?/1921?,1930?]"],
+        ),
+        (
+            "?1914-21 at the earliest or 1930",
+            ["[1914?-21..,1930]", "[1914?..,1930?]"],
+        ),
         (
             "~1914-21 at the earliest or 1930",
             ["[1914~-21..,1930]", "[1914~..,1930~]"],
@@ -1408,6 +1415,127 @@ fn whole_expression_qualifier_distributes() {
         "got {outcome:?}"
     );
     ok("1868-1871?", "1868?/1871?", 1);
+}
+
+/// N8, N10, N18: what a symbol before a date covers is decided by the date it
+/// is written on, and never by where that date stands.
+#[test]
+fn a_mark_before_a_date_means_one_thing() {
+    for (input, expected, level) in [
+        // A word that is EDTF with its mark is EDTF: the mark is on the year.
+        ("~1985-04", "1985~-04", 2),
+        ("the ~1985-04", "1985~-04", 2),
+        ("~1985-04 at the earliest", "[1985~-04..]", 2),
+        ("~1985-04 or 1990", "[1985~-04,1990]", 2),
+        ("1980 or ~1985-04", "[1980,1985~-04]", 2),
+        ("~1985-04 to 1990", "1985~-04/1990", 2),
+        ("~1985-04-1990", "1985~-04/1990", 2),
+        ("from the ~1985-04 to 1990", "1985~-04/1990", 2),
+        ("~1985-04-12 or later", "[1985~-04-12..]", 2),
+        ("until ~1985-04", "../1985~-04", 2),
+        ("?1985-04 or 1990", "[1985?-04,1990]", 2),
+        ("~1985/1990 or 1995", "[1985~/1990,1995]", 2),
+        // A year alone it covers whole, and so the expression it opens.
+        ("~1985-1990", "1985~/1990~", 1),
+        ("~1985 or 1990", "[1985~,1990~]", 2),
+        ("?1985 or 1990", "[1985?,1990?]", 2),
+        ("%1985 or 1990", "[1985%,1990%]", 2),
+        ("?1985-1990", "1985?/1990?", 1),
+        ("?1985 to 1990", "1985?/1990?", 1),
+        ("~-0500", "-0500~", 1),
+        ("~-0500 or 1990", "[-0500~,1990~]", 2),
+        ("1980 or ?1985", "[1980,1985?]", 2),
+        // A before or after row keeps each mark on its part.
+        ("before 1985?-04", "[..1985?-03]", 2),
+        ("before 1985-?04", "[..1985-?03]", 2),
+        ("after 1985?-04", "[1985?-05..]", 2),
+        ("before 1985-04-~12", "[..1985-04-~11]", 2),
+        ("before ~1985-04", "[..1985~-03]", 2),
+        ("before 1985?-01", "[..1984?-12]", 2),
+        ("no later than 1985?-XX", "[..1985?-12]", 2),
+        ("before 1985-04?", "[..1985-03?]", 2),
+        ("before circa 1917", "[..1916~]", 2),
+        // Before a date in words it is the word it stands for.
+        ("~June 1985", "1985-06~", 1),
+        ("?June 1985", "1985-06?", 1),
+        ("%June 1985", "1985-06%", 1),
+        ("?12 June 1985", "1985-06-12?", 1),
+        ("? 1985", "1985?", 1),
+        ("?1980s", "198X?", 1),
+        ("~ 1985-04", "1985-04~", 1),
+        ("?June 1985 or 1990", "[1985-06?,1990?]", 2),
+        ("~first half of the 19th century", "[1800~..1849~]", 2),
+        ("~AD 500", "0500~", 1),
+        ("?1,000,000 BC", "Y-999999?", 1),
+        ("?the decade 1900 to 1909", "190X?", 1),
+        ("~12-13 January 1940", "1940-01-12~/1940-01-13~", 1),
+        ("~-0500 June", "-0500-06~", 1),
+        ("?~1985", "1985%", 1),
+        // So it is where the word with it is no EDTF.
+        ("~1985-04-1 or 1990", "[1985-04-01~,1990~]", 2),
+        ("~c1860", "1860~", 1),
+        ("c1985-04", "1985-04~", 1),
+        // An era makes the text no EDTF (N3, N20).
+        ("~1985-04 BC", "-1984-04~", 1),
+        ("~1985-04 to 1900 BC", "-1984-04~/-1899~", 1),
+        ("~1985-04 or 500 BC", "[-1984-04~,-0499~]", 2),
+        ("from ~1985-04 to 1900 BC", "-1984-04~/-1899", 1),
+        ("from ~1985 to 1900 BC", "-1984~/-1899", 1),
+        // A mark that stands apart between two dates is the first one's.
+        ("1914 ?-1918", "1914?/1918", 1),
+    ] {
+        ok(input, expected, level);
+    }
+    // A letter is a prefix of a number only.
+    refused("cJune 1985", NoMatchReason::OutOfGrammar);
+    refused("?unknown", NoMatchReason::ExplicitNoDate);
+}
+
+/// N10, N13: a mark before a date spreads over a list only where it opens the
+/// list, whichever symbol it is and whether the date is a year or a colliding
+/// code. After a phrase or a range word it is inside.
+#[test]
+fn a_mark_inside_a_phrase_does_not_spread() {
+    for mark in ["?", "~", "%"] {
+        let with_mark = |text: &str| text.replace('M', mark);
+        for (input, expected) in [
+            ("no earlier than M1985 or 1990", "[1985M..,1990]"),
+            ("no later than M1985 or 1990", "[..1985M,1990]"),
+            ("before M1985 or 1990", "[..1984M,1990]"),
+            ("until M1985 or 1990", "[../1985M,1990]"),
+            ("since M1985 or 1990", "[1985M/..,1990]"),
+            ("from M1985 to 1987 or 1990", "[1985M/1987,1990]"),
+            ("before M1985-04 or 1990", "[..1985M-03,1990]"),
+            ("M1985 at the earliest or 1990", "[1985M..,1990M]"),
+        ] {
+            ok(&with_mark(input), &with_mark(expected), 2);
+        }
+        for (input, expected) in [
+            (
+                "no earlier than M1914-21 or 1930",
+                ["[1914M-21..,1930]", "[1914M..,1930]"],
+            ),
+            (
+                "no later than M1914-21 or 1930",
+                ["[..1914M-21,1930]", "[..1921M,1930]"],
+            ),
+            (
+                "until M1914-21 or 1930",
+                ["[../1914M-21,1930]", "[../1921M,1930]"],
+            ),
+            (
+                "since M1914-21 or 1930",
+                ["[1914M-21/..,1930]", "[1914M/..,1930]"],
+            ),
+            (
+                "M1914-21 at the earliest or 1930",
+                ["[1914M-21..,1930]", "[1914M..,1930M]"],
+            ),
+        ] {
+            let readings = expected.map(with_mark);
+            ambiguous(&with_mark(input), &readings.each_ref().map(String::as_str));
+        }
+    }
 }
 
 #[test]
@@ -1628,6 +1756,7 @@ fn a_shortened_end_year_reads_in_every_form() {
         ),
         (&["1066/7"], &["1066-07", "1066/1067", "[1066,1067]"]),
         (&["1939/40", "1939 / 40"], &["1939/1940", "[1939,1940]"]),
+        (&["?1939/40"], &["1939?/1940?", "[1939?,1940?]"]),
         (&["1914/18"], &["1914/1918", "[1914,1918]"]),
         (
             &["June/July 1940"],

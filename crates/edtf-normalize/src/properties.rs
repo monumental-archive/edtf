@@ -27,11 +27,11 @@
 //!    exactly when the alternatives' readings combine in more ways than can
 //!    be listed ([`check_or_composes`], N14, N19).
 //! 3. Before and after compose: a form gives exactly what its row's meaning
-//!    gives over the operand's readings, each with its qualifiers, and is
-//!    refused where that has no form over any of them. A period starts or
-//!    ends at the operand's own start or end, as written, and no form states
-//!    a year where the end it reads states none ([`check_open_composes`], N8,
-//!    N14).
+//!    gives over the operand's readings, each qualifier on the part of the
+//!    date the reading has it on, and is refused where that has no form over
+//!    any of them. A period starts or ends at the operand's own start or end,
+//!    as written, and no form states a year where the end it reads states none
+//!    ([`check_open_composes`], N8, N14).
 //! 4. Letter case never changes an answer ([`check_case`], N18).
 //! 5. Every emitted string re-reads as itself ([`check_idempotent`], N13).
 //! 6. Whitespace never changes an answer ([`check_whitespace`]).
@@ -894,7 +894,6 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
             [approx_leading, uncertain_leading, noise_leading],
             [approx_trailing, uncertain_trailing, noise_trailing],
         ),
-        // "~1985" is EDTF, so only the decade shows that a "~" is a prefix.
         row_inputs(approx_attached.iter().copied(), |prefix| {
             vec![format!("{prefix}1985"), format!("{prefix}1980{decade}")]
         }),
@@ -1564,9 +1563,9 @@ pub struct OpenForm {
     pub input: String,
     /// What it gave.
     pub answer: Answer,
-    /// The answers `phrase reading` gives for the phrase the row is held
+    /// The answers `phrase reading` should give for the phrase the row is held
     /// to (its own, when it is read before its operand), over the operand's
-    /// readings in order, each distinct one once.
+    /// readings in order, each distinct one once ([`over_reading`]).
     pub over_readings: Vec<Answer>,
     /// What the ends of those readings alone settle ([`settled`]); `None`
     /// where the row counts from a day of a stated year.
@@ -1641,6 +1640,65 @@ fn settled(meaning: Open, readings: &[Edtf]) -> Option<Answer> {
     }
 }
 
+/// `date` with each part under the qualifier that part of `like` has; `None`
+/// where `like` lacks a part of it.
+fn marked_as(date: Date, like: Date) -> Option<Date> {
+    let field = |part: Option<DateField>, held: Option<DateField>| {
+        part.map(|value| Some(value.with_qualifier(held?.qualifier())))
+            .map_or(Some(None), |marked| marked.map(Some))
+    };
+    let year = date.year().with_qualifier(like.year().qualifier());
+    let month = field(date.month(), like.month())?;
+    Date::new(year, month, field(date.day(), like.day())?).ok()
+}
+
+/// What `phrase`, whose meaning is `meaning`, should give over `reading`, a
+/// reading of an operand and its EDTF string.
+///
+/// A row that counts from a day is asked over the reading without its
+/// qualifiers, and each is then put on the part of the answer it is on in the
+/// end the row reads (N8). So a phrase that moves one fails, though it moves it
+/// over every text alike. Any other row is asked over the reading as it is, and
+/// so is one where the bare text is a colliding code (N13).
+fn over_reading(
+    phrase: &str,
+    meaning: Open,
+    (reading, edtf): (&Edtf, &str),
+    options: Options,
+) -> Answer {
+    let over = |text: &str| Answer::of(&normalize_with(&format!("{phrase} {text}"), options));
+    let marked = || {
+        let [start, end] = ends(reading)?;
+        let (like, [open, close]) = match meaning {
+            Open::Before => (start, ["[..", "]"]),
+            Open::OnOrBefore => (end, ["[..", "]"]),
+            Open::After => (end, ["[", "..]"]),
+            Open::OnOrAfter => (start, ["[", "..]"]),
+            Open::Since | Open::Until => return None,
+        };
+        let bare = edtf.replace(['?', '~', '%'], "");
+        if !reads_as_itself(&bare, options) {
+            return None;
+        }
+        let Answer::Read(texts) = over(&bare) else {
+            return None;
+        };
+        let mark = |text: &String| {
+            let unit = text.strip_prefix(open)?.strip_suffix(close)?;
+            let Edtf::Date(date) = Edtf::parse(unit).ok()? else {
+                return None;
+            };
+            Some(format!("{open}{}{close}", marked_as(date, like)?))
+        };
+        texts
+            .iter()
+            .map(mark)
+            .collect::<Option<_>>()
+            .map(Answer::Read)
+    };
+    marked().unwrap_or_else(|| over(edtf))
+}
+
 /// Every before/after form of `operand`, read: one for each row of the
 /// language that keeps the tokens.
 ///
@@ -1672,8 +1730,8 @@ pub fn observe_open(operand: &str, options: Options) -> Option<Vec<OpenForm>> {
         .filter_map(|template| {
             let held_to = template.held_to.as_ref()?;
             let mut answers: Vec<Answer> = Vec::new();
-            for reading in &alone {
-                let answer = Answer::of(&normalize_with(&format!("{held_to} {reading}"), options));
+            for (value, edtf) in values.iter().zip(&alone) {
+                let answer = over_reading(held_to, template.meaning, (value, edtf), options);
                 if !answers.contains(&answer) {
                     answers.push(answer);
                 }

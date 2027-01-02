@@ -237,7 +237,8 @@ pub(crate) enum Kind {
     Word,
     /// Several words that one table row holds ("no later than").
     Phrase(&'static [&'static str]),
-    /// One qualification symbol at the end of a word ("1860?").
+    /// One qualification symbol at the start or the end of a word ("~June",
+    /// "1860?"), or alone.
     Symbol(Qualifier),
     /// A typographic dash, or a hyphen that is neither inside a date unit
     /// nor part of a table word or suffix: the only place a range is cut.
@@ -397,11 +398,20 @@ impl<'text> Token<'text> {
         Some([year, from.strip_suffix(code)?, code])
     }
 
-    /// Whether it is the year of a colliding code with an approximate symbol
-    /// before it ("~1914" of "~1914-21"): the one number that keeps its prefix
-    /// (N13).
-    pub(crate) fn keeps_prefix(&self, lang: &Lang) -> bool {
-        prefix(self.typed, lang).is_some()
+    /// What the symbol before a colliding code says, where this is the code's
+    /// year ("~1914" of "~1914-21"): the one date that keeps a symbol before it
+    /// in its token (N13).
+    pub(crate) fn code_mark(&self) -> Option<Qualifier> {
+        match (&self.kind, self.typed.chars().next().map(class)) {
+            (
+                Kind::Date {
+                    signed: _,
+                    fields: _,
+                },
+                Some(Class::Symbol(mark)),
+            ) => Some(mark),
+            _ => None,
+        }
     }
 
     /// Whether it is a number with a decade suffix ("10-е", "80-х").
@@ -772,17 +782,6 @@ fn collides(text: &str) -> bool {
     start.width == 4 && (21..=41).contains(&end.value) && elided_end(start.value, end).is_some()
 }
 
-/// The approximate prefix written onto a number that `text` starts with
-/// ("c.1860"), and what follows it.
-fn prefix<'text>(text: &'text str, lang: &Lang) -> Option<(&'text str, &'text str)> {
-    let number = lang
-        .approx_attached
-        .iter()
-        .filter_map(|prefix| after(text, prefix))
-        .find(|rest| rest.starts_with(|c| class(c) == Class::Digit))?;
-    Some((text.strip_suffix(number)?, number))
-}
-
 /// The most hyphens in one date: its sign, and one on each side of its
 /// month.
 const DATE_HYPHENS: usize = 3;
@@ -934,7 +933,8 @@ impl<'text> Lexer<'text, '_> {
     /// of EDTF is not, though the two are no interval ("1985-04/1980-05").
     fn separating_solidi(&self, word: &'text str) -> Vec<usize> {
         let bare = |text: &'text str| {
-            let number = prefix(text, self.lang).map_or(text, |(_, number)| number);
+            let marked = text.trim_start_matches(is_symbol);
+            let number = self.prefix(marked).map_or(marked, |(_, number)| number);
             number.trim_end_matches(is_symbol)
         };
         if !word.contains(is_solidus) || read_edtf(bare(word), self.lang).is_some() {
@@ -984,11 +984,15 @@ impl<'text> Lexer<'text, '_> {
     /// Read what `text` starts with, up to a hyphen that may separate a
     /// range or the end. What is left is empty or starts with that hyphen.
     fn piece(&mut self, text: &'text str) -> &'text str {
-        // A symbol before a colliding code is EDTF's own mark on the year, and
-        // is read so before it is the table's prefix (N13).
-        let (prefix, number) = prefix(text, self.lang)
-            .filter(|_| !collides(text))
-            .unwrap_or(("", text));
+        // A symbol before a colliding code is EDTF's own mark on the year, so
+        // it stays in the year's token (N13).
+        let (marks, marked) = if collides(text) {
+            ("", text)
+        } else {
+            cut_while(text, is_symbol)
+        };
+        self.symbols(marks, "");
+        let (prefix, number) = self.prefix(marked).unwrap_or(("", marked));
         self.push(Kind::Prefix, prefix);
         let found = heads(number).rfind(|&(unit, rest)| self.is_unit(unit, rest));
         if let Some((unit, rest)) = found {
@@ -1050,6 +1054,18 @@ impl<'text> Lexer<'text, '_> {
         } else {
             self.push(whole.unwrap_or(Kind::Word), core);
         }
+    }
+
+    /// The approximate prefix written onto a number that `text` starts with
+    /// ("c.1860"), and what follows it.
+    fn prefix(&self, text: &'text str) -> Option<(&'text str, &'text str)> {
+        let number = self
+            .lang
+            .approx_attached
+            .iter()
+            .filter_map(|prefix| after(text, prefix))
+            .find(|rest| rest.starts_with(|c| class(c) == Class::Digit))?;
+        Some((text.strip_suffix(number)?, number))
     }
 
     /// Whether `unit`, its trailing symbols aside, is a date unit (N4).
@@ -1133,21 +1149,25 @@ impl<'text> Lexer<'text, '_> {
 
     /// Record every EDTF text in `word`, whose tokens start at `first`.
     ///
-    /// One may begin where an arm may start to read: at the word's start,
-    /// after an approximate prefix or after a hyphen.
+    /// One may begin where an arm may start to read: at the word's start or
+    /// after a hyphen, and after each symbol or approximate prefix there.
     fn write(&mut self, word: &'text str, first: usize) {
         let tokens = self.tokens.get(first..).unwrap_or_default();
         let mut found = Vec::with_capacity(tokens.len());
         let mut rest = word;
-        let mut before: Option<&Kind> = None;
+        // Whether a text that begins here may be the whole word, where one may
+        // begin at all.
+        let mut opens = Some(true);
         for (at, token) in tokens.iter().enumerate() {
             let from = tokens.get(at..).unwrap_or_default();
-            let whole = before.is_none_or(|kind| *kind == Kind::Prefix);
-            let opens = whole || matches!(before, Some(Kind::Hyphen { sign: _ }));
-            let texts = opens.then(|| written(rest, from, whole, self.lang));
+            let texts = opens.map(|whole| written(rest, from, whole, self.lang));
             found.push((rest, texts.unwrap_or_default()));
             rest = rest.strip_prefix(token.typed).unwrap_or_default();
-            before = Some(&token.kind);
+            if token.is_hyphen() {
+                opens = Some(false);
+            } else if !matches!(token.kind, Kind::Prefix | Kind::Symbol(_)) {
+                opens = None;
+            }
         }
         for (token, (from_it, texts)) in self.tokens.iter_mut().skip(first).zip(found) {
             token.rest_of_word = from_it;
@@ -1305,12 +1325,12 @@ fn join<'text>(
 /// of its groups of three digits and its language writes it so, and how many
 /// tokens it takes (N3).
 ///
-/// It is a word of its own, or follows a hyphen or an approximate prefix. Of
-/// numbers that commas join, all are its groups or none is.
+/// It is a word of its own, or follows a hyphen, a symbol or an approximate
+/// prefix. Of numbers that commas join, all are its groups or none is.
 fn grouped_at(before: &[Token<'_>], tokens: &[Token<'_>], lang: &Lang) -> Option<(Kind, usize)> {
     let starts = match before {
         [.., number, comma] if comma.typed == "," => number.number().is_none(),
-        [.., last] => last.is_cut() || last.kind == Kind::Prefix,
+        [.., last] => starts_word(Some(last)) || last.kind == Kind::Prefix,
         [] => true,
     };
     let (first, mut rest) = tokens.split_first()?;
@@ -1370,7 +1390,7 @@ fn named_year_at(
 ///
 /// "1985-30" is a date of EDTF alone: in prose its second number is no month,
 /// so in "1985-30 BC" it is a year, and the hyphen a range's (N20). A range
-/// has no code to mark, so the prefix is cut from "~1914-21 BC" too.
+/// has no code to mark, so the symbol is cut from "~1914-21 BC" too.
 fn cut_codes<'text>(tokens: Vec<Token<'text>>, lang: &Lang) -> Vec<Token<'text>> {
     let mut lexer = Lexer {
         lang,
@@ -1386,7 +1406,7 @@ fn cut_codes<'text>(tokens: Vec<Token<'text>>, lang: &Lang) -> Vec<Token<'text>>
             lexer.word(year);
             lexer.push(Kind::Hyphen { sign: None }, hyphen);
             lexer.word(code);
-        } else if token.keeps_prefix(lang)
+        } else if token.code_mark().is_some()
             && matches!(rest.as_slice(), [_, _, later @ ..] if following_era(later, lang).is_some())
         {
             end_written(&mut lexer.tokens);
@@ -1456,8 +1476,7 @@ fn end_written(tokens: &mut [Token<'_>]) {
 /// second's: "March 15, AD 44".
 fn year_at(before: Option<&Token<'_>>, tokens: &[Token<'_>], lang: &Lang) -> Option<(Kind, usize)> {
     let (first, rest) = tokens.split_first()?;
-    let starts_word = before.is_none_or(Token::is_cut);
-    if let Some(era) = era_of(first, lang).filter(|_| starts_word) {
+    if let Some(era) = era_of(first, lang).filter(|_| starts_word(before)) {
         let (year, after_year) = led_year(era, rest)?;
         return Some((year, tokens.len().checked_sub(after_year.len())?));
     }
@@ -1607,10 +1626,17 @@ fn ends_word(rest: &[Token<'_>]) -> bool {
         .is_none_or(|next| next.is_cut() || matches!(next.kind, Kind::Symbol(_)))
 }
 
+/// Whether a word of a table starts where `before` precedes it: at a cut, at
+/// the start, or after a symbol, which only a cut follows where it ends a word.
+fn starts_word(before: Option<&Token<'_>>) -> bool {
+    before.is_none_or(|token| token.is_cut() || matches!(token.kind, Kind::Symbol(_)))
+}
+
 /// How the hyphen at `at` is the sign of the year after it, where it can
 /// be: a year of four digits touches it, alone or as the first field of a
 /// numeric date (N4). A year with an era takes no sign: the era says which
-/// side of year one it is on (N3).
+/// side of year one it is on (N3). A symbol before the hyphen is the signed
+/// year's where nothing is before the symbol ("~-0500 June").
 fn sign_at(tokens: &[Token<'_>], at: usize, lang: &Lang) -> Option<Sign> {
     let (before, from) = tokens.split_at_checked(at)?;
     from.first().filter(|token| token.is_hyphen())?;
@@ -1625,7 +1651,10 @@ fn sign_at(tokens: &[Token<'_>], at: usize, lang: &Lang) -> Option<Sign> {
     if year.width != 4 || year.value == 0 {
         return None;
     }
-    if before.last().is_none_or(Token::is_cut) {
+    let unmarked = before
+        .iter()
+        .rfind(|token| !matches!(token.kind, Kind::Symbol(_)));
+    if unmarked.is_none_or(Token::is_cut) {
         return Some(Sign::Apart);
     }
     let ends_with_month = |part| {
@@ -1647,7 +1676,7 @@ fn phrase_at(
     tokens: &[Token<'_>],
     lang: &Lang,
 ) -> Option<(&'static [&'static str], usize)> {
-    if !before.is_none_or(Token::is_cut) {
+    if !starts_word(before) {
         return None;
     }
     let eras = lang.eras.iter().map(|&(row, _)| (row, Stops::Ignored));
@@ -1929,6 +1958,9 @@ mod tests {
             "\u{2013} -0500",
             "-1985/4",
             "-1985-4",
+            // A symbol before it is the signed year's.
+            "~-0500 june",
+            "january ~-0500",
         ] {
             assert_eq!(signs(input, en), [Sign::Apart], "{input}");
         }
@@ -2020,12 +2052,13 @@ mod tests {
             ("1914-41", vec!["1914", "-", "41"]),
             ("1941-41", vec!["1941-41"]),
             ("0000-21", vec!["0000-21"]),
-            // A symbol before the code stays on its year, and is the table's
-            // prefix before any other range.
+            // A symbol before the code stays on its year, and is a token before
+            // any other range.
             ("?1914-21", vec!["?1914", "-", "21"]),
             ("~1914-21", vec!["~1914", "-", "21"]),
             ("~1914-21?", vec!["~1914", "-", "21", "?"]),
             ("~1914-18", vec!["~", "1914", "-", "18"]),
+            ("?1914-18", vec!["?", "1914", "-", "18"]),
             ("c1914-21", vec!["c", "1914", "-", "21"]),
         ] {
             assert_eq!(cut(&en(input)), expected, "{input}");
@@ -2339,8 +2372,39 @@ mod tests {
                 approximate: false
             }))
         );
-        assert_eq!(cut(&en("?1860")), ["?1860"]);
         assert_eq!(cut(&en("?")), ["?"]);
+    }
+
+    #[test]
+    fn leading_symbols_are_tokens() {
+        for (input, expected) in [
+            ("?1860", vec!["?", "1860"]),
+            ("?~1860", vec!["?", "~", "1860"]),
+            ("~June", vec!["~", "June"]),
+            ("~c1860", vec!["~", "c", "1860"]),
+            ("1860-%1865?", vec!["1860", "-", "%", "1865", "?"]),
+            ("~-1985-04", vec!["~", "-1985-04"]),
+            // A row of several words and an era start after one.
+            ("~first half", vec!["~", "first half"]),
+            ("~AD 500", vec!["~", "AD 500"]),
+            // Inside a date a symbol is the date's.
+            ("1985-?04", vec!["1985-?04"]),
+            ("~1985?-04", vec!["~", "1985?-04"]),
+        ] {
+            assert_eq!(cut(&en(input)), expected, "{input}");
+        }
+        assert_eq!(kind(&en("%June"), 0), kind(&en("June%"), 1));
+        // The marked text is EDTF, and so is what the symbol leaves of it.
+        let marked = en("?-1985");
+        assert_eq!(opened(&marked), [(3, String::from("-1985?"), false)]);
+        assert_eq!(
+            marked.get(1..).map(opened),
+            Some(vec![(2, String::from("-1985"), false)])
+        );
+        // No text begins after a symbol that ends a date.
+        let ended = en("1985?-1990");
+        assert_eq!(ended.get(1..).map(opened), Some(vec![]));
+        assert_eq!(ended.get(2..).map(opened), Some(vec![]));
     }
 
     #[test]
