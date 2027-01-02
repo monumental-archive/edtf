@@ -38,9 +38,7 @@ use crate::{
         Digits, Kind, Sign, Stops, Token, before_era, edtf, era_of, first_word, last_word, lex,
         sides, solidus_sides, trimmed, words,
     },
-    tables::{
-        APPROXIMATE, Frame, Lang, Open, Span, Unit, UnitOpen, UnknownEnd, lang_for, season_name,
-    },
+    tables::{Frame, Lang, Open, Span, Unit, UnitOpen, UnknownEnd, lang_for, season_name},
 };
 
 // ---------------------------------------------------------------------------
@@ -464,14 +462,23 @@ fn year_word(word: &[Token<'_>], in_range: bool) -> Option<i64> {
 // ---------------------------------------------------------------------------
 // Qualifiers, noise and phrases
 
-/// Whose the mark at the edge of an EDTF interval inside a phrase is
-/// ("the 1914/1918~").
+/// Whose the mark at the edge of an EDTF text inside a phrase is ("the
+/// 1914/1918~", "~1985-04 or 1990").
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EdgeMark {
-    /// The interval's: it belongs to the endpoint it is written on.
-    Interval,
-    /// The expression's, as any other trailing mark is.
+    /// The text's: it belongs to the part it is written on.
+    Text,
+    /// The expression's, as any other mark at its edge is.
     Expression,
+}
+
+/// Whether `mark`, a symbol, opens an EDTF text and covers one part of it: the
+/// year of a longer date, or the start of an interval. A year that stands
+/// alone it covers whole (N10).
+fn marks_a_part(mark: &Token<'_>) -> bool {
+    mark.written
+        .iter()
+        .any(|text| !matches!(&text.value, Edtf::Date(date) if date.month().is_none()))
 }
 
 /// Whether `tokens`, taken whole, are an EDTF interval. A set holds its
@@ -500,23 +507,27 @@ fn ends_with_marked_interval(tokens: &[Token<'_>]) -> bool {
 /// given what is left and what they say.
 ///
 /// EDTF is tried first, then prose (N10). Where the expression ends with an
-/// EDTF interval and its mark, it is read with that mark the interval's own;
-/// only where that gives no reading is the mark the expression's. So "the
-/// 1985-04/1990~" is an interval, and "June 1985-04/1990~" a prose range.
+/// EDTF interval and its mark, or opens with a mark on one part of an EDTF
+/// text, it is read with that mark the text's own; only where that gives no
+/// reading is the mark the expression's. So "the 1985-04/1990~" is an
+/// interval, and "June 1985-04/1990~" a prose range; "~1985-04 or 1990" has
+/// one approximate year, and "~1985-04-1 or 1990" two approximate dates.
 fn read_expression<T, E>(
     tokens: &[Token<'_>],
     lang: &Lang,
     read: impl Fn(&[Token<'_>], Qualifier) -> Result<Option<T>, E>,
 ) -> Result<Option<T>, E> {
     let (bare, all_said) = strip_qualifiers(tokens, lang, EdgeMark::Expression);
-    let (marked, said) = strip_qualifiers(tokens, lang, EdgeMark::Interval);
+    let (marked, said) = strip_qualifiers(tokens, lang, EdgeMark::Text);
     if marked.len() != bare.len() {
-        // The mark is part of the interval's text now, so no arm takes it for
-        // a part of the expression.
+        // A mark left at an edge is part of its text now, so no arm takes it
+        // for a part of the expression.
         let mut settled = marked.to_vec();
-        if let Some(mark) = settled.last_mut() {
-            if matches!(mark.kind, Kind::Symbol(_)) {
-                mark.kind = Kind::Word;
+        for at in [0, marked.len().saturating_sub(1)] {
+            if let Some(mark) = settled.get_mut(at) {
+                if matches!(mark.kind, Kind::Symbol(_)) {
+                    mark.kind = Kind::Word;
+                }
             }
         }
         if let Some(found) = read(&settled, said)? {
@@ -530,11 +541,12 @@ fn read_expression<T, E>(
 ///
 /// Leading noise ("the", "в"), trailing noise ("гг.", "года"), leading and
 /// trailing qualifier words, attached approximate prefixes ("c1860",
-/// "ок.1920") and a trailing `?`, `~` or `%` on the last token ("1868-1871?").
-/// Returns the remainder and the accumulated whole-expression qualifier
-/// (N10). Text that is one EDTF word ("1984?/2004~") carries its own
-/// qualifiers and is returned untouched (N18); `edge` says whether an EDTF
-/// interval inside a phrase does too.
+/// "ок.1920") and a `?`, `~` or `%` before the first token or after the last
+/// ("~June 1985", "1868-1871?"). Returns the remainder and the accumulated
+/// whole-expression qualifier (N10). Text that is one EDTF word
+/// ("1984?/2004~", "~1985-04") carries its own qualifiers and is left
+/// untouched (N18); `edge` says whether an EDTF text at the edge of a phrase
+/// does too.
 fn strip_qualifiers<'list, 'text>(
     tokens: &'list [Token<'text>],
     lang: &Lang,
@@ -542,10 +554,7 @@ fn strip_qualifiers<'list, 'text>(
 ) -> (&'list [Token<'text>], Qualifier) {
     let mut kept = trimmed(tokens);
     let mut q = Qualifier::default();
-    if edtf(kept).is_some() {
-        return (kept, q);
-    }
-    loop {
+    while edtf(kept).is_none() {
         if let Some((first, rest @ [_, ..])) = first_word(kept) {
             let head = &first.heading();
             let approximate = lang.approx_leading.contains(head);
@@ -557,11 +566,16 @@ fn strip_qualifiers<'list, 'text>(
                 continue;
             }
         }
-        if let [prefix, rest @ ..] = kept {
-            let own = edge == EdgeMark::Interval && is_interval(kept);
-            if prefix.kind == Kind::Prefix && !own {
+        if let [first, rest @ ..] = kept {
+            let own = edge == EdgeMark::Text && marks_a_part(first);
+            if first.kind == Kind::Prefix {
                 q.approximate = true;
                 kept = rest;
+                continue;
+            }
+            if let (Kind::Symbol(symbol), false) = (&first.kind, own) {
+                merge(&mut q, *symbol);
+                kept = trimmed(rest);
                 continue;
             }
         }
@@ -577,15 +591,16 @@ fn strip_qualifiers<'list, 'text>(
             }
         }
         if let [rest @ .., last] = kept {
-            let own = edge == EdgeMark::Interval && ends_with_marked_interval(kept);
+            let own = edge == EdgeMark::Text && ends_with_marked_interval(kept);
             if let (Kind::Symbol(symbol), false) = (&last.kind, own) {
                 merge(&mut q, *symbol);
                 kept = trimmed(rest);
                 continue;
             }
         }
-        return (kept, q);
+        break;
     }
+    (kept, q)
 }
 
 /// `tokens` without the leading words that `noise` holds.
@@ -1617,14 +1632,15 @@ fn parse_operand(
     if may_be_shortened(tokens, lang) {
         return Ok(parse_joined(tokens, settled, lang)?.or(Some(signed)));
     }
-    // A sign with nothing before it, or a part word alone, separates nothing
-    // ("-0500 June", "early -0500"). A part of a year is a name as a month is.
+    // A hyphen of an EDTF text is its own ("~-0500"), and a sign with nothing
+    // before it, or a part word alone, separates nothing ("-0500 June", "early
+    // -0500"). A part of a year is a name as a month is.
     let named = first_word(tokens).is_some_and(|(first, _)| grouping(first, lang).is_some());
     let dated = split_modifier(tokens, lang)
         .filter(|_| !named)
         .map_or(tokens, |(_, rest)| rest);
     let mut signs = dated.iter().skip(1).filter_map(Token::sign).peekable();
-    if signs.peek().is_none() {
+    if edtf(tokens).is_some() || signs.peek().is_none() {
         return Ok(Some(signed));
     }
     let Some(range) = parse_range(tokens, settled, lang)? else {
@@ -2190,10 +2206,10 @@ fn with_shared_era<'text>(
         return None;
     }
     let mut tokens = item.to_vec();
-    for token in &mut tokens {
-        // A year with an era is no EDTF, so a mark after it ("1500?") is the
-        // prose's.
-        if token.in_era(bc).is_some() {
+    // A year with an era is no EDTF, so a mark on either side of it ("~1500",
+    // "1500?") is the prose's.
+    if tokens.iter().any(|token| token.in_era(bc).is_some()) {
+        for token in &mut tokens {
             token.written.clear();
         }
     }
@@ -2223,7 +2239,9 @@ fn with_shared_era<'text>(
 /// whose readings are noted. What the other writes comes first where the item
 /// has the form of the word it is written on. Before year one the era comes
 /// first: an item left after year zero would be a thousand years from what was
-/// written.
+/// written. An item is no reading there where a mark settled as its text's own
+/// is before a date that takes the era: with an era the text is no EDTF, and
+/// the mark is the expression's ([`read_expression`]).
 fn read_beside<E>(
     item: &[Token<'_>],
     shared: &Shared<'_>,
@@ -2268,12 +2286,16 @@ fn read_beside<E>(
         merge(&mut marks, q);
         if let Some(mut reading) = read(&spelled, marks)? {
             for c in &mut reading {
-                c.symbol_scopes |= item.first().is_some_and(|t| t.keeps_prefix(lang));
+                c.symbol_scopes |= item.first().is_some_and(|t| t.code_mark().is_some());
             }
             return Ok(Some(with_note(reading, Note::EraDistributed)));
         }
     }
-    Ok(without_era)
+    let settled_mark = matches!(
+        core,
+        [mark, date] if mark.kind == Kind::Word && date.in_era(bc).is_some()
+    );
+    Ok(without_era.filter(|_| !settled_mark))
 }
 
 /// Before and after (N8): six meanings, one per row of the language's
@@ -2358,7 +2380,8 @@ fn operand_ends(e: &Expr) -> Option<(Date, Date)> {
 /// A period row takes the operand's start or end as written. A set row counts
 /// from a day: `lo` is the operand's earliest and `hi` its latest, each cut to
 /// the precision of the date it comes from, and a step moves one unit at that
-/// precision. Every date carries the operand's qualifier and `q`.
+/// precision. Each part of it carries what that part of the operand does, and
+/// `q`.
 fn open_expr(open: Open, operand: &Expr, q: Qualifier) -> Option<Expr> {
     // An impossible operand stays impossible under any opening (N14).
     if matches!(operand, Expr::Impossible) {
@@ -2438,36 +2461,19 @@ fn edge(d: &Date, last: bool) -> Option<BoundDate> {
     }
 }
 
-/// `like`'s qualifier, every component's merged, with `q`.
-fn carried(like: &Date, q: Qualifier) -> Qualifier {
-    let mut carried = q;
-    for field in [
-        Some(like.year().qualifier()),
-        like.month().map(DateField::qualifier),
-        like.day().map(DateField::qualifier),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        merge(&mut carried, field);
-    }
-    carried
-}
-
 /// `bound` cut to the precision of `like`, its year in the form its value
-/// takes, carrying `like`'s qualifier and `q`. `None` is a year core cannot
-/// hold (D30).
+/// takes, each part carrying the qualifier of `like`'s and `q`. `None` is a
+/// year core cannot hold (D30).
 fn cut(bound: BoundDate, like: &Date, q: Qualifier) -> Option<Date> {
     let field = |part: Option<DateField>, value| {
-        part.map(|_| DateField::from_value(value)).transpose().ok()
+        part.map(|held| DateField::from_value(value).map(|f| f.with_qualifier(held.qualifier())))
+            .transpose()
+            .ok()
     };
+    let year = year_of(bound.year())?.with_qualifier(like.year().qualifier());
     let month = field(like.month(), bound.month())?;
     let day = field(like.day(), bound.day())?;
-    Some(
-        Date::new(year_of(bound.year())?, month, day)
-            .ok()?
-            .qualified(carried(like, q)),
-    )
+    Some(Date::new(year, month, day).ok()?.qualified(q))
 }
 
 /// Whether the separator after `left`, one of `separators`, is the second word
@@ -2603,12 +2609,12 @@ fn parse_sides(
     }
     // A symbol kept before a code is the whole list's only where the list
     // starts with it: after a phrase ("until ~1914-21 or 1930") it is inside.
-    let opens = opening.first().is_some_and(|t| t.keeps_prefix(lang));
+    let code_mark = opening.first().and_then(Token::code_mark);
     combine(parts, |mut joined| {
-        if let Some((first, others)) = joined.split_first_mut() {
-            if opens && first.symbol_scopes {
+        if let (Some(mark), Some((first, others))) = (code_mark, joined.split_first_mut()) {
+            if first.symbol_scopes {
                 for other in others {
-                    qualify_candidate(other, APPROXIMATE)?;
+                    qualify_candidate(other, mark)?;
                 }
             }
         }
@@ -2711,7 +2717,12 @@ fn is_one_unit(d: &Date, unit: Unit) -> bool {
         Unit::Month => Precision::Month,
         Unit::Day => Precision::Day,
     };
-    d.precision() == precision && unmasked(d) && !carried(d, Qualifier::default()).is_qualified()
+    let marked = |part: Option<DateField>| part.is_some_and(|f| f.qualifier().is_qualified());
+    d.precision() == precision
+        && unmasked(d)
+        && !d.year().qualifier().is_qualified()
+        && !marked(d.month())
+        && !marked(d.day())
 }
 
 /// The two ends of a range of units ("from 1670 to 1673"), as the interval
@@ -3023,23 +3034,21 @@ fn parse_range(
         return Ok(None);
     }
     let reading = splits.concat();
-    let marked = tokens.first().is_some_and(|t| t.keeps_prefix(lang));
-    Ok(if marked {
-        scope_symbol(reading)
-    } else {
-        Some(reading)
+    Ok(match tokens.first().and_then(Token::code_mark) {
+        Some(mark) => scope_symbol(reading, mark),
+        None => Some(reading),
     })
 }
 
-/// The readings of a colliding code with an approximate symbol before it
+/// The readings of a colliding code with the symbol `mark` before it
 /// ("~1914-21", N13), from those of its text with the symbol on the year.
 ///
 /// That is the season as EDTF writes it. Before a range the symbol is the
 /// whole expression's, as it is in "~1914-18" (N10).
-fn scope_symbol(mut reading: Reading) -> Option<Reading> {
+fn scope_symbol(mut reading: Reading, mark: Qualifier) -> Option<Reading> {
     for c in &mut reading {
         if !matches!(c.expr, Expr::Date(_)) {
-            qualify_candidate(c, APPROXIMATE)?;
+            qualify_candidate(c, mark)?;
             c.symbol_scopes = true;
         }
     }

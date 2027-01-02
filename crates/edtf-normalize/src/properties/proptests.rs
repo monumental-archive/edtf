@@ -28,6 +28,9 @@ use crate::tables::Lang;
 // -----------------------------------------------------------------------
 // Generators: atoms from every row of a language's tables
 
+/// EDTF's qualification symbols.
+const SYMBOLS: [char; 3] = ['?', '~', '%'];
+
 /// Years an atom states.
 const YEARS: RangeInclusive<u32> = 1000..=2100;
 
@@ -109,9 +112,47 @@ fn ru(options: Options) -> Options {
     }
 }
 
+/// A date with a symbol before it, in EDTF or in words, and an EDTF date with a
+/// symbol on one part.
+fn marked_dates(lang: &'static Lang) -> [BoxedStrategy<String>; 2] {
+    let months = select(lang.months.to_vec());
+    [
+        (
+            select(SYMBOLS.to_vec()),
+            months,
+            YEARS,
+            1_u8..=12,
+            1_u8..=28,
+        )
+            .prop_flat_map(|(mark, (name, _), y, month, day)| {
+                select(vec![
+                    format!("{mark}{y}"),
+                    format!("{mark}{y}-{month:02}"),
+                    format!("{mark}{y}-{month:02}-{day:02}"),
+                    format!("{mark}{name} {y}"),
+                    format!("{mark}{day} {name} {y}"),
+                ])
+            })
+            .boxed(),
+        (select(SYMBOLS.to_vec()), YEARS, 1_u8..=12, 1_u8..=28)
+            .prop_flat_map(|(mark, y, month, day)| {
+                select(vec![
+                    format!("{y}{mark}-{month:02}"),
+                    format!("{y}-{mark}{month:02}"),
+                    format!("{y}{mark}-{month:02}-{day:02}"),
+                    format!("{y}-{month:02}{mark}-{day:02}"),
+                    format!("{y}-{mark}{month:02}-{day:02}"),
+                    format!("{y}-{month:02}-{mark}{day:02}"),
+                ])
+            })
+            .boxed(),
+    ]
+}
+
 /// One atom: a row of the language's month, part of a year, ordinal, era,
 /// decade or century table, with the numbers it needs, a year with a sign
-/// among them; or a plain year, an all-numeric date or one of [`EDGES`].
+/// among them; or a plain year, an all-numeric date, one of [`EDGES`], a date
+/// with a symbol before it or a date with a symbol on one part.
 ///
 /// An atom that an option reads is drawn more often where that option is set:
 /// a bare decade under a default century, an all-numeric date under a numeric
@@ -183,6 +224,7 @@ fn atom(options: Options) -> BoxedStrategy<String> {
         YEARS.prop_map(|y| format!("{y}")).boxed(),
         select(EDGES.to_vec()).prop_map(String::from).boxed(),
     ];
+    kinds.extend(marked_dates(lang));
     if !lang.ordinal_words.is_empty() {
         kinds.push(
             (select(lang.ordinal_words.to_vec()), centuries.clone())
@@ -218,7 +260,7 @@ fn atom(options: Options) -> BoxedStrategy<String> {
 }
 
 /// `operand` as it stands, and with each qualifier of the language at one
-/// of its edges: a word before it, a word after it, or a symbol.
+/// of its edges: a word before it, a word after it, or a symbol on either side.
 fn marked(operand: &str, language: Language) -> Vec<String> {
     let lang: &'static Lang = lang_for(language);
     let mut all = vec![String::from(operand)];
@@ -228,8 +270,12 @@ fn marked(operand: &str, language: Language) -> Vec<String> {
     for word in lang.approx_trailing.iter().chain(lang.uncertain_trailing) {
         all.push(format!("{operand} {word}"));
     }
-    for symbol in ['?', '~', '%'] {
-        all.push(format!("{operand}{symbol}"));
+    for symbol in SYMBOLS {
+        all.extend([
+            format!("{symbol}{operand}"),
+            format!("{symbol} {operand}"),
+            format!("{operand}{symbol}"),
+        ]);
     }
     all
 }

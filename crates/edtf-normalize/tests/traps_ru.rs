@@ -50,6 +50,10 @@ fn qualifiers() {
     ok("возможно 1920", "1920?", 1);
     ok("возможно около 1920", "1920%", 1);
     ok("1920?", "1920?", 1); // valid EDTF passthrough
+    // N8, N10: a symbol before a date is the word it stands for, and in EDTF is
+    // on its part.
+    ok("~XIX век", "18XX~", 1);
+    ok("до ~1985-04", "[..1985~-03]", 2);
 }
 
 #[test]

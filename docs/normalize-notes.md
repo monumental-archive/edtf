@@ -621,9 +621,15 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   day stand under either form (D1 in `spec-notes.md`): "after December 9999"
   → `[Y10000-01..]`, "after 31 December 9999" → `[Y10000-01-01..]`, "before
   January 10000 BC" → `[..Y-10000-12]`. Only a step past the last year core
-  holds (D30) has no unit. The unit carries the
-  operand's qualifier ("before circa 1917" → `[..1916~]`, "no later than early
-  19th century~" → `[..1829~]`). A span — one `a..b`, standing alone or in a
+  holds (D30) has no unit. The unit carries
+  each qualifier on the part the operand has it on, its year what the operand's
+  year has, its month the month's and its day the day's: "before 1985?-04" →
+  `[..1985?-03]`, "after 1985?-04" → `[1985?-05..]`, "before 1985-?04" →
+  `[..1985-?03]`, "before 1985-04-~12" → `[..1985-04-~11]`, and "before
+  1985?-01" → `[..1984?-12]`. So one on the whole operand is on the whole unit
+  ("before circa 1917" → `[..1916~]`, "before 1985-04?" → `[..1985-03?]`, "no
+  later than early 19th century~" → `[..1829~]`). A span —
+  one `a..b`, standing alone or in a
   set of either kind, or an interval with two dated ends, standing alone or as
   the one element of a set of either kind — gives the `lo` of its start and the
   `hi` of its end: "before 1914-1918" → `[..1913]`, "after early 19th century"
@@ -719,8 +725,33 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   early 19th century" → `[1800~..1829~]`. The symbols `?`, `~` and `%` scope
   alike, and like a trailing qualifier word: a trailing symbol on a range or
   an "or" list scopes all of it ("1868-1871~" → `1868~/1871~`, "1914 or 1985~"
-  → `[1914~,1985~]`). Text that is valid EDTF as it stands carries its own
-  qualifiers and passes through untouched ("1984?/2004~"), except
+  → `[1914~,1985~]`).
+  **They scope alike before a date too, and a mark covers the whole expression
+  only where it covers the whole of the date it is written on.** That is any
+  mark after a date (ISO 8601-2 8.2.1), a mark before a year that stands alone,
+  and any mark on a date in words: "~1985-1990" → `1985~/1990~`, "?1985 to
+  1990" → `1985?/1990?`, "?1985 or 1990" → `[1985?,1990?]`. A mark on one part
+  of a date of several parts is that part's (8.2.3) and goes no further:
+  "~1985-04" is `1985~-04` wherever it stands, so "~1985-04 or 1990" →
+  `[1985~-04,1990]`, "~1985-04 to 1990" and "~1985-04-1990" →
+  `1985~-04/1990`, and "~1985-04 at the earliest" → `[1985~-04..]`. A mark
+  inside the expression is its date's ("1980 or ?1985" → `[1980,1985?]`).
+  **Before a date in words a symbol is the qualifier word it stands for**,
+  attached or set off by a space: `~` approximate, `?` uncertain, `%` both.
+  "~June 1985" → `1985-06~`, "?12 June 1985" → `1985-06-12?`, "? 1985" →
+  `1985?`, "?1980s" → `198X?`, "~ 1985-04" → `1985-04~`, "~XIX век" →
+  `18XX~`, and "?June 1985 or 1990" → `[1985-06?,1990?]`. So it is before a
+  word that is no EDTF with it ("~1985-04-1" → `1985-04-01~`), as with an era
+  ("~1985-04 BC" → `-1984-04~`). A letter prefix stands before a number only
+  ("c1860"): "cJune" is a word nothing reads. No rule of the cataloguers'
+  stands behind a mark before a date: they write the word, or a mark after
+  (RDA 1.9.2.4, DACS 2.4). Recorded so it is not re-proposed: a mark before a
+  year alone kept to that year ("~1985-1990" as `1985~/1990`) would part it
+  from "circa 1985-1990" and "1985-1990~"; "~1985-04" read as "circa April
+  1985" everywhere would change what EDTF says of its year; and both readings
+  reported where a mark opens a phrase would leave open what one rule decides.
+  Text that is valid EDTF as it stands carries its own qualifiers and passes
+  through untouched ("1984?/2004~"), except
   N13's code. Inside a phrase EDTF is tried first, then prose: where an
   expression ends with an EDTF interval, a set or a range that stands alone,
   mark included, it is read with the mark that value's own, and only where
@@ -800,7 +831,7 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   `1914-21?` or `1914?/1921?`, as "1914-21 ?" is. Before it, the season has the
   symbol on its year (ISO 8601-2 8.2.3) and the range has it as any short range
   does: "~1914-21" is `1914~-21` or `1914~/1921~` (as "~1914-18" is
-  `1914~/1918~`), and "?1914-21" is `1914?-21` or `1914?/1921`. A phrase, a
+  `1914~/1918~`), and "?1914-21" is `1914?-21` or `1914?/1921?`. A phrase, a
   list and noise take each reading so: "~1914-21 at the earliest" is
   `[1914~-21..]` or `[1914~..]`, and "~1914-21 or 1930" is `[1914~-21,1930]` or
   `[1914~/1921~,1930~]`, since only the range's symbol is the whole
@@ -1024,8 +1055,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   ("198x" → `198X`; "until 198X" → `../198X`; "198X or 1990" →
   `[198X,1990]`).
   A whole input and a one-token part of a phrase alike are tried as EDTF
-  before they are read as prose, so Russian "xxxx" is the masked year
-  `XXXX`, not a century, and "до xxxx" is refused, as any year-less
+  before they are read as prose, with a mark attached or without one
+  ("~1985-04 or 1990" → `[1985~-04,1990]`, N10), so Russian "xxxx" is the
+  masked year `XXXX`, not a century, and "до xxxx" is refused, as any year-less
   operand of "before" is (N8); forty alone is written XL, and with a
   century word either way (N15: "до xxxx века", before the 40th century,
   is `[..3899]`). The one exception is a
@@ -1181,8 +1213,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   refused exactly when its
   readings are too many to list (N19);
   before and after compose: a form gives what its meaning gives over the
-  operand's readings, each with its qualifiers, and is refused where that
-  has no form over any of them, a period takes the operand's start or end as
+  operand's readings, each qualifier on the part of the date the reading has
+  it on, and is refused where that has no form over any of them, a period
+  takes the operand's start or end as
   written, and no form states a year where the end it reads states none (N8,
   N14); case
   and whitespace never change an answer (N18); every emitted string

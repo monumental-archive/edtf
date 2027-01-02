@@ -154,7 +154,7 @@ const UNCERTAIN: Qualifier = Qualifier {
 };
 
 /// `~`.
-pub(crate) const APPROXIMATE: Qualifier = Qualifier {
+const APPROXIMATE: Qualifier = Qualifier {
     uncertain: false,
     approximate: true,
 };
@@ -194,11 +194,11 @@ pub(crate) struct Lang {
     pub ordinal_words: &'static [(&'static str, u32)],
     /// Ordinal suffixes strippable from digits ("19th", "19-й").
     pub ordinal_suffixes: &'static [&'static str],
-    /// Leading tokens meaning approximate (`~`).
+    /// Leading words meaning approximate, as `~` does in every language (N10).
     pub approx_leading: &'static [&'static str],
     /// Attached approximate prefixes ("c1860", "ок.1920"), longest first.
     pub approx_attached: &'static [&'static str],
-    /// Leading tokens meaning uncertain (`?`).
+    /// Leading words meaning uncertain, as `?` does in every language (N10).
     pub uncertain_leading: &'static [&'static str],
     /// Trailing tokens meaning approximate ("1860 approx").
     pub approx_trailing: &'static [&'static str],
@@ -464,9 +464,8 @@ static EN: Lang = Lang {
         "approximately",
         "about",
         "around",
-        "~",
     ],
-    approx_attached: &["circa", "ca.", "ca", "c.", "c", "~"],
+    approx_attached: &["circa", "ca.", "ca", "c.", "c"],
     uncertain_leading: &["possibly", "probably", "perhaps", "maybe", "uncertain"],
     approx_trailing: &["approx", "approximately"],
     uncertain_trailing: &["maybe", "possibly", "perhaps", "uncertain", "guess"],
@@ -697,13 +696,11 @@ static RU: Lang = Lang {
         "\u{43f}\u{440}\u{438}\u{43c}\u{435}\u{440}\u{43d}\u{43e}",
         "\u{43f}\u{440}\u{438}\u{431}\u{43b}\u{438}\u{437}\u{438}\u{442}\u{435}\u{43b}\u{44c}\u{43d}\u{43e}",
         "\u{43f}\u{440}\u{438}\u{43c}",
-        "~",
     ],
     approx_attached: &[
         "\u{43e}\u{43a}\u{43e}\u{43b}\u{43e}",
         "\u{43e}\u{43a}.",
         "\u{43e}\u{43a}",
-        "~",
     ],
     uncertain_leading: &[
         "\u{432}\u{43e}\u{437}\u{43c}\u{43e}\u{436}\u{43d}\u{43e}",
