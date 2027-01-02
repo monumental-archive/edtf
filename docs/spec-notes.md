@@ -70,9 +70,8 @@ Rules:
 
 - Hour `00`–`23` — **`24:00` is explicitly disallowed** (P1 5.3.2); minute
   `00`–`59`;
-  second `00`–`60` where `60` exists only for positive leap seconds (P1 4.3.10)
-  —
-  see decision D3 in §9.
+  second `00`–`60`, where `60` is a positive leap second (P1 4.3.10) and is
+  read only where it can be `23:59:60` in UTC (P1 3.1.1.24, D3).
 - Time is always complete hh:mm:ss in the EDTF profile (A.4.3 shows only
   complete
   [timeI]); reduced-precision times (`T23:20`) and decimal fractions are not
@@ -307,7 +306,8 @@ week/day-of-month/day-of-year; `X*` (explicit-form-only construct, 4.6.2).
 3. Month/day range + calendar validity incl. leap rule (P1 4.2.1, 3.1.1.21).
 4. Season codes 21–24 (L1) / 21–41 (L2) valid only in the month slot with no
 day.
-5. Hour ≤ 23 (never 24), minute ≤ 59, second ≤ 60 (leap-second policy D3);
+5. Hour ≤ 23 (never 24), minute ≤ 59, second ≤ 60, and 60 with a time shift
+   only at 23:59 UTC (D3);
    a time shift's hour ≤ 23 and minute ≤ 59 (P1 4.3.13), never a negative
    zero (D4).
 6. Qualifiers only `?` `~` `%`; at L1 trailing only; at L2 per 8.2 placements;
@@ -363,12 +363,22 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
 - **D1 — `Y1985`:** 4.7.2 says the Y-form "should" (not "shall") be used only
   beyond ±9999. LoC EDTF requires >4 digits. Decision: reject `Y1985`. Document.
 - **D2 — `-0000`:** not defined anywhere; year before 0000 is `-0001`. Reject.
-- **D3 — leap second `:60`:** P1 permits `60` only for actual positive leap
-  seconds (P1 4.3.10). Options: (a) accept `60` always, (b) reject always,
-  (c) validate against the real leap-second table (unmaintainable). LoC EDTF L0
-  inherits 8601-1. Proposal: accept `ss=60` syntactically, don't verify against
-  the leap-second table; document. Interop: edtf.js rejects `:60` outright;
-  recorded as a documented divergence in the interop corpus.
+- **D3 — leap second `:60`:** read only where it can be the last second of a
+  day of UTC. P1 4.3.10 admits `60` as the last second of a clock minute "with
+  a leap second", and P1 3.1.1.24, note 2, puts that second after
+  `23:59:59Z`. So with `Z` it is read only at `23:59:60Z`; with a numeric
+  shift, only where the hour and minute less the shift are 23:59, counted
+  round the day (`19:59:60-04:00`, `05:29:60+05:30`, `00:59:60+01`, and not
+  `12:00:60+01:00`); and with no shift at any hour and minute, since the text
+  does not say how far its time scale is from UTC (P1 5.3.1.1). The date is
+  not checked: note 2 fixes the time of day, and says of the day only what is
+  normal and what may be necessary. Interop: edtf.js rejects `:60` outright;
+  recorded as a documented divergence in the interop corpus. Rejected: any
+  minute, as first decided (#645; it reads a second the standard says cannot
+  occur); never (4.3.10 admits it); the list of leap seconds that have
+  occurred (not in the standard, and it grows, so a later date could not be
+  judged); the four dates of note 2 (they describe practice); refusing `60`
+  with no shift (every local minute is 23:59 UTC under some shift).
 - **D4 — `-00`/`-00:00` shift:** refused. P1 4.3.13: a shift "shall be
   expressed as positive" when it is ahead of or equal to UTC, and a shift of
   zero is equal to it.
@@ -660,8 +670,9 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
     matches a calendar month (D14); a day needs a month, never sits under
     a sub-year code, and has at least one valid calendar completion
     (D11);
-  - a time and its shift: hour 00–23, minute 00–59, second 00–60 (D3); a
-    shift within ±23:59, an hours-only shift a whole number of hours;
+  - a time and its shift: hour 00–23, minute 00–59, second 00–60, and 60
+    under a shift only at 23:59 UTC (D3); a shift within ±23:59, an
+    hours-only shift a whole number of hours;
   - a date-time: its date is a plain, complete, unqualified
     `YYYY-MM-DD` (A.4.3), its year negative or not (D17);
   - an interval: `date..` only at the end and `..date` only at the start

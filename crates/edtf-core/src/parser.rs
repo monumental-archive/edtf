@@ -506,7 +506,7 @@ fn parse_time(s: &str, base: usize) -> Result<Time, ParseError> {
         [b'Z'] => Some(TimeShift::UTC),
         _ => Some(parse_shift(c)?),
     };
-    Ok(time.with_shift(shift))
+    time.with_shift(shift).map_err(|e| at(e, second_off))
 }
 
 /// Parse the numeric time-zone shift that is the rest of `c`.
@@ -907,6 +907,8 @@ mod tests {
         );
         assert_err("1985-04-12T10:60:00", "minute must be 00-59", 14);
         assert_err("1985-04-12T10:00:61", "second must be 00-60", 17);
+        assert_err("1985-04-12T10:00:60Z", ValueError::LEAP_SECOND, 17);
+        assert_err("1985-04-12T10:00:60+01", ValueError::LEAP_SECOND, 17);
         assert_err("1985-04-12T10:00:00+01:60", "minute must be 00-59", 23);
         let hour = "hour must be 00-23 (24 is not allowed)";
         assert_err("1985-04-12T10:00:00+24", hour, 20);

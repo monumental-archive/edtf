@@ -734,7 +734,7 @@
       "sources": ["edtf.js"],
       "our_level": 0,
       "decision": "D3",
-      "note": "leap-second seconds value: accepted syntactically without leap-second-table validation; edtf.js rejects :60 outright"
+      "note": "a second of 60 with no time shift may be the last of a day of UTC, whatever its minute; edtf.js rejects :60 outright"
     },
     {
       "edtf": "2016-05-02T12:00:00-12:01",

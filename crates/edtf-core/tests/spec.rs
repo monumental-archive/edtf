@@ -19,9 +19,38 @@ fn assert_invalid(input: &str) {
 }
 
 #[test]
-fn level0_dates_and_datetimes() {
+fn level0_dates() {
     assert_level("2000-02-29", 0); // leap day, leap year
-    assert_level("1985-04-12T23:59:60Z", 0); // leap second accepted (D3)
+}
+
+/// A leap second follows 23:59:59 UTC (ISO 8601-1 4.3.10, 3.1.1.24), which
+/// with no shift may be any minute of the local day (D3).
+#[test]
+fn a_second_of_60_is_the_last_of_a_utc_day() {
+    for time in [
+        "23:59:60Z",
+        "19:59:60-04:00",
+        "05:29:60+05:30",
+        "00:59:60+01",
+        "23:59:60",
+        "12:00:60",
+    ] {
+        let input = format!("1985-04-12T{time}");
+        let parsed = Edtf::parse(&input);
+        assert_eq!(
+            parsed.as_ref().map(Edtf::level),
+            Ok(0),
+            "level of {input:?}"
+        );
+        assert_eq!(
+            parsed.map(|value| value.to_string()).as_deref(),
+            Ok(input.as_str()),
+            "{input:?} prints as written"
+        );
+    }
+    for time in ["12:00:60Z", "23:58:60Z", "12:00:60+01:00", "23:59:60+01:00"] {
+        assert_invalid(&format!("1985-04-12T{time}"));
+    }
 }
 
 /// A shift is an hour of 00 to 23 and a minute of 00 to 59 with its sign
@@ -831,6 +860,42 @@ fn time_constructors_name_the_rule_their_arguments_break() {
             "{minutes} minutes"
         );
     }
+}
+
+/// A time with its shift holds a second of 60 only at 23:59 UTC (D3), whether
+/// the shift comes with the time or after it.
+#[test]
+fn a_time_holds_a_second_of_60_at_the_end_of_a_utc_day() {
+    let offset = |minutes, hours_only| {
+        TimeShift::offset(minutes, hours_only)
+            .map(Some)
+            .expect("a shift")
+    };
+    let utc = Some(TimeShift::UTC);
+    let refused = Err("second 60 must fall at 23:59:60 UTC");
+    for (hour, minute, shift, want) in [
+        (23, 59, utc, Ok(())),
+        (19, 59, offset(-240, false), Ok(())),
+        (5, 29, offset(330, false), Ok(())),
+        (0, 59, offset(60, true), Ok(())),
+        (23, 59, None, Ok(())),
+        (12, 0, None, Ok(())),
+        (12, 0, utc, refused),
+        (23, 58, utc, refused),
+        (12, 0, offset(60, false), refused),
+        (23, 59, offset(60, false), refused),
+    ] {
+        let whole = Time::new(hour, minute, 60, shift);
+        let added = Time::new(hour, minute, 60, None).and_then(|time| time.with_shift(shift));
+        assert_eq!(whole, added, "{hour}:{minute} with {shift:?}");
+        assert_eq!(
+            whole.map(drop).map_err(ValueError::message),
+            want,
+            "{hour}:{minute} with {shift:?}"
+        );
+    }
+    // No other second is asked where it falls.
+    assert_eq!(Time::new(12, 0, 59, utc).map(drop), Ok(()));
 }
 
 /// `Z` is the UTC designator; a numeric shift is not one, even of zero.

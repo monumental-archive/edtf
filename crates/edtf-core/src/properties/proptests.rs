@@ -268,12 +268,15 @@ fn month_day_date() -> impl Strategy<Value = Built<Date>> {
         )
 }
 
-fn date() -> impl Strategy<Value = Built<Date>> {
+/// Any date. On the heap, since most of the other strategies hold several: by
+/// value, two of `edtf` all but fill the stack of a test's thread.
+fn date() -> BoxedStrategy<Built<Date>> {
     prop_oneof![
         2 => year_only_date(),
         1 => season_date(),
         4 => month_day_date(),
     ]
+    .boxed()
 }
 
 /// Time shifts only in the shapes `Display` can spell: `hours_only`
@@ -291,18 +294,32 @@ fn shift() -> impl Strategy<Value = Option<TimeShift>> {
     ]
 }
 
+/// A time of day, one in five with a second of 60. That one is at any minute
+/// where there is no shift, and where the shift puts it at 23:59 UTC
+/// otherwise (D3).
+fn time() -> impl Strategy<Value = Built<Time>> {
+    (0_i16..1440, 0_u8..75, shift()).prop_map(|(any_minute, any_second, shift)| {
+        let second = any_second.min(60);
+        let of_day = match shift {
+            // 23:59 UTC is the minute before the one the shift puts midnight at.
+            Some(known) if second == 60 => known
+                .minutes()
+                .unwrap_or_default()
+                .saturating_sub(1)
+                .rem_euclid(1440),
+            _ => any_minute,
+        };
+        let clock = |part: i16| u8::try_from(part).expect("a part of a clock time fits u8");
+        Time::new(clock(of_day / 60), clock(of_day % 60), second, shift)
+    })
+}
+
 /// A date-time: a plain, complete, unqualified date, its year possibly
 /// negative, and a time of day.
 fn datetime() -> impl Strategy<Value = Built<DateTime>> {
-    (
-        ymd(),
-        any::<bool>(),
-        (0_u8..=23, 0_u8..=59, 0_u8..=60, shift()),
-    )
-        .prop_map(|((y, m, d), negative, (hour, minute, second, shift))| {
-            let date = plain_date(signed(y, negative), m, d, 2)?;
-            DateTime::new(date, Time::new(hour, minute, second, shift)?)
-        })
+    (ymd(), any::<bool>(), time()).prop_map(|((y, m, d), negative, time)| {
+        DateTime::new(plain_date(signed(y, negative), m, d, 2)?, time?)
+    })
 }
 
 /// An interval with at least one dated end, its dates in order.

@@ -937,7 +937,7 @@ pub static UTC_DATE_AND_TIME: Rule = Rule {
         Form::Rule(&TIME),
         Form::Text("Z"),
     ]),
-    conditions: &[],
+    conditions: &[&LEAP_SECOND_ENDS_A_UTC_DAY],
 };
 
 /// `[dateI]["T"][timeI][shiftX]`.
@@ -954,7 +954,7 @@ pub static DATE_AND_TIME_WITH_SHIFT: Rule = Rule {
         Form::Rule(&TIME),
         Form::Rule(&SHIFT),
     ]),
-    conditions: &[],
+    conditions: &[&LEAP_SECOND_ENDS_A_UTC_DAY],
 };
 
 /// `[dateI]["T"][timeI][shiftH]`.
@@ -971,8 +971,37 @@ pub static DATE_AND_TIME_WITH_HOUR_SHIFT: Rule = Rule {
         Form::Rule(&TIME),
         Form::Rule(&HOUR_SHIFT),
     ]),
-    conditions: &[],
+    conditions: &[&LEAP_SECOND_ENDS_A_UTC_DAY],
 };
+
+/// A positive leap second is inserted after `[23:59:59Z]`. A local time with
+/// no shift does not say where it is from UTC, so its rule has no such
+/// condition.
+static LEAP_SECOND_ENDS_A_UTC_DAY: Condition = Condition {
+    ground: Ground::Clause("8601-1 3.1.1.24"),
+    holds: |text| !text.contains(":60") || utc_minute(text) == Some(minutes("23:59")),
+};
+
+/// The minute of the day of UTC in which the date and time `text` is.
+fn utc_minute(text: &str) -> Option<i32> {
+    let (_, time) = text.split_once('T')?;
+    let (local, shift) = time.split_at_checked("hh:mm:ss".len())?;
+    let ahead = shift.strip_prefix('-').map_or_else(
+        || minutes(shift.trim_start_matches('+')),
+        |behind| minutes(behind).saturating_neg(),
+    );
+    Some(minutes(local).saturating_sub(ahead).rem_euclid(24 * 60))
+}
+
+/// The minutes in the hour and minute `clock` starts with, either of which
+/// it may leave out. They are at most those of `23:59`.
+fn minutes(clock: &str) -> i32 {
+    clock
+        .split(':')
+        .zip([60_i32, 1_i32])
+        .filter_map(|(part, unit)| Some(part.parse::<i32>().ok()?.saturating_mul(unit)))
+        .sum()
+}
 
 /// `[dateI]`: the date of a date and time is complete, and A.4.3 lists it
 /// unqualified and with every digit written.
@@ -1035,10 +1064,10 @@ pub static SECOND: Rule = Rule {
     conditions: &[],
 };
 
-/// `[ss]`, 60: in any minute.
+/// `[ss]`, 60: the last second of a minute with a leap second.
 pub static LEAP_SECOND: Rule = Rule {
     name: "leap-second",
-    ground: Ground::Decision("D3"),
+    ground: Ground::Clause("8601-1 4.3.10 a"),
     level: 0,
     form: Form::Text("60"),
     conditions: &[],
