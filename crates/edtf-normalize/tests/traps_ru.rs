@@ -191,6 +191,22 @@ fn an_era_after_a_range_scopes_both_ends() {
     no_match("хххх - 5 век до н. э.");
 }
 
+/// N2, N20: and so is one after a list every alternative's, with the century
+/// word.
+#[test]
+fn what_follows_a_list_holds_for_every_item() {
+    ok("500 или 490 гг. до н. э.", "[-0499,-0489]", 2);
+    ok("V или IV вв. до н. э.", "[-04XX,-03XX]", 2);
+    ok("начало или середина XIX века", "[1800..1829,1830..1869]", 2);
+    ok(
+        "первая или вторая половина XIX века",
+        "[1800..1849,1850..1899]",
+        2,
+    );
+    // "хххх" is EDTF's masked year beside a century too (N18).
+    ok("хххх или 5 век", "[XXXX,04XX]", 2);
+}
+
 #[test]
 fn year_marker_before_era() {
     // "44 г. до н. э." — the standard textbook form (N3).

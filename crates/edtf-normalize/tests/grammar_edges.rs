@@ -1275,11 +1275,46 @@ fn an_era_after_a_range_is_on_no_start_that_states_no_year() {
         no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
     }
     ok("50-15 January 44 BC", "-0049/-0043-01-15");
-    // An era that leads the end's year is not after the range.
+    for input in ["12 or 13 January 5 BC", "12 or 13 January 50 AD"] {
+        no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
+    }
+    ok("January 12 or 5 BC", "[-0004-01-12,-0004]");
+}
+
+#[test]
+fn an_era_after_a_list_is_on_each_alternative_that_takes_one() {
+    // A mark is its alternative's, though "1500?" is EDTF alone.
+    ok("1500? or 490 BC", "[-1499?,-0489]");
+    ok("500 or 490 BC?", "[-0499?,-0489?]");
+    // A sub-year code is EDTF's, so with an era it is a year (N13).
+    ok("1985-30 or 400 BC", "[-1984/-0029,-0399]");
+    // A symbol before such a code is the whole list's, where it opens it.
+    ok("~1914-21 or 400 BC", "[-1913~/-0020~,-0399~]");
+    ok("~1914-18 or 400 BC", "[-1913~/-0017~,-0399~]");
+    ok("500 or ~1914-21 or 400 BC", "[-0499,-1913~/-0020~,-0399]");
+    // A sign, an era or EDTF of its own leaves nothing to share.
+    ok("-0500 or 400 BC", "[-0500,-0399]");
+    ok("10 AD or 5 BC", "[0010,-0004]");
+    ok("[1667,1668] or 400 BC", "[1667,1668,-0399]");
+    // The end of a range says nothing for what stands before its start.
+    ok("500 or 490 BC to 480", "[0500,-0489/0480]");
+    ok("500 or 5th century BC to 480", "[0500,-04XX/0480]");
+    // A decade has no reading before year one.
+    ok("1860s or 490 BC", "[186X,-0489]");
+    // An ordinal with its own era takes the century word alone.
+    ok("3rd BC - 2nd century AD", "-02XX/01XX");
+    // The shared era makes a short year one, which proves the order (N5).
+    ok("13/4/44 or 5/6/43 BC", "[-0043-04-13,-0042-06-05]");
+    ok("13/4/44 or AD 43", "[0044-04-13,0043]");
+    ok("AD 43 or 13/4/44", "[0043,0044-04-13]");
+    // An era inside the list is that alternative's.
+    for input in ["40 or AD 50 or 60", "June AD 50 or 60"] {
+        no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
+    }
     no_match_because(
-        "10 - AD 50",
+        "510-08 or 400 BC",
         Options::default(),
-        NoMatchReason::OutOfGrammar,
+        NoMatchReason::ImpossibleDate,
     );
 }
 

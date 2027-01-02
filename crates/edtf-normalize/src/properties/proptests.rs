@@ -392,51 +392,120 @@ fn lists() -> impl Strategy<Value = (Options, String, String)> {
     })
 }
 
-/// Options and the ends of a range without an era: the start, the start as it
-/// is written beside an era of its own, and the end.
+/// An ordinal of the language: a number, a suffixed one, a word or a Roman
+/// numeral.
 ///
-/// Each end is a year or a century, by a number, a suffixed number or, where
-/// the language writes one, a Roman numeral. The start may leave its century
-/// word to the end.
-fn era_range() -> impl Strategy<Value = (Options, [String; 3])> {
+/// Left out are "10-е", which alone is a decade (N6), and "first" and
+/// "second", which beside "second half" are halves.
+fn ordinal(lang: &'static Lang) -> BoxedStrategy<String> {
+    let numbers = (1_u32..=21).flat_map(|n| {
+        let suffixes = lang.ordinal_suffixes.iter().copied().chain([""]);
+        suffixes
+            .filter(move |suffix| n % 10 != 0 || !lang.decade_suffixes.contains(suffix))
+            .map(move |suffix| format!("{n}{suffix}"))
+    });
+    let halves = |word: &str| {
+        lang.modifiers
+            .iter()
+            .any(|(row, _)| row.len() > 1 && row.starts_with(&[word]))
+    };
+    let words = lang.ordinal_words.iter().map(|(word, _)| *word);
+    let romans = (1_u32..=21).filter(|_| lang.roman_centuries).map(roman);
+    select(
+        numbers
+            .chain(words.filter(|word| !halves(word)).map(String::from))
+            .chain(romans)
+            .collect::<Vec<String>>(),
+    )
+    .boxed()
+}
+
+/// A year as an era may stand beside it, of `least` or more.
+fn bare_year(least: i64) -> impl Strategy<Value = String> {
+    prop_oneof![least..=999, 1000_i64..=9999, 10_000..=LAST_BC].prop_map(|year| format!("{year}"))
+}
+
+/// Options and two to four items of a range or a list, without an era.
+///
+/// The last is a year or a century, or a part of one. Each other is a year, a
+/// century or a part of one, which may leave its century word to the last, and
+/// its ordinal too where it is a part beside a part. A bare year of one or two
+/// digits is drawn beside no century, where it would be an ordinal.
+fn shared_items() -> impl Strategy<Value = (Options, Vec<SharedItem>)> {
     any_options().prop_flat_map(|options| {
         let lang: &'static Lang = lang_for(options.language);
-        let year = || {
-            prop_oneof![1_i64..=99, 1_i64..=9999, 10_000..=LAST_BC]
-                .prop_map(|year| format!("{year}"))
+        let parts = || {
+            option::of(select(
+                lang.modifiers
+                    .iter()
+                    .map(|(row, _)| *row)
+                    .collect::<Vec<_>>(),
+            ))
         };
-        let ordinal = || {
-            let suffixes: Vec<Option<&str>> = lang
-                .ordinal_suffixes
-                .iter()
-                .map(|suffix| Some(*suffix))
-                .chain([Some("")])
-                .chain(lang.roman_centuries.then_some(None))
-                .collect();
-            (1_u32..=21, select(suffixes)).prop_map(|(n, written)| {
-                written.map_or_else(|| roman(n), |suffix| format!("{n}{suffix}"))
+        let century = move || (parts(), ordinal(lang), select(lang.century_words.to_vec()));
+        let spelled = |part: Option<&[&str]>, rest: &str| {
+            part.map_or_else(
+                || String::from(rest),
+                |row| format!("{} {rest}", row.join(" ")),
+            )
+        };
+        let full = |text: String| SharedItem {
+            once: text.clone(),
+            whole: text,
+        };
+        let whole = move || {
+            century().prop_map(move |(part, n, word)| full(spelled(part, &format!("{n} {word}"))))
+        };
+        let years = (
+            vec(
+                prop_oneof![3 => bare_year(1).prop_map(full), 1 => whole()],
+                1..=3,
+            ),
+            bare_year(1),
+        )
+            .prop_map(move |(mut items, last)| {
+                items.push(full(last));
+                items
+            });
+        let centuries = century().prop_flat_map(move |(last_part, last, last_word)| {
+            let end = format!("{last} {last_word}");
+            let whole_end = full(spelled(last_part, &end));
+            let shortened = (parts(), ordinal(lang)).prop_map(move |(part, n)| SharedItem {
+                once: spelled(part, &n),
+                whole: spelled(part, &format!("{n} {last_word}")),
+            });
+            let mut kinds = vec![
+                shortened.boxed(),
+                whole().boxed(),
+                bare_year(100).prop_map(full).boxed(),
+            ];
+            if let Some(said) = last_part {
+                // "early" of "early or mid 19th century", and "first" of
+                // "first or second half of the 19th century".
+                let shortened_parts = lang.modifiers.iter().flat_map(|(row, _)| {
+                    let head = match row {
+                        [head, tail @ ..] if !tail.is_empty() && said.ends_with(tail) => {
+                            Some(*head)
+                        }
+                        _ => None,
+                    };
+                    let spelled_out = spelled(Some(row), &end);
+                    [Some(row.join(" ")), head.map(String::from)]
+                        .into_iter()
+                        .flatten()
+                        .map(move |once| SharedItem {
+                            once,
+                            whole: spelled_out.clone(),
+                        })
+                });
+                kinds.push(select(shortened_parts.collect::<Vec<SharedItem>>()).boxed());
+            }
+            (vec(Union::new(kinds), 1..=3), Just(whole_end)).prop_map(|(mut items, end_item)| {
+                items.push(end_item);
+                items
             })
-        };
-        let century = || (ordinal(), select(lang.century_words.to_vec()));
-        let ends = prop_oneof![
-            2 => (year(), year()).prop_map(|(start, end)| [start.clone(), start, end]),
-            2 => (ordinal(), century()).prop_map(|(start, (end, word))| {
-                let whole = format!("{start} {word}");
-                [start, whole, format!("{end} {word}")]
-            }),
-            1 => (century(), century()).prop_map(|((start, word), (end, other))| {
-                let whole = format!("{start} {word}");
-                [whole.clone(), whole, format!("{end} {other}")]
-            }),
-            1 => (century(), year()).prop_map(|((start, word), end)| {
-                let whole = format!("{start} {word}");
-                [whole.clone(), whole, end]
-            }),
-            1 => (prop_oneof![100_i64..=9999, 10_000..=LAST_BC], century()).prop_map(|(start, (end, word))| {
-                [format!("{start}"), format!("{start}"), format!("{end} {word}")]
-            }),
-        ];
-        (Just(options), ends)
+        });
+        (Just(options), prop_oneof![1 => years, 2 => centuries])
     })
 }
 
@@ -591,14 +660,15 @@ proptest! {
     }
 }
 
-// A case reads every range form with every era phrase of a language, so fewer
-// are drawn.
+// A case reads every range form and list with every era phrase of a language,
+// so fewer are drawn.
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 
     #[test]
-    fn an_era_after_a_range_scopes_both_ends((options, [start, whole, end]) in era_range()) {
-        check_shared_era(&observe_shared_era(&start, &whole, &end, options));
+    fn what_is_written_once_is_every_items((options, items) in shared_items()) {
+        check_written_once(&observe_written_once(&items, options));
+        check_written_once(&observe_shared_era(&items, options));
     }
 }
 
