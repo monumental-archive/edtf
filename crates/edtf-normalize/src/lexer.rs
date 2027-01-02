@@ -60,8 +60,10 @@ enum Class {
     Dash,
     /// Separates the fields of a numeric date, or an interval's ends.
     Solidus,
-    /// Separates words, as a space does.
+    /// Separates words, as a space does, or the items of a list.
     Comma,
+    /// Separates the items of a list, and does nothing else.
+    Semicolon,
     /// Separates words.
     Space,
     /// Opens a shortened year ("'80s"), or joins a suffix to it ("1980's").
@@ -111,6 +113,7 @@ fn class(c: char) -> Class {
         '-' => Class::Hyphen,
         '/' => Class::Solidus,
         ',' => Class::Comma,
+        ';' => Class::Semicolon,
         '\'' => Class::Apostrophe,
         '.' => Class::Stop,
         ':' => Class::Colon,
@@ -297,9 +300,12 @@ pub(crate) enum Kind {
     },
     /// A solidus between two texts that are not one date.
     Solidus,
-    /// A comma, which separates words as a space does.
+    /// A comma, which separates words as a space does, or the items of a list.
     Comma,
-    /// White space, or the empty text on each side of a typographic dash.
+    /// A semicolon, which separates the items of a list.
+    Semicolon,
+    /// White space, or the empty text on each side of a typographic dash or a
+    /// semicolon.
     Space,
 }
 
@@ -379,6 +385,16 @@ impl<'text> Token<'text> {
     /// Whether it separates words.
     pub(crate) const fn is_blank(&self) -> bool {
         matches!(self.kind, Kind::Comma | Kind::Space)
+    }
+
+    /// Whether it is a semicolon.
+    pub(crate) const fn is_semicolon(&self) -> bool {
+        matches!(self.kind, Kind::Semicolon)
+    }
+
+    /// Whether it may part two items of a list (N14).
+    pub(crate) const fn may_part(&self) -> bool {
+        matches!(self.kind, Kind::Comma | Kind::Semicolon)
     }
 
     /// Its digits and its suffix, if it is a number.
@@ -943,13 +959,16 @@ pub(crate) fn lex<'text>(input: &'text str, lang: &Lang) -> Vec<Token<'text>> {
     while !rest.is_empty() {
         let (space, after_space) = cut_while(rest, |c| class(c) == Class::Space);
         let (run, after_run) = cut_while(after_space, |c| {
-            !matches!(class(c), Class::Space | Class::Dash)
+            !matches!(class(c), Class::Space | Class::Dash | Class::Semicolon)
         });
         let (dashes, after_dashes) = cut_while(after_run, |c| class(c) == Class::Dash);
+        let (semicolons, after_semicolons) =
+            cut_while(after_dashes, |c| class(c) == Class::Semicolon);
         lexer.push(Kind::Space, space);
         lexer.run(run);
-        lexer.dashes(dashes);
-        rest = after_dashes;
+        lexer.apart(&Kind::Hyphen { sign: None }, dashes);
+        lexer.apart(&Kind::Semicolon, semicolons);
+        rest = after_semicolons;
     }
     let phrased = join(input, lexer.tokens, |before, from| {
         phrase_at(before.last(), from, lang).map(|(row, len)| (Kind::Phrase(row), len))
@@ -995,13 +1014,13 @@ impl<'text> Lexer<'text, '_> {
         }
     }
 
-    /// Add each of `dashes` as a word of its own: the tokens of " - ", its
-    /// spaces empty.
-    fn dashes(&mut self, dashes: &'text str) {
-        for dash in dashes.split_inclusive(|_| true) {
+    /// Add each character of `separators` as a word of its own, a `kind`: the
+    /// tokens of " - ", its spaces empty.
+    fn apart(&mut self, kind: &Kind, separators: &'text str) {
+        for separator in separators.split_inclusive(|_| true) {
             self.tokens.extend([
                 Token::new(Kind::Space, ""),
-                Token::new(Kind::Hyphen { sign: None }, dash),
+                Token::new(kind.clone(), separator),
                 Token::new(Kind::Space, ""),
             ]);
         }
@@ -1029,7 +1048,7 @@ impl<'text> Lexer<'text, '_> {
         rest
     }
 
-    /// Read the text between two spaces or typographic dashes.
+    /// Read the text between two spaces, typographic dashes or semicolons.
     ///
     /// A set, a range or a datetime is one token, its commas and hyphens its
     /// own (N18); any other comma separates words.
@@ -1515,6 +1534,34 @@ fn grouped_at(before: &[Token<'_>], tokens: &[Token<'_>], lang: &Lang) -> Option
     (len > 1 && ends_word(rest) && !read_apart).then_some((Kind::Grouped(number), len))
 }
 
+/// Whether a comma or a semicolon stands beside the token at `at`, before it or
+/// after it, with a blank between or none (N14). A mark there is the date's.
+pub(crate) fn is_beside_comma(tokens: &[Token<'_>], at: usize) -> bool {
+    let apart = |token: &&Token<'_>| !matches!(token.kind, Kind::Space | Kind::Symbol(_));
+    let before = tokens.iter().take(at).rev().find(apart);
+    let after = tokens.iter().skip(at.saturating_add(1)).find(apart);
+    before.into_iter().chain(after).any(Token::may_part)
+}
+
+/// Whether the token at `at` parts two items of a list (N14): a semicolon, or a
+/// comma that is no number's.
+///
+/// A comma that touches the number on each side is a number's where a group of
+/// three digits follows it, whether or not that number is well written:
+/// "1000,000" is no list of two years, and "1984,1986" is one (N3).
+pub(crate) fn parts_at(tokens: &[Token<'_>], at: usize, lang: &Lang) -> bool {
+    let is_number = |token: &Token<'_>| token.whole_number().is_some();
+    let groups = at
+        .checked_sub(1)
+        .and_then(|from| tokens.get(from..))
+        .is_some_and(|from| {
+            matches!(from, [number, comma, group, ..]
+            if comma.typed == "," && is_number(number)
+                && group.whole_number().is_some_and(|digits| digits.width == 3))
+        });
+    tokens.get(at).is_some_and(Token::may_part) && !(lang.groups_digits && groups)
+}
+
 /// Whether `tokens` end with the name of a month that has no day before it, so
 /// that the number after them is its day: "June 12,500" is a day and a year.
 fn ends_with_month(tokens: &[Token<'_>], lang: &Lang) -> bool {
@@ -1900,29 +1947,43 @@ fn phrase_at(
 }
 
 /// Whether `tokens` start with `row` and nothing of the same side of a list
-/// follows it: an "or" or an "and" word is next, or the expression ends there
-/// (N8). A comma separates words as a space does, and a trailing qualifier
-/// comes after the expression (N10).
+/// follows it: an "or" or an "and" word or a semicolon is next, or the
+/// expression ends there (N8). A trailing qualifier comes after the expression
+/// (N10).
 ///
 /// In "1985 or later than 1990" the words "or later" are no phrase, so that
-/// "or" separates two alternatives.
+/// "or" separates two alternatives. A comma ends the alternative too, unless
+/// the row's words after its first open a phrase across it: "or later, 1990"
+/// has one, and "or later, than 1990" has none.
 fn ends_alternative(tokens: &[Token<'_>], row: &[&str], stops: Stops, lang: &Lang) -> bool {
     row_length(tokens, row, stops)
         .and_then(|len| tokens.get(len..))
         .is_some_and(|after_row| {
-            after_row
-                .iter()
-                .find(|token| {
-                    !token.is_blank()
-                        && !matches!(token.kind, Kind::Symbol(_))
-                        && !lang.approx_trailing.contains(&token.word())
-                        && !lang.uncertain_trailing.contains(&token.word())
-                })
-                .is_none_or(|next| {
-                    let mut separators = lang.or_words.iter().chain(lang.and_words);
-                    separators.any(|word| next.is(word, Stops::Kept))
-                })
+            let qualifies = |token: &Token<'_>| {
+                token.is_blank()
+                    || matches!(token.kind, Kind::Symbol(_))
+                    || lang.approx_trailing.contains(&token.word())
+                    || lang.uncertain_trailing.contains(&token.word())
+            };
+            let Some(at) = after_row.iter().position(|token| !qualifies(token)) else {
+                return true;
+            };
+            let (passed, rest) = after_row.split_at(at);
+            let separates = |next: &Token<'_>| {
+                let mut words = lang.or_words.iter().chain(lang.and_words);
+                next.is_semicolon() || words.any(|word| next.is(word, Stops::Kept))
+            };
+            rest.first().is_some_and(separates)
+                || (passed.iter().any(Token::may_part) && !opens_after_first(tokens, lang))
         })
+}
+
+/// Whether the words of `tokens` after the first open a before/after phrase.
+fn opens_after_first(tokens: &[Token<'_>], lang: &Lang) -> bool {
+    first_word(tokens).is_some_and(|(_, rest)| {
+        let mut phrases = lang.open_phrases.iter().map(|phrase| phrase.0);
+        phrases.any(|row| row_length(rest, row, Stops::EndIgnored).is_some())
+    })
 }
 
 /// How many tokens `row` takes where `tokens` start with its words, each a
@@ -2007,7 +2068,7 @@ mod tests {
         // An Arabic-Indic digit is no digit here, and the characters beside
         // a range of the table are not in it.
         for letter in [
-            'a', '\u{660}', '[', ';', '\u{ff08}', '\u{2016}', '\u{ff0f}', '\u{ff1a}',
+            'a', '\u{660}', '[', '\u{ff1b}', '\u{ff08}', '\u{2016}', '\u{ff0f}', '\u{ff1a}',
         ] {
             assert_eq!(class(letter), Class::Letter);
         }
@@ -2022,8 +2083,14 @@ mod tests {
             assert_eq!(class(apostrophe), Class::Apostrophe);
         }
         assert_eq!(
-            ['/', ',', '.', ':'].map(class),
-            [Class::Solidus, Class::Comma, Class::Stop, Class::Colon]
+            ['/', ',', '.', ':', ';'].map(class),
+            [
+                Class::Solidus,
+                Class::Comma,
+                Class::Stop,
+                Class::Colon,
+                Class::Semicolon
+            ]
         );
         assert_eq!(['(', ')'].map(class), [Class::Open, Class::Close]);
         for (symbol, uncertain, approximate) in
@@ -2287,6 +2354,40 @@ mod tests {
         ] {
             assert!(!ends_with_a_fourth_place(&en(input)), "{input}");
         }
+    }
+
+    #[test]
+    fn a_hyphen_is_beside_a_comma_on_either_side() {
+        for (input, expected) in [
+            ("1900-, 1950", true),
+            ("1900 - , 1950", true),
+            ("1900-?; 1950", true),
+            ("1900, - 1950", true),
+            ("1900, ~-1950", true),
+            ("1900 - 1950, 1960", false),
+            ("1900, 1950-1960", false),
+            ("1900-", false),
+        ] {
+            let tokens = en(input);
+            let at = tokens.iter().position(Token::is_hyphen);
+            let beside = at.map(|hyphen| is_beside_comma(&tokens, hyphen));
+            assert_eq!(beside, Some(expected), "{input}");
+        }
+    }
+
+    #[test]
+    fn a_semicolon_is_a_word_of_its_own() {
+        for input in ["1984;1986", "1984; 1986", "1984 ;1986"] {
+            let tokens = en(input);
+            assert_eq!(words(&tokens).count(), 3, "{input}");
+            assert_eq!(tokens.iter().filter(|t| t.is_semicolon()).count(), 1);
+        }
+        assert_eq!(
+            cut(&en("1984;;1986 BC; 2")),
+            [
+                "1984", "[]", ";", "[]", "[]", ";", "[]", "1986 BC", "[]", ";", "[]", "[ ]", "2"
+            ]
+        );
     }
 
     #[test]

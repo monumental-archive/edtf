@@ -2573,6 +2573,329 @@ fn an_and_list_is_read_as_an_or_list_is() {
     );
 }
 
+/// N14: a comma or a semicolon parts the items of a list, where the text has no
+/// reading without it doing so.
+#[test]
+fn a_comma_parts_the_items_of_a_list() {
+    // The word before the last item says which set it is.
+    for input in [
+        "1984, 1986 or 1988",
+        "1984, 1986, or 1988",
+        "1984; 1986 or 1988",
+        "1984; 1986; or 1988",
+        "1984;1986 or 1988",
+        "1984,1986 or 1988",
+    ] {
+        ok(input, "[1984,1986,1988]", 2);
+    }
+    ok("1984, 1986 and 1988", "{1984,1986,1988}", 2);
+    // Once the word is written, every later item has it before it.
+    ok("1984, 1986 or 1988 or 1990", "[1984,1986,1988,1990]", 2);
+    ok("1984; 1986; or 1988; or 1990", "[1984,1986,1988,1990]", 2);
+    ok("1984, 1985 or June 5, 1986", "[1984,1985,1986-06-05]", 2);
+    for input in [
+        "1984, 1986 and 1988 or 1990",
+        "1984 or 1986, 1988",
+        "1984 or 1986; 1988",
+        "1984, 1986 and 1988, 1990",
+        "1984, 1986 or 1988, 1990",
+        "1984 or 1986;",
+        "1984; 1986 or; 1988",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+    // With no such word it is either.
+    for input in ["1984, 1986", "1984; 1986", "1984,1986", "1984, , 1986,"] {
+        ambiguous(input, &["[1984,1986]", "{1984,1986}"]);
+    }
+    assert!(
+        matches!(normalize("1984, 1986"), Outcome::Ambiguous(offered)
+        if offered.interpretations.iter().map(|one| (one.reading.as_str(), one.notes.as_slice())).eq([
+            ("one of the dates listed", &[Note::OrAlternatives][..]),
+            ("all of the dates listed", &[Note::AndMembers][..]),
+        ]))
+    );
+    ok("1984, 1984", "1984", 0);
+    // A text that reads without it reads as it did.
+    ok("January 12, 1940", "1940-01-12", 0);
+    ok("January 12, 1940 or 1941", "[1940-01-12,1941]", 2);
+    ok("1985 or before, 1990", "[1985,..1989]", 2);
+    // What is written once after the last item holds for each.
+    ok("June, July or August 1940", "[1940-06,1940-07,1940-08]", 2);
+    ok(
+        "12, 13 or 14 January 1940",
+        "[1940-01-12,1940-01-13,1940-01-14]",
+        2,
+    );
+    ok("500, 490 or 480 BC", "[-0499,-0489,-0479]", 2);
+    // So is an era that opens the list, and the start of a range that ends it.
+    ok("AD 50, 60 or 70", "[0050,0060,0070]", 2);
+    ok(
+        "early, mid or late 18th to 19th century",
+        "[1700..1729,1730..1769,17XX/18XX]",
+        2,
+    );
+    ambiguous("17th, 18th, century", &["[16XX,17XX]", "{16XX,17XX}"]);
+    ok("17th, 18th and 19th centuries", "{16XX,17XX,18XX}", 2);
+    ok("circa 1984, 1986 or 1988", "[1984~,1986~,1988~]", 2);
+    ok(
+        "early, mid or late 19th century",
+        "[1800..1829,1830..1869,1870..1899]",
+        2,
+    );
+}
+
+/// N14: a range sign joins nothing across a comma or a semicolon beside it.
+#[test]
+fn a_range_sign_beside_a_comma_has_no_end_there() {
+    // A mark on the sign's other side is the date's.
+    for (input, expected) in [
+        ("1900-, 1950", ["[1900/..,1950]", "{1900/..,1950}"]),
+        ("1900 -, 1950", ["[1900/..,1950]", "{1900/..,1950}"]),
+        ("1900\u{2013}; 1950", ["[1900/..,1950]", "{1900/..,1950}"]),
+        ("1900-?, 1950", ["[1900?/..,1950]", "{1900?/..,1950}"]),
+        ("1900, -1950", ["[1900,-1950]", "{1900,-1950}"]),
+        ("1900, ~-1950", ["[1900,-1950~]", "{1900,-1950~}"]),
+    ] {
+        ambiguous(input, &expected);
+    }
+    ok("1900-, 1950 or 1960", "[1900/..,1950,1960]", 2);
+    ok("18--, 19-- or 1950", "[18XX,19XX,1950]", 2);
+    ambiguous(
+        "185-, 1900 or 1950",
+        &["[185X,1900,1950]", "[0185/..,1900,1950]"],
+    );
+    ok("1900-,", "1900/..", 1);
+    ok("January, -0500", "-0500-01", 1);
+    // A range word is no sign.
+    ok("1900 to, 1950", "1900/1950", 0);
+    for input in [
+        "1900, - 1950",
+        "1900, \u{2013}1950",
+        "1900; - 1950",
+        "1900, -",
+        "the decade 1900-, 1909",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+    ok("the decade 1900 to, 1909", "190X", 1);
+}
+
+/// N2: one text reads the hyphen after three digits one way.
+#[test]
+fn a_hyphen_for_a_digit_is_read_one_way_in_a_list() {
+    for (input, expected) in [
+        ("185- or 186-", ["[185X,186X]", "[0185/..,0186/..]"]),
+        ("185- and 186-", ["{185X,186X}", "{0185/..,0186/..}"]),
+        (
+            "185-, 186- or 1900",
+            ["[185X,186X,1900]", "[0185/..,0186/..,1900]"],
+        ),
+        (
+            "185-? or circa 186-",
+            ["[185X?,186X~]", "[0185?/..,0186~/..]"],
+        ),
+        ("185- or 185-", ["185X", "0185/.."]),
+        // Whatever stands between the two.
+        (
+            "185- or 1900 or 186-",
+            ["[185X,1900,186X]", "[0185/..,1900,0186/..]"],
+        ),
+        // A form that has one reading takes either.
+        ("185- or 18--", ["[185X,18XX]", "[0185/..,18XX]"]),
+        ("185- or before 186-", ["[185X,..1859]", "[0185/..,..1859]"]),
+    ] {
+        ambiguous(input, &expected);
+    }
+    // It is another form than a date in digits, which has an order (N5).
+    ambiguous(
+        "1/2/1985, 185- or 186-",
+        &[
+            "[1985-02-01,185X,186X]",
+            "[1985-02-01,0185/..,0186/..]",
+            "[1985-01-02,185X,186X]",
+            "[1985-01-02,0185/..,0186/..]",
+        ],
+    );
+    // So any number of them adds two combinations at most (N19).
+    ambiguous(&["185-"; 40].join(" or "), &["185X", "0185/.."]);
+}
+
+/// N14: a comma is inside an item wherever the text around it reads as one.
+#[test]
+fn a_list_has_the_fewest_items_its_commas_part() {
+    for (input, expected) in [
+        ("January 12, 1940, 1941 or 1942", "[1940-01-12,1941,1942]"),
+        (
+            "12 January, 1940, 3 February, 1941 or 1942",
+            "[1940-01-12,1941-02-03,1942]",
+        ),
+        // The day is of the month beside it, and the year is the day's.
+        ("June 5, 6 or 7, 1940", "[1940-06-05,1940-06-06,1940-06-07]"),
+        (
+            "June, 5, 6, 1940 or June 7, 1940",
+            "[1940-06-05,1940-06-06,1940-06-07]",
+        ),
+        (
+            "5, 6, June, 1940 or 7 June 1940",
+            "[1940-06-05,1940-06-06,1940-06-07]",
+        ),
+        // A range and a clause hold theirs.
+        (
+            "from June 5, 1940, to June 6, 1940, 1945 or 1950",
+            "[1940-06-05/1940-06-06,1945,1950]",
+        ),
+        (
+            "1985, the year uncertain, 1986 or 1987",
+            "[1985?,1986,1987]",
+        ),
+        // An interval that is open beside the comma ends there.
+        ("1005/, 1254-05-10 or Q2", "[1005/,1254-05-10,1254-34]"),
+        (
+            "1 January 1000, /1730 or June",
+            "[1000-01-01,/1730,1000-06]",
+        ),
+        // Nothing reads across a semicolon.
+        ("1940; June or 1941; 1942", ""),
+        ("1940; June or July", "[1940,1940-06,1940-07]"),
+    ] {
+        if expected.is_empty() {
+            refused(input, NoMatchReason::OutOfGrammar);
+        } else {
+            ok(input, expected, 2);
+        }
+    }
+    // Every way to part it with the fewest items is reported, left to right.
+    ambiguous(
+        "1984, June, 1985 or 1986",
+        &["[1984,1985-06,1986]", "[1984-06,1985,1986]"],
+    );
+    ambiguous(
+        "1984, June, 1985",
+        &[
+            "[1984,1985-06]",
+            "[1984-06,1985]",
+            "{1984,1985-06}",
+            "{1984-06,1985}",
+        ],
+    );
+    let all = normalize("1984, June, 1985; 1986, June, 1987 or 1988");
+    assert!(
+        matches!(&all, Outcome::Ambiguous(offered)
+        if offered.interpretations.iter().map(|one| one.edtf.as_str()).eq([
+            "[1984,1985-06,1986,1987-06,1988]",
+            "[1984,1985-06,1986-06,1987,1988]",
+            "[1984-06,1985,1986,1987-06,1988]",
+            "[1984-06,1985,1986-06,1987,1988]",
+        ])),
+        "got {all:?}"
+    );
+}
+
+/// N14: a list with commas is refused wherever the list with its word is.
+#[test]
+fn a_list_with_commas_is_refused_as_any_list_is() {
+    for input in [
+        // A side with no item, and no second item.
+        "or 1984, 1986",
+        "1984, 1986 or",
+        "1984;",
+        "1984, nonsense",
+        "unknown, 1940",
+        "12, 13",
+        // A one-of set is no member of a set, so the list cannot be either.
+        "1863, before 1850",
+        "1985; the year uncertain",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+    // The comma before a date's year is the date's, and the number after that
+    // year has no one meaning (N4, N16).
+    for input in [
+        "February 5, 1710–11 or 1715",
+        "5 February, 1710–11 or 1715",
+        "February 5, 1710 to 11 or 1715",
+        "February 5, 1710/11 or 1715",
+        "June, 1911–12 or 1915",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+    // Nor does a comma part a number that is not well written (N3).
+    for input in ["1000,000", "1984,500 or 1986", "1984,1986,500"] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+    ok("1984,1986, 500 or 600", "[1984,1986,0500,0600]", 2);
+    ok("January, 1401 Q4 or 1401", "[1401-01,1401-36,1401]", 2);
+    // A semicolon is no date's.
+    ambiguous(
+        "5 June 1710; 1710–11 or 1715",
+        &["[1710-06-05,1710-11,1715]", "[1710-06-05,1710/1711,1715]"],
+    );
+    // Nor does it part the date where its year disagrees with another (N16).
+    refused("January, 1065/1717 or XXXX-22", NoMatchReason::OutOfGrammar);
+    // Nor is the comma after an open interval a later year's.
+    ambiguous(
+        "100-, 1000-1001 or 1100",
+        &["[100X,1000/1001,1100]", "[0100/..,1000/1001,1100]"],
+    );
+    ok("1052/, 1835–2043 or 2045", "[1052/,1835/2043,2045]", 2);
+    // Nor is that of a month which has its year before it.
+    ambiguous(
+        "1700, June, 1911–12 or 1915",
+        &["[1700-06,1911-12,1915]", "[1700-06,1911/1912,1915]"],
+    );
+    refused("1863, 31 June 1940", NoMatchReason::ImpossibleDate);
+    refused("31 June 1940, before 1850", NoMatchReason::ImpossibleDate);
+    // Each way to part it counts, and so does each reading of an item (N19).
+    let ways = |groups: usize| -> String {
+        let listed: Vec<String> = (0..groups)
+            .map(|at| format!("{}, June, {}", 1100 + 2 * at, 1101 + 2 * at))
+            .collect();
+        listed.join("; ")
+    };
+    let most = normalize(&format!("{} or 1990", ways(6)));
+    assert!(
+        matches!(&most, Outcome::Ambiguous(offered) if offered.interpretations.len() == 64),
+        "got {most:?}"
+    );
+    for input in [
+        format!("{} or 1990", ways(7)),
+        format!("{} or 1900s", ways(6)),
+    ] {
+        refused(&input, NoMatchReason::TooManyReadings);
+    }
+}
+
+/// N8: a comma or a semicolon ends an alternative, and a phrase read after its
+/// operand with it.
+#[test]
+fn a_phrase_after_an_item_ends_at_a_comma() {
+    ok("1985 or later, 1990 or 1995", "[1985..,1990,1995]", 2);
+    ok("1985 or later; 1990 or 1995", "[1985..,1990,1995]", 2);
+    ok("1985 or later?, 1990 or 1995", "[1985?..,1990,1995]", 2);
+    ok("1985 at the latest, 1990 or 1995", "[..1985,1990,1995]", 2);
+    // The words after "or" open a phrase of their own across it.
+    ok("1985 or later, than 1990", "[1985,1991..]", 2);
+    ok(
+        "1984, 1985 or later, than 1990 or 1995",
+        "[1984,1985,1991..,1995]",
+        2,
+    );
+    refused("1985 or later 1990", NoMatchReason::OutOfGrammar);
+    // So with "and", whose phrase across the comma is no member of a list.
+    ok("1985 and later, 1990 or 1995", "[1985..,1990,1995]", 2);
+    refused("1985 and before, 1990", NoMatchReason::OutOfGrammar);
+    // A word for the open end ends its item, and the list's word is written in
+    // "after 1850 and before 1860" before the comma is.
+    ok("1900 to present, 1950 or 1960", "[1900/..,1950,1960]", 2);
+    refused(
+        "after 1850 and before 1860, 1870",
+        NoMatchReason::OutOfGrammar,
+    );
+    // An open set is one-of alone, and a list with no word may be either.
+    refused("1985 or later, 1990", NoMatchReason::OutOfGrammar);
+}
+
 /// N8: each end of a range of units is one unit, and no less.
 #[test]
 fn a_range_of_units_has_two_whole_units() {

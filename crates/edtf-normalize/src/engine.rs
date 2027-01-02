@@ -16,7 +16,7 @@
 //! [`Expr::Impossible`], and the input fails closed (N14). A value core
 //! built is valid EDTF by construction (D31), so nothing is re-parsed.
 
-use core::convert::Infallible;
+use core::{convert::Infallible, iter};
 
 use alloc::{
     format,
@@ -36,8 +36,8 @@ use crate::{
     Outcome,
     lexer::{
         Digits, Form, Kind, Sign, Stops, Token, before_era, edtf, ends_with_a_fourth_place,
-        ends_with_hyphenated_year, era_of, first_word, last_word, lex, sides, solidus_sides,
-        trimmed, words,
+        ends_with_hyphenated_year, era_of, first_word, is_beside_comma, last_word, lex, parts_at,
+        sides, solidus_sides, trimmed, words,
     },
     tables::{Frame, Lang, Open, Span, Unit, UnitOpen, UnknownEnd, lang_for, season_name},
 };
@@ -86,10 +86,8 @@ struct Candidate {
     reading: String,
     /// Why this reading exists.
     notes: Vec<Note>,
-    /// The one order its all-numeric dates are read in, where nothing settles
-    /// the text's ([`Settled`]) and another order reads otherwise (N5). Only
-    /// [`numeric_date`] gives one, and [`combine`] keeps it.
-    order: Option<NumericOrder>,
+    /// How it reads the forms that one text reads one way.
+    ways: Ways,
     /// Whether the symbol that its text keeps before a colliding code is the
     /// whole expression's here: [`scope_symbol`] says so of the range that
     /// "~1914-21" may be, and not of the season (N13).
@@ -97,6 +95,51 @@ struct Candidate {
     /// The solidus that makes it a range, beside which the text is an "or"
     /// list too (N4). [`parse_reading`] reads that list, and takes it off.
     solidus: Option<Solidus>,
+}
+
+/// How a reading takes each written form that one text reads one way, where
+/// another way reads otherwise: a form that it does not hold, or that has one
+/// reading, is `None`. [`combine`] keeps them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Ways {
+    /// The order of its all-numeric dates, where nothing settles the text's
+    /// ([`Settled`], N5). Only [`numeric_date`] gives one.
+    order: Option<NumericOrder>,
+    /// What the hyphen after three digits is ("185-", N2). Only
+    /// [`parse_hyphenated_end`] gives one.
+    hyphen: Option<FourthPlace>,
+}
+
+impl Ways {
+    /// Those of a reading that holds no such form.
+    const ANY: Self = Self {
+        order: None,
+        hyphen: None,
+    };
+
+    /// Whether one text can hold a reading of these ways and one of `other`.
+    fn agree(self, other: Self) -> bool {
+        let order = self.order.is_none() || other.order.is_none() || self.order == other.order;
+        let hyphen = self.hyphen.is_none() || other.hyphen.is_none() || self.hyphen == other.hyphen;
+        order && hyphen
+    }
+
+    /// The ways of a text that holds both, which [`Ways::agree`].
+    fn and(self, other: Self) -> Self {
+        Self {
+            order: self.order.or(other.order),
+            hyphen: self.hyphen.or(other.hyphen),
+        }
+    }
+}
+
+/// What the hyphen written onto a year's three digits is (N2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FourthPlace {
+    /// The digit that is not known.
+    Digit,
+    /// A range sign with nothing after it.
+    RangeSign,
 }
 
 /// A solidus that is a range sign, by what stands after it.
@@ -109,13 +152,13 @@ enum Solidus {
 }
 
 impl Candidate {
-    /// A reading that is the same in either numeric order.
+    /// A reading that is the same whichever way a form is read.
     const fn new(expr: Expr, reading: String, notes: Vec<Note>) -> Self {
         Self {
             expr,
             reading,
             notes,
-            order: None,
+            ways: Ways::ANY,
             symbol_scopes: false,
             solidus: None,
         }
@@ -263,10 +306,6 @@ fn one_range(kind: SetKind, item: RangeItem) -> Expr {
 /// first year has zeros and the last has nines. The two may be written with
 /// fewer digits than four, since the name of the run says what they are.
 fn year_group(shared: usize, years: &[Token<'_>], lang: &Lang) -> Option<Expr> {
-    let separates = |t: &Token<'_>| {
-        let word = |&(lead, sep): &(Option<&str>, &str)| lead.is_none() && t.is(sep, Stops::Kept);
-        t.is_hyphen() || lang.range_pairs.iter().any(word)
-    };
     let digits_of = |t: &Token<'_>| {
         let year = year_num(t).or_else(|| Some(t.whole_number()?.value))?;
         let YearKind::Standard {
@@ -278,8 +317,12 @@ fn year_group(shared: usize, years: &[Token<'_>], lang: &Lang) -> Option<Expr> {
         };
         Some(digits)
     };
-    let written: Vec<&Token<'_>> = years.iter().filter(|t| !t.is_blank()).take(4).collect();
-    let [first, separator, last] = *written.as_slice() else {
+    let written: Vec<(usize, &Token<'_>)> = (0..)
+        .zip(years)
+        .filter(|(_, token)| !token.is_blank())
+        .take(4)
+        .collect();
+    let [(_, first), (sign_at, separator), (_, last)] = *written.as_slice() else {
         return None;
     };
     let (mut mask, end) = (digits_of(first)?, digits_of(last)?);
@@ -290,13 +333,20 @@ fn year_group(shared: usize, years: &[Token<'_>], lang: &Lang) -> Option<Expr> {
             (from, to) == (Some(0), Some(9))
         }
     });
-    if !whole || !separates(separator) {
+    let is_parted = separator.is_hyphen() && is_beside_comma(years, sign_at);
+    if !whole || is_parted || !is_range_sign(separator, lang) {
         return None;
     }
     for open in mask.iter_mut().skip(shared) {
         *open = None;
     }
     Some(checked(masked_date(false, mask)))
+}
+
+/// Whether `token` separates the two ends of a range that no word opens.
+fn is_range_sign(token: &Token<'_>, lang: &Lang) -> bool {
+    let word = |&(lead, sep): &(Option<&str>, &str)| lead.is_none() && token.is(sep, Stops::Kept);
+    token.is_hyphen() || lang.range_pairs.iter().any(word)
 }
 
 /// An interval expression between two dates, or the impossible reading
@@ -1026,7 +1076,10 @@ fn numeric_date(word: &[Token<'_>], settled: Settled) -> Option<Reading> {
             expr,
             reading: String::from(reading),
             notes: vec![Note::NumericOrderAmbiguous],
-            order: Some(order),
+            ways: Ways {
+                order: Some(order),
+                hyphen: None,
+            },
             symbol_scopes: false,
             solidus: None,
         };
@@ -1599,12 +1652,13 @@ fn parse_hyphenated_end(
     let Some(mut open) = left_open.transpose()?.flatten() else {
         return Ok(Some(masked));
     };
-    for (readings, role) in [
-        (&mut masked, "an unknown digit"),
-        (&mut open, "a range separator"),
+    for (readings, role, hyphen) in [
+        (&mut masked, "an unknown digit", FourthPlace::Digit),
+        (&mut open, "a range separator", FourthPlace::RangeSign),
     ] {
         for c in readings {
             c.reading = format!("hyphen as {role}");
+            c.ways.hyphen = Some(hyphen);
         }
     }
     Ok(Some([masked, open].concat()))
@@ -1638,14 +1692,7 @@ fn parse_solidus_list(
             }
         }
     }
-    let list = parse_sides(
-        &[&left, &right],
-        [&left, &right],
-        SetKind::OneMember,
-        settled,
-        lang,
-        outer,
-    )?;
+    let list = parse_sides(&[&left, &right], SetKind::OneMember, settled, lang, outer)?;
     Ok(list.map(|mut alternatives| {
         for c in &mut alternatives {
             if c.reading.is_empty() {
@@ -1745,12 +1792,13 @@ fn without_part<'list, 'text>(tokens: &'list [Token<'text>], lang: &Lang) -> &'l
 /// is never the whole input, so an as-typed EDTF token inside a construct
 /// carries no note (N18).
 ///
-/// One text has one numeric order, so no combination holds a part read day
-/// first and another read month first (N5).
+/// One text reads one written form one way ([`Ways`]), so no combination holds
+/// a part read day first and another read month first (N5), nor "185-" as a year
+/// with an unknown digit and "186-" as one left open (N2).
 ///
 /// The combinations are counted before any is built, since their number
-/// doubles with each two-way part. A part is read in both orders or in
-/// neither, so each part keeps every combination of those before it, and the
+/// doubles with each two-way part. A part is read in both ways or in neither, so
+/// each part keeps every combination of those before it, and the
 /// count never falls.
 ///
 /// # Errors
@@ -1760,23 +1808,23 @@ fn combine(
     parts: impl IntoIterator<Item = Reading>,
     build: impl Fn(Vec<Candidate>) -> Option<Reading>,
 ) -> Result<Option<Reading>, TooManyReadings> {
-    let mut combos: Vec<(Option<NumericOrder>, Vec<Candidate>)> = vec![(None, Vec::new())];
+    let mut combos: Vec<(Ways, Vec<Candidate>)> = vec![(Ways::ANY, Vec::new())];
     for mut part in parts.into_iter().map(distinct) {
         part.iter_mut().for_each(not_whole);
         // The last candidate takes each combination itself, so a list of
         // plain alternatives is not copied once per alternative.
         let Some(last) = part.pop() else { continue };
         let mut next = Vec::new();
-        for (order, mut combo) in combos {
-            let agrees = |c: &Candidate| order.is_none() || c.order.is_none() || c.order == order;
+        for (ways, mut combo) in combos {
+            let agrees = |c: &Candidate| ways.agree(c.ways);
             for c in part.iter().filter(|c| agrees(c)) {
                 let mut with_c = combo.clone();
                 with_c.push(c.clone());
-                next.push((order.or(c.order), with_c));
+                next.push((ways.and(c.ways), with_c));
             }
             if agrees(&last) {
                 combo.push(last.clone());
-                next.push((order.or(last.order), combo));
+                next.push((ways.and(last.ways), combo));
             }
         }
         if next.len() > MAX_COMBINATIONS {
@@ -1784,11 +1832,11 @@ fn combine(
         }
         combos = next;
     }
-    let read = |(order, mut combo): (Option<NumericOrder>, Vec<Candidate>)| {
+    let read = |(ways, mut combo): (Ways, Vec<Candidate>)| {
         distribute_year(&mut combo)?;
         let mut reading = build(combo)?;
         for c in &mut reading {
-            c.order = order;
+            c.ways = ways;
         }
         Some(reading)
     };
@@ -2358,12 +2406,12 @@ fn read_beside<E>(
 }
 
 /// The range sign that ends `tokens` with nothing after it ("1900-"), and what
-/// precedes it (N8).
+/// precedes it (N8). One with a comma before it has no start ("1900, -", N14).
 fn unended_range<'list, 'text>(
     tokens: &'list [Token<'text>],
 ) -> Option<(Open, &'list [Token<'text>])> {
     let (sign, start) = tokens.split_last()?;
-    sign.is_hyphen().then_some((Open::From, start))
+    (sign.is_hyphen() && !is_beside_comma(tokens, start.len())).then_some((Open::From, start))
 }
 
 /// Before and after (N8): six meanings, one per row of the language's
@@ -2612,28 +2660,349 @@ pub(crate) fn list_sides<'list, 'text>(
 /// "1863 or 1864 or 1865" → `[1863,1864,1865]`, ISO's one-of set, and "1863
 /// and 1864" → `{1863,1864}`, its set of all members (N14).
 ///
-/// A list has one separator throughout: a side of an "or" list is no "and"
-/// list, so a text with both is refused.
+/// A list has one such word throughout: a side of an "or" list is no "and"
+/// list, so a text with both is refused. Where the sides do not read, a comma
+/// or a semicolon parts items too, before the first such word ([`parse_parted`]).
 fn parse_list(
     tokens: &[Token<'_>],
     settled: Settled,
     lang: &Lang,
     outer: Qualifier,
 ) -> Result<Option<Reading>, TooManyReadings> {
-    for (separators, kind) in [
+    let joined = [
         (lang.or_words, SetKind::OneMember),
         (lang.and_words, SetKind::AllMembers),
-    ] {
-        let texts = list_sides(tokens, separators, lang);
-        if let [opening, .., closing] = *texts.as_slice() {
-            return parse_sides(&texts, [opening, closing], kind, settled, lang, outer);
+    ]
+    .into_iter()
+    .map(|(separators, kind)| (list_sides(tokens, separators, lang), kind))
+    .find(|(sides, _)| sides.len() > 1);
+    let Some((mut sides, kind)) = joined else {
+        return parse_parted(tokens, &[], None, settled, lang, outer);
+    };
+    if let Some((_, before_a_word)) = sides.split_last_mut() {
+        for side in before_a_word {
+            *side = without_last_semicolon(side);
         }
     }
-    Ok(None)
+    let read = parse_sides(&sides, kind, settled, lang, outer)?;
+    match sides.split_first() {
+        Some((opening, later)) if read.is_none() => {
+            parse_parted(opening, later, Some(kind), settled, lang, outer)
+        }
+        _ => Ok(read),
+    }
 }
 
-/// The set of `kind` that the sides of a list make: `texts`, from
-/// `opening` to `closing` (N14).
+/// `side`, which a list's word follows, without a semicolon before that word:
+/// "1984; 1986; or 1988". A comma there is a blank already.
+fn without_last_semicolon<'list, 'text>(side: &'list [Token<'text>]) -> &'list [Token<'text>] {
+    match trimmed(side) {
+        [rest @ .., last] if last.is_semicolon() => rest,
+        whole => whole,
+    }
+}
+
+/// The list whose first items a comma or a semicolon parts: those of `opening`,
+/// before the list's word, or all of them where it has none (N14).
+///
+/// Each of `later` stands after a word, and is one item: "1984, 1986 or 1988 or
+/// 1990" is a list, and "1984 or 1986, 1988" is none, since nothing says what
+/// its comma joins.
+///
+/// Every way to part `opening` into the fewest items is tried ([`partings`]),
+/// and each that reads is reported. A list with no word is a one-of set or a
+/// set of all its members, and is refused where it cannot be either.
+fn parse_parted(
+    opening: &[Token<'_>],
+    later: &[&[Token<'_>]],
+    kind: Option<SetKind>,
+    settled: Settled,
+    lang: &Lang,
+    outer: Qualifier,
+) -> Result<Option<Reading>, TooManyReadings> {
+    if !opening.iter().any(Token::may_part) {
+        return Ok(None);
+    }
+    let mut readings = Vec::new();
+    let mut of_all = Vec::new();
+    for mut items in partings(opening, later, settled, lang, outer)? {
+        items.extend_from_slice(later);
+        let read = |as_kind| parse_sides(&items, as_kind, settled, lang, outer);
+        let Some(mut reading) = read(kind.unwrap_or(SetKind::OneMember))? else {
+            continue;
+        };
+        if kind.is_none() {
+            let Some(mut every) = read(SetKind::AllMembers)? else {
+                // An impossible list is one whichever set it is.
+                let impossible = reading.iter().any(|c| matches!(c.expr, Expr::Impossible));
+                return Ok(impossible.then_some(reading));
+            };
+            name_reading(&mut reading, "one of the dates listed");
+            name_reading(&mut every, "all of the dates listed");
+            of_all.extend(every);
+        }
+        readings.extend(reading);
+        if readings.len() > MAX_COMBINATIONS {
+            return Err(TooManyReadings);
+        }
+    }
+    readings.extend(of_all);
+    Ok((!readings.is_empty()).then_some(readings))
+}
+
+/// Add `name` to how each candidate of `reading` is described.
+fn name_reading(reading: &mut Reading, name: &str) {
+    for c in reading {
+        c.reading = if c.reading.is_empty() {
+            String::from(name)
+        } else {
+            format!("{}, {name}", c.reading)
+        };
+    }
+}
+
+/// The most texts between commas that one item holds: two ends of a range,
+/// each a month, a day, a year and a clause about each of the three (N10).
+const ITEM_PIECES: usize = 12;
+
+/// The texts between the commas and the semicolons of a list, left to right,
+/// blanks aside.
+struct Pieces<'list, 'text> {
+    /// The list, up to its word where it has one.
+    tokens: &'list [Token<'text>],
+    /// Where each piece starts and ends.
+    found: Vec<(usize, usize)>,
+}
+
+/// What the items before one and those after it say for a day in it, or
+/// nothing, by [`MonthOfDay`].
+type Days<'text> = Vec<Option<MonthOfDay<'text>>>;
+
+impl<'list, 'text> Pieces<'list, 'text> {
+    /// The pieces of `tokens`.
+    fn of(tokens: &'list [Token<'text>], lang: &Lang) -> Self {
+        let mut found = Vec::new();
+        let mut from = 0_usize;
+        let separators = (0..tokens.len()).filter(|&at| parts_at(tokens, at, lang));
+        for to in separators.chain([tokens.len()]) {
+            if tokens
+                .get(from..to)
+                .is_some_and(|text| !trimmed(text).is_empty())
+            {
+                found.push((from, to));
+            }
+            from = to.saturating_add(1);
+        }
+        Self { tokens, found }
+    }
+
+    /// The text from the piece at `from` to the one before `to`, or nothing
+    /// where it is no one item: a semicolon stands in it, or a comma beside a
+    /// solidus, which an interval open on that side has there ("1005/, 1254").
+    fn text(&self, from: usize, to: usize) -> Option<&'list [Token<'text>]> {
+        let (&(start, _), &(_, end)) = (self.found.get(from)?, self.found.get(to.checked_sub(1)?)?);
+        let whole = self.tokens.get(start..end)?;
+        let written: Vec<&Token<'_>> = whole.iter().filter(|t| t.kind != Kind::Space).collect();
+        let parts = written.windows(2).any(|pair| {
+            matches!(pair, [one, other]
+                if (other.may_part() && one.typed.ends_with('/'))
+                    || (one.may_part() && other.typed.starts_with('/')))
+        });
+        (!parts && !whole.iter().any(Token::is_semicolon)).then_some(whole)
+    }
+
+    /// What the pieces before each one say for a day in it, and what those from
+    /// each on say for a day before it, where the last is followed by what says
+    /// `after` (N16).
+    ///
+    /// A comma may stand between a month and its day ("June, 5, 6"), so a piece
+    /// that says nothing alone is read with the one beside it.
+    fn days(&self, after: Option<MonthOfDay<'text>>, lang: &Lang) -> [Days<'text>; 2] {
+        let mut earlier: Days<'text> = vec![None];
+        let mut later: Days<'text> = vec![after];
+        for at in 0..self.found.len() {
+            let next = at.saturating_add(1);
+            let previous = earlier.last().cloned().flatten();
+            let with_previous =
+                || MonthOfDay::for_later(self.text(at.checked_sub(1)?, next)?, None, lang);
+            let said = self
+                .text(at, next)
+                .and_then(|piece| MonthOfDay::for_later(piece, previous, lang))
+                .or_else(with_previous);
+            earlier.push(said);
+        }
+        for at in (0..self.found.len()).rev() {
+            let next = at.saturating_add(1);
+            let following = later.last().cloned().flatten();
+            let with_next =
+                || MonthOfDay::for_earlier(self.text(at, next.saturating_add(1))?, None, lang);
+            let said = self
+                .text(at, next)
+                .and_then(|piece| MonthOfDay::for_earlier(piece, following, lang))
+                .or_else(with_next);
+            later.push(said);
+        }
+        later.reverse();
+        [earlier, later]
+    }
+
+    /// `item`, which ends before the piece at `to`, with the year after it: the
+    /// one that piece opens with, where a range sign or a solidus and a number
+    /// follow it and `item` does not end with a year of its own ("100-"). Nothing
+    /// where there is none.
+    ///
+    /// Where that is a date, the comma is the date's, and the number after its
+    /// year has no one meaning (N4, N16).
+    fn with_its_year(
+        &self,
+        item: &[Token<'text>],
+        to: usize,
+        lang: &Lang,
+    ) -> Option<Vec<Token<'text>>> {
+        let next = self.text(to, to.saturating_add(1))?;
+        // A semicolon is no comma.
+        self.text(to.checked_sub(1)?, to.saturating_add(1))?;
+        let halves = solidus_sides(next, lang);
+        let (year, end) = if let Some([start, end]) = &halves {
+            (trimmed(start).first()?, end.as_slice())
+        } else {
+            let (year, rest) = trimmed(next).split_first()?;
+            let (sign, end) = trimmed(rest).split_first()?;
+            is_range_sign(sign, lang).then_some((year, end))?
+        };
+        trimmed(end)
+            .first()
+            .filter(|number| is_number(number, lang))?;
+        year_num(year).filter(|_| !ends_with_year(item, lang))?;
+        let comma = Token::new(Kind::Comma, ",");
+        Some([item, &[comma, year.clone()]].concat())
+    }
+}
+
+/// The ways to part a list from one of its pieces to its end with the fewest
+/// items.
+struct Parted {
+    /// How many items each of them has.
+    items: usize,
+    /// How many of them there are.
+    ways: usize,
+    /// The piece after the first item of each, and how many have that item.
+    firsts: Vec<(usize, usize)>,
+}
+
+/// The pieces that the items of the way `number` of `parted` end before.
+fn ends_of_way(parted: &[Parted], mut number: usize) -> Vec<usize> {
+    let mut ends = Vec::new();
+    let mut from = 0;
+    while let Some(rest) = parted.get(from) {
+        let mut chosen = None;
+        for &(to, ways) in &rest.firsts {
+            if number < ways {
+                chosen = Some(to);
+                break;
+            }
+            number = number.saturating_sub(ways);
+        }
+        let Some(to) = chosen else { break };
+        ends.push(to);
+        from = to;
+    }
+    ends
+}
+
+/// The ways to part `opening`, which the items `later` follow, into items with
+/// the fewest commas between two of them, left to right (N14).
+///
+/// A comma is inside an item wherever the text around it reads as one, so
+/// "January 12, 1940, 1941" has two items and not three. Nothing reads across a
+/// semicolon. The comma between a date and its own year is the date's, whatever
+/// follows the year: "February 5, 1710–11" is refused as "February 5 1710–11" is
+/// (N16).
+///
+/// # Errors
+///
+/// There are more than [`MAX_COMBINATIONS`] (N19).
+fn partings<'list, 'text>(
+    opening: &'list [Token<'text>],
+    later: &[&'list [Token<'text>]],
+    settled: Settled,
+    lang: &Lang,
+    outer: Qualifier,
+) -> Result<Vec<Vec<&'list [Token<'text>]>>, TooManyReadings> {
+    let pieces = Pieces::of(opening, lang);
+    let count = pieces.found.len();
+    let last = || pieces.text(count.checked_sub(1)?, count);
+    let outermost = pieces.text(0, 1).zip(later.last().copied().or_else(last));
+    let Some((first, closing)) = outermost else {
+        return Ok(Vec::new());
+    };
+    let [_, mut beside] = ends_say(first, closing, settled, lang);
+    let after = later
+        .iter()
+        .rev()
+        .fold(None, |next, item| MonthOfDay::for_earlier(item, next, lang));
+    let [earlier_days, later_days] = pieces.days(after, lang);
+    let mut parted = vec![Parted {
+        items: 0,
+        ways: 1,
+        firsts: Vec::new(),
+    }];
+    // From the last piece to the first, so that `parted` ends with what follows
+    // the shortest item.
+    for from in (0..count).rev() {
+        let mut best = Parted {
+            items: usize::MAX,
+            ways: 0,
+            firsts: Vec::new(),
+        };
+        beside.earlier_day = earlier_days.get(from).cloned().flatten();
+        let shortest = from.saturating_add(1);
+        for (to, rest) in (shortest..).zip(parted.iter().rev()).take(ITEM_PIECES) {
+            let Some(item) = pieces.text(from, to) else {
+                break;
+            };
+            let items = rest.items.saturating_add(1);
+            if items > best.items {
+                continue;
+            }
+            beside.later_day = later_days.get(to).cloned().flatten();
+            let reads = |text: &[Token<'_>]| {
+                !matches!(read_item(text, &beside, settled, lang, outer), Ok(None))
+            };
+            let dated = pieces.with_its_year(item, to, lang);
+            // One piece is an item, whether or not it reads.
+            if (to > shortest && !reads(item)) || dated.is_some_and(|text| reads(&text)) {
+                continue;
+            }
+            if items < best.items {
+                best = Parted {
+                    items,
+                    ways: 0,
+                    firsts: Vec::new(),
+                };
+            }
+            best.ways = best.ways.saturating_add(rest.ways);
+            best.firsts.push((to, rest.ways));
+        }
+        parted.push(best);
+    }
+    parted.reverse();
+    let ways = parted.first().map_or(0, |whole| whole.ways);
+    if ways > MAX_COMBINATIONS {
+        return Err(TooManyReadings);
+    }
+    let items_of = |number| {
+        let ends = ends_of_way(&parted, number);
+        let starts = iter::once(0).chain(ends.iter().copied());
+        starts
+            .zip(&ends)
+            .filter_map(|(from, &to)| pieces.text(from, to))
+            .collect()
+    };
+    Ok((0..ways).map(items_of).collect())
+}
+
+/// The set of `kind` that the sides of a list make: two of them or more (N14).
 ///
 /// Each side is read as a whole input would be, beside the first and the last
 /// ([`read_beside`]): an era or the word "century" written once is every side's
@@ -2645,23 +3014,15 @@ fn parse_list(
 /// alternative is reported as a reading.
 fn parse_sides(
     texts: &[&[Token<'_>]],
-    [opening, closing]: [&[Token<'_>]; 2],
     kind: SetKind,
     settled: Settled,
     lang: &Lang,
     outer: Qualifier,
 ) -> Result<Option<Reading>, TooManyReadings> {
-    let mut opened = Shared::before(opening, lang);
-    let closed = Shared {
-        said: list_end(closing, settled, lang).map_or_else(Vec::new, |text| said_by(&text, lang)),
-        ..Shared::after(closing, lang)
+    let [opening, .., closing] = *texts else {
+        return Ok(None);
     };
-    // An era after the last side speaks for those before it, and one
-    // that opens the list for those it leaves.
-    let mut between = Shared {
-        era: closed.era.or(opened.era),
-        ..closed
-    };
+    let [mut opened, mut between] = ends_say(opening, closing, settled, lang);
     // A day takes its month from the nearest item that names one (N16).
     let mut later_days: Vec<Option<MonthOfDay<'_>>> = texts
         .iter()
@@ -2691,11 +3052,7 @@ fn parse_sides(
         shared.earlier_day.clone_from(&earlier_day);
         earlier_day = MonthOfDay::for_later(text, earlier_day, lang);
         after_year = ends_with_year(text, lang);
-        let part = read_beside(text, shared, lang, |inner, mut q| {
-            merge(&mut q, outer);
-            parse_reading(inner, settled, lang, q)
-        })?;
-        let Some(reading) = part else {
+        let Some(reading) = read_item(text, shared, settled, lang, outer)? else {
             return Ok(None);
         };
         parts.push(reading);
@@ -2712,6 +3069,42 @@ fn parse_sides(
             }
         }
         gathered(kind, &joined)
+    })
+}
+
+/// What `opening`, the first side of a list, says for the last, and what the
+/// two say for those between them (N2, N20).
+fn ends_say<'text>(
+    opening: &[Token<'text>],
+    closing: &[Token<'text>],
+    settled: Settled,
+    lang: &Lang,
+) -> [Shared<'text>; 2] {
+    let opened = Shared::before(opening, lang);
+    let closed = Shared {
+        said: list_end(closing, settled, lang).map_or_else(Vec::new, |text| said_by(&text, lang)),
+        ..Shared::after(closing, lang)
+    };
+    // An era after the last side speaks for those before it, and one
+    // that opens the list for those it leaves.
+    let between = Shared {
+        era: closed.era.or(opened.era),
+        ..closed
+    };
+    [opened, between]
+}
+
+/// Read one side of a list as a whole input would be, beside the others, with
+/// the whole input's `outer` qualifier on it (N10).
+fn read_item(
+    item: &[Token<'_>],
+    shared: &Shared<'_>,
+    settled: Settled,
+    lang: &Lang,
+    outer: Qualifier,
+) -> Result<Option<Reading>, TooManyReadings> {
+    read_beside(item, shared, lang, |inner, q| {
+        parse_reading(inner, settled, lang, merged(q, outer))
     })
 }
 
@@ -3111,7 +3504,8 @@ fn sides_of_word<'list, 'text>(
 ///
 /// The last hyphen of a year with unknown digits is that year's where another
 /// hyphen follows it, a mark between them or none: "185--1860" is 185X to 1860,
-/// and "185- 190" is 185 to 190 (N2).
+/// and "185- 190" is 185 to 190 (N2). A hyphen with a comma or a semicolon
+/// beside it has no end on that side, so it joins nothing ("1900-, 1950", N14).
 fn sides_of_hyphens<'list, 'text>(
     tokens: &'list [Token<'text>],
 ) -> impl Iterator<Item = [&'list [Token<'text>]; 2]> {
@@ -3123,7 +3517,8 @@ fn sides_of_hyphens<'list, 'text>(
             .iter()
             .find(|token| !token.is_blank() && !matches!(token.kind, Kind::Symbol(_)));
         let is_digit = ends_with_hyphenated_year(through) && next.is_some_and(Token::is_hyphen);
-        (hyphen.is_hyphen() && !is_digit).then_some([left, right])
+        let joins = hyphen.is_hyphen() && !is_digit && !is_beside_comma(tokens, at);
+        joins.then_some([left, right])
     })
 }
 
@@ -3867,8 +4262,8 @@ fn distinct(reading: Reading) -> Reading {
     for c in reading {
         let value = value_of(c.expr.clone());
         if let Some((_, first)) = kept.iter_mut().find(|(seen, _)| *seen == value) {
-            if first.order != c.order {
-                first.order = None;
+            if first.ways.order != c.ways.order {
+                first.ways.order = None;
             }
         } else {
             kept.push((value, c));

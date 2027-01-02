@@ -56,7 +56,8 @@ it does not name is a letter of a word.
 | `-` (U+002D), `‐` (U+2010), `−` (U+2212), `‑` (U+2011), `﹣` (U+FE63), `－` (U+FF0D) | the hyphen |
 | `‒` (U+2012), `–` (U+2013), `—` (U+2014), `―` (U+2015) | a typographic dash: a range sign, a word of its own (N4) |
 | Unicode white space, the non-breaking space included | a space: separates words |
-| `,` | a comma: separates words, as a space does; between a number's groups of three digits it is the number's ("170,000,000", N3); inside a set or a range (`..1850,1863..`) it is EDTF's own (N18) |
+| `,` | a comma: separates words, as a space does, and parts the items of a list where the text does not read without that (N14); between a number's groups of three digits it is the number's ("170,000,000", N3); inside a set or a range (`..1850,1863..`) it is EDTF's own (N18) |
+| `;` | a semicolon: parts the items of a list, and nothing reads across it (N14) |
 | `/` | the solidus of a numeric date (N5) or an interval; between two other items, a range sign and an "or" (N4) |
 | `.` | the separator of a numeric date (N5); else noise at the end of a word ("jan.") and anywhere in an era phrase ("b.c.") |
 | `:` | the separator of a time of day (N21); else noise at the end of a leading word ("circa: 1920") |
@@ -221,7 +222,10 @@ it is a year with a hyphen for each unknown digit, as that year (N2).
   without the other: "circa 185-" is `185X~` or `0185~/..`. In a longer text
   only the reading that reads there is left: "185- to 1900" is `185X/1900` and
   "before 185-" is `[..1849]`, while both are an alternative, so "185- or 1860"
-  is `[185X,1860]` or `[0185/..,1860]`. **It reads where the year with an `X`
+  is `[185X,1860]` or `[0185/..,1860]`. One text reads this form one way too, so
+  "185- or 186-" is `[185X,186X]` or `[0185/..,0186/..]`, and "185-, 186- or
+  1900" likewise: no reading has one year with an unknown digit and the other
+  left open. **It reads where the year with an `X`
   reads, and nowhere else**: beside a month, a day, a season or an era that year
   is refused, so "June 18--" and "spring 18--" are, and with three digits the
   open reading is not reported alone, since the other has no form (N14): "June
@@ -396,7 +400,8 @@ it is a year with a hyphen for each unknown digit, as that year (N2).
   or `0500-01/0500`, "12 January -0500" is `-0500-01-12` or
   `0500-01-12/0500`, and "spring -0500" and "spring-0500" are `-0500-21` or
   `0500-21/0500`. Where either dies at the calendar check the input is
-  refused ("30 February -0500"). With nothing to its left, or a word of the
+  refused ("30 February -0500"). After a comma it is no separator (N14):
+  "January 12, -0500" is `-0500-01-12`. With nothing to its left, or a word of the
   tables, it is the sign alone, and the text reads as it does with the year
   unsigned, that year negative: "-0500 June" is `-0500-06`, "before -0500
   June" is `[..-0500-05]`, and "-1985/4" and "-1985-4" are `-1985-04`. The
@@ -691,8 +696,10 @@ it is a year with a hyphen for each unknown digit, as that year (N2).
   which English does not tell from the set.
 
   A postfix phrase ends an alternative (N14): it is one only when what
-  follows it is the end of the expression or an "or" or "and" word. A comma is
-  passed over as a space is. So "1985 or later or 1990" is two
+  follows it is the end of the expression, an "or" or "and" word, or a comma or
+  a semicolon that ends an item ("1985 or later, 1990 or 1995" is
+  `[1985..,1990,1995]`). A comma is passed over as a space is where the
+  words after "or" open a phrase across it. So "1985 or later or 1990" is two
   alternatives, `[1985..,1990]`, while in "1985 or later than 1990" the
   "or" separates alternatives and "later than 1990" is its own row,
   `[1985,1991..]`, with a comma before "than" or without. A trailing
@@ -1016,8 +1023,52 @@ it is a year with a hyphen for each unknown digit, as that year (N2).
   and" say; a one-of side of "and" read as the set of all members of both
   (`{1863,..1849}`), which says every year up to 1849 where the text does not;
   each side of it reported as a reading, which gives as the answer half of
-  what "and" claims; and "1960, 1961 and 1962", since a comma is not read
-  between the sides of "or" either, and the two lists are one rule.
+  what "and" claims.
+  **A comma or a semicolon parts the items of a list** (amended, #680), where
+  the text has no reading without it doing so. A text that reads without it
+  reads as it does: "January 12, 1940" is one date, and "January 12, 1940 or
+  1941" is `[1940-01-12,1941]`. The word before the last item says which set it
+  is, as it does between two, with a comma before that word or without: "1984,
+  1986 or 1988" is `[1984,1986,1988]`, and "1984, 1986 and 1988" is
+  `{1984,1986,1988}`. **A comma stands for the word only before the word is
+  written:** every later item is joined by the word too, so "1984, 1986 or 1988
+  or 1990" is `[1984,1986,1988,1990]`, and "1984 or 1986, 1988" and "1984, 1986
+  and 1988, 1990" are refused, as a list of both words is, since the comma says
+  nothing of what it joins. A list with no such word has both readings, the one-of
+  first: "1984, 1986" is `[1984,1986]` or `{1984,1986}`. Where it cannot be the
+  set of all, since an item is a one-of set ("1863, before 1850"), that reading
+  has no form and the list is refused, as below. Every rule for the sides of
+  "or" holds for the items, and what is written once after the last is each
+  item's: "June, July or August 1940" is `[1940-06,1940-07,1940-08]`.
+  A comma is inside an item wherever the text around it reads as one, so a list
+  has the fewest items it reads with: "January 12, 1940, 1941 or 1942" has
+  three. Where several ways to part it have that many, each is reported, left
+  to right: "1984, June, 1985 or 1986" is `[1984,1985-06,1986]` or
+  `[1984-06,1985,1986]`; more than N19 lists are refused. The comma between a
+  month or a day and its year is the date's, so it parts nothing where the
+  number after that year is what refuses it: "February 5, 1710–11" stays refused
+  (N16). Nor does a comma written onto two numbers, the second of three digits,
+  in a language that groups digits so: "1000,000" stays refused (N3), and
+  "1984,1986" is a list.
+  **A range sign joins nothing across a comma or a semicolon.** A hyphen or a
+  dash with one of them beside it, a blank or a mark between or none, has no end
+  on that side, and what stands on each side of the comma is read as it is
+  alone: "1900-, 1950" is the open date (N8) and a year, `[1900/..,1950]` or
+  `{1900/..,1950}`, "1900, -1950" is 1900 and the year -1950, and "18--, 19-- or
+  1950" is `[18XX,19XX,1950]`. Where a side does not read alone the text is
+  refused ("1900, - 1950"). A range word is no sign and keeps its reading: "1900
+  to, 1950" is `1900/1950`. Recorded so it is not re-proposed: a range read
+  across the comma where the text has a reading so ("185-, 186-" as
+  `0185/186X`). A library heading writes "1900-," for a date left open and then
+  goes on, and nobody writes a range so.
+  Nothing reads across a semicolon: "January 12; 1940" is two items. Nor does
+  an interval open beside a comma: "1005/, 1254-05-10 or Q2" has three.
+  Recorded so it is not re-proposed: a list with no word as the one-of set
+  alone, since nothing in the text says which set it is; a comma after the word
+  as one more item of its set, which the text does not state, or as either set,
+  which contradicts the word that is written; and a comma as a
+  separator wherever it can be one, which would give "January 12, 1940 or 1941"
+  a reading with a day and no month.
   "or" separates whole alternatives, except inside a before/after phrase of
   N8's table, where no date follows the "or". It never binds inside a range,
   and any number of alternatives is read. When any reading of an input dies at
@@ -1352,7 +1403,10 @@ it is a year with a hyphen for each unknown digit, as that year (N2).
   with a hyphen for each unknown digit reads as the year with an `X` for each,
   and after that, where it has three known digits and the first reads, as that
   year left open, alone, at the end of every date form in words, and in every
-  range form, list and before/after phrase, with every qualifier (N2). The rules
+  range form, list and before/after phrase, with every qualifier (N2); and a
+  list of three items or more with commas or semicolons and one word is the
+  list with that word between every two, and with no word is that list for "or"
+  and then for "and" (N14). The rules
   of an era and of a hyphen run over every form of `year_forms`, the one
   list of the date forms that hold a year. A range or a list that writes an
   era, the word "century", a century's ordinal, a decade's century or the
