@@ -200,6 +200,8 @@ pub(crate) enum Kind {
         fields: Vec<Digits>,
         /// Whether the era is before year one.
         bc: bool,
+        /// Whether the era stands before the year ("AD 500").
+        leads: bool,
     },
     /// An approximate prefix written onto a number ("c.1860").
     Prefix,
@@ -307,10 +309,63 @@ impl<'text> Token<'text> {
         Some(vec![digits])
     }
 
-    /// What it is with an era written beside it: nothing, where it can hold
+    /// Its year, its hyphen and its second number, where that is a sub-year code
+    /// ("1985-30"), which no prose writes.
+    fn year_and_code(&self) -> Option<[&'text str; 3]> {
+        let Kind::Date {
+            fields: Some(fields),
+            signed: _,
+        } = &self.kind
+        else {
+            return None;
+        };
+        let [
+            _,
+            Digits {
+                value: 13..,
+                width: _,
+            },
+        ] = fields.as_slice()
+        else {
+            return None;
+        };
+        let (year, from) = self.typed.split_at(self.typed.rfind(is_hyphen)?);
+        let code = from.strip_prefix(is_hyphen)?;
+        Some([year, from.strip_suffix(code)?, code])
+    }
+
+    /// What it is with an era written after it: nothing, where it can hold
     /// no year or has an era already.
     pub(crate) fn in_era(&self, bc: bool) -> Option<Kind> {
-        self.fields().map(|fields| Kind::InEra { fields, bc })
+        self.fields().map(|fields| Kind::InEra {
+            fields,
+            bc,
+            leads: false,
+        })
+    }
+
+    /// The era written after its year, if it holds one: whether it is BC.
+    pub(crate) const fn era_after(&self) -> Option<bool> {
+        if let Kind::InEra {
+            bc,
+            leads: false,
+            fields: _,
+        } = self.kind
+        {
+            Some(bc)
+        } else {
+            None
+        }
+    }
+
+    /// Whether it is a year of an era written with two digits, the first of
+    /// them 0 ("08 BC"): the end of a longer one (N4).
+    pub(crate) fn is_shortened(&self) -> bool {
+        matches!(
+            &self.kind,
+            Kind::InEra { fields, bc: _, leads: _ }
+                if matches!(fields.as_slice(), [Digits { value: ..=9, width: 2 }])
+        )
     }
 
     /// Whether an arm may cut the text here: at a blank or a hyphen.
@@ -588,7 +643,8 @@ pub(crate) fn lex<'text>(input: &'text str, lang: &Lang) -> Vec<Token<'text>> {
     let phrased = join(input, lexer.tokens, |before, from| {
         phrase_at(before, from, lang).map(|(row, len)| (Kind::Phrase(row), len))
     });
-    let mut tokens = join(input, phrased, |before, from| year_at(before, from, lang));
+    let cut = cut_codes(phrased, lang);
+    let mut tokens = join(input, cut, |before, from| year_at(before, from, lang));
     for at in 0..tokens.len() {
         if let Some(sign) = sign_at(&tokens, at, lang) {
             if let Some(hyphen) = tokens.get_mut(at) {
@@ -966,6 +1022,32 @@ fn join<'text>(
     }
 }
 
+/// `tokens` with every sub-year code that an era follows cut from its year.
+///
+/// "1985-30" is a date of EDTF alone: in prose its second number is no month,
+/// so in "1985-30 BC" it is a year, and the hyphen a range's (N20).
+fn cut_codes<'text>(tokens: Vec<Token<'text>>, lang: &Lang) -> Vec<Token<'text>> {
+    let mut lexer = Lexer {
+        lang,
+        tokens: Vec::with_capacity(tokens.len()),
+    };
+    let mut rest = tokens.into_iter();
+    while let Some(token) = rest.next() {
+        let coded = token.year_and_code();
+        if let Some([year, hyphen, code]) =
+            coded.filter(|_| following_era(rest.as_slice(), lang).is_some())
+        {
+            end_written(&mut lexer.tokens);
+            lexer.word(year);
+            lexer.push(Kind::Hyphen { sign: None }, hyphen);
+            lexer.word(code);
+        } else {
+            lexer.tokens.push(token);
+        }
+    }
+    lexer.tokens
+}
+
 /// Drop every EDTF text of the last word of `tokens` that runs on past them.
 ///
 /// What follows is no longer the token the text was read with: "-0044 BC" is
@@ -989,21 +1071,29 @@ fn end_written(tokens: &mut [Token<'_>]) {
 /// follows it in "AD 12/04/1985" is a day. Between two numbers it is the
 /// second's: "March 15, AD 44".
 fn year_at(before: Option<&Token<'_>>, tokens: &[Token<'_>], lang: &Lang) -> Option<(Kind, usize)> {
-    let (first, mut rest) = tokens.split_first()?;
+    let (first, rest) = tokens.split_first()?;
     let starts_word = before.is_none_or(Token::is_cut);
     if let Some(era) = era_of(first, lang).filter(|_| starts_word) {
         let (year, after_year) = led_year(era, rest)?;
         return Some((year, tokens.len().checked_sub(after_year.len())?));
     }
-    first.fields()?;
+    let (era, after_era) = following_era(rest, lang)?;
+    let len = tokens.len().checked_sub(after_era.len())?;
+    Some((first.in_era(era.bc)?, len))
+}
+
+/// The era that stands at the start of `rest`, past any year marker, and what
+/// follows it: an era that leads the year after it is that year's.
+fn following_era<'list, 'text>(
+    mut rest: &'list [Token<'text>],
+    lang: &Lang,
+) -> Option<(Era, &'list [Token<'text>])> {
     loop {
         let (word, after_word) = after_blanks(rest).split_first()?;
         if let Some(era) = era_of(word, lang).filter(|_| ends_word(after_word)) {
-            if led_year(era, after_word).is_some() {
-                return None;
-            }
-            let len = tokens.len().checked_sub(after_word.len())?;
-            return Some((first.in_era(era.bc)?, len));
+            return led_year(era, after_word)
+                .is_none()
+                .then_some((era, after_word));
         }
         if !lang.noise_trailing.contains(&word.word()) {
             return None;
@@ -1019,7 +1109,12 @@ fn led_year<'list, 'text>(
     rest: &'list [Token<'text>],
 ) -> Option<(Kind, &'list [Token<'text>])> {
     let (year, after_year) = after_blanks(rest).split_first().filter(|_| era.leads)?;
-    let kind = year.number().and_then(|_| year.in_era(era.bc))?;
+    year.number()?;
+    let kind = Kind::InEra {
+        fields: year.fields()?,
+        bc: era.bc,
+        leads: true,
+    };
     Some((kind, after_year))
 }
 
@@ -1687,7 +1782,12 @@ mod tests {
     fn in_era(tokens: &[Token<'_>]) -> Option<(Vec<i64>, bool)> {
         let [token] = tokens else { return None };
         assert_eq!(token.written, [], "no EDTF holds an era");
-        let Kind::InEra { fields, bc } = &token.kind else {
+        let Kind::InEra {
+            fields,
+            bc,
+            leads: _,
+        } = &token.kind
+        else {
             return None;
         };
         Some((fields.iter().map(|field| field.value).collect(), *bc))
@@ -1745,6 +1845,30 @@ mod tests {
         }
         // It stands on either side of a range's hyphen, and before a mark.
         assert_eq!(cut(&en("27 BC-AD 14?")), ["27 BC", "-", "AD 14", "?"]);
+    }
+
+    #[test]
+    fn a_sub_year_code_before_an_era_is_cut_from_its_year() {
+        assert_eq!(cut(&en("1985-30 BC")), ["1985", "-", "30 BC"]);
+        assert_eq!(
+            cut(&ru("1985-30 г. до н. э.")),
+            ["1985", "-", "30 г. до н. э."]
+        );
+        assert_eq!(cut(&en("-1985-30 BC")), ["-", "1985", "-", "30 BC"]);
+        // A month is not, nor is a code with no era after it.
+        assert_eq!(cut(&en("1985-12 BC")), ["1985-12 BC"]);
+        assert_eq!(cut(&en("1985-30 June")), ["1985-30", "[ ]", "June"]);
+        assert_eq!(cut(&en("1985-30 AD 5")), ["1985-30", "[ ]", "AD 5"]);
+        // The year is read as it is without the code, and no EDTF text before it
+        // runs into it.
+        assert_eq!(
+            opened(&en("-1985-30 BC")),
+            [(2, String::from("-1985"), false)]
+        );
+        assert_eq!(
+            opened(&en("-2000/-1985-30 BC")),
+            [(2, String::from("-2000/"), false)]
+        );
     }
 
     #[test]

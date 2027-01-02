@@ -110,6 +110,57 @@ fn an_era_without_its_year_is_refused() {
     }
 }
 
+/// N20: an era after the end of a range is the start's too, where the start
+/// has none.
+#[test]
+fn an_era_after_a_range_scopes_both_ends() {
+    for input in [
+        "500-400 BC",
+        "500\u{2013}400 BC",
+        "from 500 to 400 BC",
+        "500-400 BCE",
+    ] {
+        ok(input, "-0499/-0399", 1);
+        assert!(shares_an_era(input), "{input}");
+    }
+    // Two short numbers are two years.
+    ok("10-5 BC", "-0009/-0004", 1);
+    ok("44-3 BC", "-0043/-0002", 1);
+    ok("10-50 AD", "0010/0050", 0);
+    // A year with an era has any number of digits (N3).
+    ok("20000-10000 BC", "Y-19999/-9999", 1);
+    ok("12000-11000 BC", "Y-11999/Y-10999", 1);
+    assert!(shares_an_era("10-50 AD"));
+    // The year N16 lends carries its era.
+    ok("June-July 500 BC", "-0499-06/-0499-07", 1);
+    assert!(!shares_an_era("June-July 500 BC"));
+    ok("3rd-2nd century BC", "-02XX/-01XX", 1);
+    assert!(shares_an_era("3rd-2nd century BC"));
+    ok("circa 500-400 BC", "-0499~/-0399~", 1);
+    // An era, or a minus sign, on the start alone is the start's alone.
+    ok("500 BC to 400", "-0499/0400", 1);
+    ok("100 BC - 100 AD", "-0099/0100", 1);
+    ok("-1985-4 BC", "-1985/-0003", 1);
+    // A start that reads the same without the era has nothing shared with it.
+    ok("100-200 AD", "0100/0200", 0);
+    assert!(!shares_an_era("100-200 AD"));
+    refused("400-500 BC", NoMatchReason::ImpossibleDate);
+    // A shortened end (N4).
+    refused("510-08 BC", NoMatchReason::ImpossibleDate);
+    // The 1st century BC is a set, which is no interval's end (N2).
+    refused("2nd-1st century BC", NoMatchReason::OutOfGrammar);
+    refused(
+        "1st century BC - 1st century AD",
+        NoMatchReason::OutOfGrammar,
+    );
+}
+
+/// Whether the one reading of `input` notes that the start of its range took
+/// the era of its end.
+fn shares_an_era(input: &str) -> bool {
+    matches!(normalize(input), Outcome::Normalized(n) if n.notes.contains(&Note::EraDistributed))
+}
+
 /// N3: a date counted back from year one says so, whatever its precision.
 #[test]
 fn a_bc_date_notes_its_astronomical_year() {
