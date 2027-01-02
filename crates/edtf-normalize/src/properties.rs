@@ -1755,9 +1755,10 @@ fn is_period(reading: &Edtf) -> bool {
     }
 }
 
-/// Whether a reading is a period with no end.
-fn is_left_open(reading: &Edtf) -> bool {
-    matches!(reading, Edtf::Interval(period) if period.end() == IntervalEndpoint::Open)
+/// Whether `given`, the readings of a text, keep the end that a range has: each
+/// is a date or a span between two.
+fn keep_the_end(given: &[Edtf]) -> bool {
+    !given.is_empty() && given.iter().all(|reading| ends(reading).is_some())
 }
 
 /// What the ends of an operand's readings alone settle of a row's answer: a
@@ -1895,15 +1896,16 @@ pub fn observe_open(operand: &str, options: Options) -> Option<Vec<OpenForm>> {
             let input = template.parts(operand).concat();
             let given = normalize_with(&input, options);
             let answer = Answer::of(&given);
+            let given_values: Vec<Edtf> = readings(&given)
+                .into_iter()
+                .map(|(value, _)| value)
+                .collect();
             // "from" before a period can open that range: "from 1914 to 1918".
             // A mark before its start is then the start's alone ("from circa
             // 1914 to 1918"), so the range is told by the end it keeps.
             let is_range = template.meaning == Open::From
                 && values.iter().any(is_period)
-                && answer != refusal()
-                && !readings(&given)
-                    .iter()
-                    .any(|(value, _)| is_left_open(value));
+                && keep_the_end(&given_values);
             (!is_range).then_some(OpenForm {
                 input,
                 answer,
@@ -3571,10 +3573,7 @@ pub fn observe_between(
     );
     for listed in [[&low, &high], [&high, &low]] {
         let sides = listed.map(Clone::clone);
-        if may_take_an_era(&sides, options)
-            || may_take_a_form(&sides, options)
-            || may_take_a_period(&sides, options)
-        {
+        if may_take_an_era(&sides, options) || may_take_a_form(&sides, options) {
             return None;
         }
     }
@@ -4696,6 +4695,38 @@ mod planted {
     }
 
     #[test]
+    fn a_range_is_told_by_the_end_it_keeps() {
+        for (texts, kept) in [
+            (&["1914/1918"][..], true),
+            (&["1911-12", "1911/1912"], true),
+            (&["1914/.."], false),
+            (&["1914/1918", "1914/.."], false),
+            // A text with no reading is no range.
+            (&[], false),
+        ] {
+            let values: Vec<Edtf> = texts
+                .iter()
+                .map(|text| Edtf::parse(text).expect("the text is EDTF"))
+                .collect();
+            assert_eq!(keep_the_end(&values), kept, "{texts:?}");
+        }
+    }
+
+    #[test]
+    fn a_bound_takes_what_the_other_side_writes_once() {
+        // Alone "the 80s" is of the default century, and beside "the 90s of the
+        // 20th century" of that one (N6), which rule 15 holds.
+        let options = Options {
+            default_century: Century::new(1800),
+            ..en()
+        };
+        let one = "80s";
+        let observe = |other| observe_between([one, other], [0, 0], options);
+        assert_eq!(observe("90s of the 20th century"), None);
+        assert!(observe("1990").is_some());
+    }
+
+    #[test]
     fn two_bounds_are_observed_in_either_order() {
         let observe = |operands, rows| observe_between(operands, rows, en());
         // Row 2 of the lower bounds is "not earlier than", and row 3 of the
@@ -4729,6 +4760,8 @@ mod planted {
             ["1/2/1850", "1860"],
             ["1850", "1860?"],
             ["500", "400 BC"],
+            // A list is no operand, though this one is a single bound.
+            ["1850 or on or after 1850", "1860"],
         ] {
             assert_eq!(observe(operands, [0, 0]), None, "{operands:?}");
         }
@@ -4768,6 +4801,8 @@ mod planted {
         check_open_composes(&opened);
         let ended = |form: &OpenForm| form.input == "circa from 1985 onwards";
         assert!(!opened.iter().any(ended));
+        let other = |form: &OpenForm| form.input == "circa from 1985 or later";
+        assert!(opened.iter().any(other));
         assert_eq!(
             Answer::of(&normalize_with("circa from 1985 onwards", en())),
             read(&["1985~/.."])
