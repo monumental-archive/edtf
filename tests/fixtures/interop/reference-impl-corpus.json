@@ -637,7 +637,7 @@
     {
       "edtf": "19",
       "sources": ["edtf.js"],
-      "ism": "bare century — not in Annex A (spec-notes §5); previously noted in tests/fixtures/legacy"
+      "ism": "bare century — not in Annex A (spec-notes §5)"
     },
     { "edtf": "00", "sources": ["edtf.js"], "ism": "bare century" },
     { "edtf": "-04", "sources": ["edtf.js"], "ism": "bare negative century" },

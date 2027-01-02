@@ -31,32 +31,19 @@ fn listed(corpus: &Value, lists: &[&str], field: &str) -> io::Result<BTreeSet<St
     Ok(found)
 }
 
-/// Every EDTF string of the legacy and Library of Congress fixtures, valid or
+/// The kept strings, under `tests/fixtures`: a sorted list, which says nothing
+/// of what each one means or whether it is EDTF.
+const KEPT: &str = "inputs/edtf-strings.json";
+
+/// Every kept string and every one of the Library of Congress fixture, EDTF or
 /// not.
 ///
 /// # Errors
 ///
 /// A fixture cannot be read or does not have its known shape.
 pub fn edtf_strings() -> io::Result<BTreeSet<String>> {
-    let conformance = fixture("legacy/edtf-conformance-corpus.json")?;
-    let sections = conformance
-        .as_object()
-        .ok_or_else(|| io::Error::other("the conformance corpus is not an object"))?;
-    // Non-array values are metadata keys, not case lists.
-    let mut found: BTreeSet<String> = sections
-        .values()
-        .filter_map(Value::as_array)
-        .flatten()
-        .filter_map(|case| text(case, "edtf"))
-        .map(str::to_owned)
-        .collect();
-
-    let golden = fixture("legacy/edtf-golden.json")?;
-    let snapshots = golden
-        .as_object()
-        .ok_or_else(|| io::Error::other("the golden snapshot is not an object"))?;
-    found.extend(snapshots.keys().cloned());
-
+    let mut found: BTreeSet<String> = serde_json::from_value(fixture(KEPT)?)
+        .map_err(|err| io::Error::other(format!("{KEPT}: {err}")))?;
     let loc = fixture("loc/loc-edtf-examples.json")?;
     found.extend(listed(&loc, &["examples", "invalid"], "edtf")?);
     Ok(found)

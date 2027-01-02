@@ -201,9 +201,6 @@ writes any missing seed; a crash the fuzzer finds is committed beside them.
   crate from `.config/hakari.toml`; never edit its generated section by
   hand. A package `lint:machete` reports in this crate is added by hand to
   the list above that section, and no other.
-- `tests/fixtures/legacy` pins the old edtf.js engine's verdicts as an
-  oracle; where it disagrees with the Annex A reading the spec wins, and the
-  divergence gets a note in `docs/spec-notes.md`.
 
 ## Conventions
 

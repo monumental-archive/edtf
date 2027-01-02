@@ -115,8 +115,8 @@ browser hosting the code.
 ## Why this is believed sufficient
 
 The residual risks are logic errors in spec interpretation (mitigated by
-the D-decision register, the shared conformance corpus, the legacy-oracle
-fixtures and property tests, but never provably absent) and compromise of
+the D-decision register, the reference reader of Annex A, ISO's own
+examples and property tests, but never provably absent) and compromise of
 the maintainer's accounts (mitigated by 2FA, signed commits and the
 verification steps above). Both are documented rather than hidden, and
 both fail toward detectability: wrong bytes fail verification, and wrong

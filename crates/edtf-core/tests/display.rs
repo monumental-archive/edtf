@@ -2,14 +2,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Canonical formatting tests: exact renderings plus the round-trip
-//! property over every valid string in both fixture corpora, and the
+//! property over every accepted string the fixtures define, and the
 //! preferred writing (ISO 8601-2 8.2.4) of every meaning a date can have.
+
+extern crate alloc;
 
 #[path = "support/corpus.rs"]
 pub mod corpus;
+#[path = "support/seeds.rs"]
+pub mod seeds;
 
-use corpus::{cases, fixture, text};
 use edtf_core::{Edtf, ParseError, level};
+use seeds::edtf_strings;
 
 /// The canonical form of `input`.
 ///
@@ -188,25 +192,23 @@ fn canonical_form_is_the_preferred_writing() {
 
 #[test]
 fn roundtrip_all_fixture_strings() {
-    let corpus =
-        fixture("legacy/edtf-conformance-corpus.json").expect("the conformance corpus reads");
-    for section in ["level0", "level1", "level2"] {
-        for case in cases(&corpus, section).expect("section is an array") {
-            let edtf = text(case, "edtf").expect("edtf field");
-            let parsed = Edtf::parse(edtf).expect("a valid corpus case parses");
-            let rendered = parsed.to_string();
-            let reparsed = Edtf::parse(&rendered);
-            assert_eq!(
-                level(&rendered),
-                Some(parsed.level()),
-                "the canonical form {rendered:?} of {edtf:?} is at its value's level"
-            );
-            assert_eq!(
-                reparsed,
-                Ok(parsed),
-                "round-trip must preserve semantics for {edtf:?} (rendered {rendered:?})"
-            );
-        }
+    for edtf in edtf_strings().expect("the fixtures read") {
+        // Which strings are refused is in the outputs record.
+        let Ok(parsed) = Edtf::parse(&edtf) else {
+            continue;
+        };
+        let rendered = parsed.to_string();
+        let reparsed = Edtf::parse(&rendered);
+        assert_eq!(
+            level(&rendered),
+            Some(parsed.level()),
+            "the canonical form {rendered:?} of {edtf:?} is at its value's level"
+        );
+        assert_eq!(
+            reparsed,
+            Ok(parsed),
+            "round-trip must preserve semantics for {edtf:?} (rendered {rendered:?})"
+        );
     }
 }
 

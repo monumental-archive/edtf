@@ -508,7 +508,7 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
   22/32); sub-year codes 21–41 must be written explicitly. So `2X` as a month
   is invalid (no calendar month matches).
 - **D15 — time-shift bound:** withdrawn (#627). It limited a shift to
-  ±14:00, from the legacy conformance corpus, on the ground that ISO gives no
+  ±14:00, from the test rows of another engine, on the ground that ISO gives no
   bound. ISO 8601-1 gives one: a shift is an hour and a minute with a sign
   (P1 4.3.13), the hour `00`–`23` (P1 4.3.8) and the minute `00`–`59` (P1
   4.3.9), so it runs from `-23:59` to `+23:59`. Interop: edtf.js bounds
@@ -802,9 +802,8 @@ of this implementation. Each is enforced by tests in `crates/edtf-core/tests/`.
    `tests/fixtures/loc/loc-edtf-examples.json` and enforced by
    `crates/edtf-core/tests/loc.rs` — the interop cross-check against the
    original the ISO profile codifies. ISO Annex A wins on disagreement.
-4. The old monument JS engine's test suite as behavioral oracle (read-only).
-5. Adversarial negatives from §5's reject list and every D-decision.
-6. The test suites of the reference implementations the ecosystem runs —
+4. Adversarial negatives from §5's reject list and every D-decision.
+5. The test suites of the reference implementations the ecosystem runs —
    edtf.js (test/parser.js and companions) and python-edtf
    (tests/test_parser.py) — harvested verbatim into
    `tests/fixtures/interop/reference-impl-corpus.json` and enforced by
