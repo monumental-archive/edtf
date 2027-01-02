@@ -22,12 +22,13 @@ use core::iter::once;
 use alloc::{
     format,
     string::{String, ToString},
+    vec,
     vec::Vec,
 };
 
 use crate::{
-    Bound, BoundDate, Bounds, Date, Edtf, Interval, IntervalEndpoint, Modality, ParseError,
-    Qualifier, RangeItem, Relation, SetElement, Unenumerable,
+    Bound, BoundDate, Bounds, Date, DateField, Edtf, Interval, IntervalEndpoint, Modality,
+    ParseError, Qualifier, RangeItem, Relation, SetElement, Unenumerable,
 };
 
 #[cfg(test)]
@@ -122,6 +123,8 @@ pub struct ValueObservation {
     pub value: Edtf,
     /// Its canonical text, parsed again.
     pub reparsed: Result<Edtf, ParseError>,
+    /// For a date alone, every writing that means the same, each parsed.
+    pub writings: Vec<(String, Result<Edtf, ParseError>)>,
     /// `is_valid` of its canonical text.
     pub valid: bool,
     /// Its level.
@@ -219,6 +222,17 @@ pub fn observe_value(value: &Edtf, cap: usize) -> ValueObservation {
         text,
         value: value.clone(),
         reparsed,
+        writings: if let Edtf::Date(date) = value {
+            writings_of(date)
+                .into_iter()
+                .map(|writing| {
+                    let read = Edtf::parse(&writing);
+                    (writing, read)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        },
         valid: crate::is_valid(&value.to_string()),
         level: value.level(),
         reparsed_level,
@@ -235,6 +249,111 @@ pub fn observe_value(value: &Edtf, cap: usize) -> ValueObservation {
         self_equal_possible: relation.is_possible(Relation::Equal),
         self_definite: relation.definite(),
     }
+}
+
+/// The characters that qualify.
+const QUALIFIERS: [char; 3] = ['?', '~', '%'];
+
+/// What may stand in one place a qualifier can take, and what it says.
+const MARKS: [(&str, Qualifier); 4] = [
+    (
+        "",
+        Qualifier {
+            uncertain: false,
+            approximate: false,
+        },
+    ),
+    (
+        "?",
+        Qualifier {
+            uncertain: true,
+            approximate: false,
+        },
+    ),
+    (
+        "~",
+        Qualifier {
+            uncertain: false,
+            approximate: true,
+        },
+    ),
+    (
+        "%",
+        Qualifier {
+            uncertain: true,
+            approximate: true,
+        },
+    ),
+];
+
+/// What two qualifiers over one component say together.
+const fn together(mut one: Qualifier, other: Qualifier) -> Qualifier {
+    one.merge(other);
+    one
+}
+
+/// Every writing of `date` (ISO 8601-2 8.2): each choice of a mark to the
+/// left and to the right of every component that leaves each component
+/// carrying what it carries in `date`.
+///
+/// A mark on the left is over its own component, and one on the right over
+/// its component and all those before it. So the components are taken from
+/// the last to the first, each text with what its marks say of the
+/// components still to come. A `Y` year has no place on its left: no rule
+/// of Annex A puts a qualifier there.
+fn writings_of(date: &Date) -> Vec<String> {
+    let bare = date.to_string().replace(QUALIFIERS, "");
+    let carried: Vec<Qualifier> = [
+        date.day().map(DateField::qualifier),
+        date.month().map(DateField::qualifier),
+        Some(date.year().qualifier()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let mut tails = vec![(String::new(), Qualifier::default())];
+    // The split stops at the year, so a year's own sign stays with it.
+    for (digits, carries) in bare.rsplitn(carried.len(), '-').zip(carried) {
+        tails = tails
+            .iter()
+            .flat_map(|(tail, over)| {
+                MARKS.iter().flat_map(move |&(right, group)| {
+                    MARKS.iter().filter_map(move |&(left, individual)| {
+                        let over_all = together(*over, group);
+                        let hyphen = if tail.is_empty() { "" } else { "-" };
+                        let has_place = left.is_empty() || !digits.starts_with('Y');
+                        (has_place && together(over_all, individual) == carries)
+                            .then(|| (format!("{left}{digits}{right}{hyphen}{tail}"), over_all))
+                    })
+                })
+            })
+            .collect();
+    }
+    tails.into_iter().map(|(text, _)| text).collect()
+}
+
+/// Where a date's writing stands in the order of spec-notes section 4.5,
+/// the first being the canonical form: its qualification characters, the
+/// individual ones, the group ones, and the properties they all say.
+fn rank(writing: &str) -> (usize, usize, usize, usize) {
+    let (mut individual, mut group) = (Vec::new(), Vec::new());
+    for (at, mark) in writing.match_indices(QUALIFIERS) {
+        let (before, from) = writing.split_at(at);
+        if before.is_empty() || before.ends_with('-') {
+            individual.push(mark);
+        } else if from != mark {
+            group.push(mark);
+        }
+    }
+    (
+        writing.matches(QUALIFIERS).count(),
+        individual.len(),
+        group.len(),
+        writing
+            .matches(['?', '%'])
+            .chain(writing.matches(['~', '%']))
+            .count(),
+    )
 }
 
 /// Whether the start, and the end, of an interval is Unknown.
@@ -268,7 +387,9 @@ fn observe_enumerated(value: Edtf) -> EnumeratedObservation {
 /// Every value keeps the crate's promises about it.
 ///
 /// Its canonical form reparses to it, is valid and keeps its level and
-/// qualification; the level is 0-2. A bound is Unknown exactly on the side
+/// qualification; the level is 0-2. Every writing that means what a date
+/// means parses to it, and none is before its canonical form in the order
+/// of 8.2.4 (spec-notes section 4.5). A bound is Unknown exactly on the side
 /// where an interval, the value itself or a member of a set, has an Unknown
 /// endpoint (D30); two day bounds are ordered, ordered as their Julian Day
 /// Numbers, and display.
@@ -316,6 +437,20 @@ fn check_canonical_form(seen: &ValueObservation) {
         Some(seen.qualification),
         "{text:?} changed qualification on reparse"
     );
+    for (writing, read) in &seen.writings {
+        assert_eq!(
+            read.as_ref(),
+            Ok(&seen.value),
+            "{writing:?} does not parse to the value of {text:?}"
+        );
+    }
+    let writings = seen.writings.iter().map(|(writing, _)| writing);
+    if let Some(first) = writings.min_by_key(|writing| rank(writing)) {
+        assert!(
+            rank(text) <= rank(first),
+            "8.2.4 prefers {first:?} to the canonical form {text:?}"
+        );
+    }
 }
 
 /// The bounds half of [`check_value`].
@@ -946,6 +1081,8 @@ mod planted {
         for text in [
             "1985-04-12",
             "1985",
+            "-1985?-06-~11",
+            "Y-17E7%",
             "/1985",
             "1985/",
             "{1985,1990..1991}",
@@ -1031,6 +1168,52 @@ mod planted {
         let mut seen = value("1985");
         seen.reparsed_qualification = Some((true, false));
         check_value(&seen);
+    }
+
+    #[test]
+    #[should_panic(expected = "does not parse to the value of")]
+    fn value_writings_must_mean_the_same() {
+        let mut seen = value("1985?");
+        seen.writings = vec![(String::from("?1985"), Ok(parsed("1985")))];
+        check_value(&seen);
+    }
+
+    /// Each kind of qualifier is counted as its kind, and `%` says two
+    /// properties.
+    #[test]
+    fn rank_counts_each_kind_of_qualifier() {
+        assert_eq!(super::rank("?2004%-%06~-?11~"), (6, 3, 2, 8));
+    }
+
+    /// Check the value of `preferred` as if `text` were its canonical form.
+    fn check_written_as(preferred: &str, text: &str) {
+        let mut seen = value(preferred);
+        seen.text = String::from(text);
+        check_value(&seen);
+    }
+
+    #[test]
+    #[should_panic(expected = "8.2.4 prefers \"2004?-06-11~\"")]
+    fn value_canonical_form_must_have_the_fewest_characters() {
+        check_written_as("2004?-06-11~", "2004%-~06-~11");
+    }
+
+    #[test]
+    #[should_panic(expected = "8.2.4 prefers \"2004?-06~-11\"")]
+    fn value_canonical_form_must_have_the_fewest_individual_qualifiers() {
+        check_written_as("2004?-06~-11", "2004%-~06-11");
+    }
+
+    #[test]
+    #[should_panic(expected = "8.2.4 prefers \"2004-06-?11~\"")]
+    fn value_canonical_form_must_have_the_fewest_group_qualifiers() {
+        check_written_as("2004-06-?11~", "2004-06~-%11");
+    }
+
+    #[test]
+    #[should_panic(expected = "8.2.4 prefers \"2004-?06~-11\"")]
+    fn value_canonical_form_must_say_the_least() {
+        check_written_as("2004-?06~-11", "2004~-%06-11");
     }
 
     #[test]
