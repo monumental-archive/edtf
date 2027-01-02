@@ -13,7 +13,7 @@ use core::ops::RangeInclusive;
 
 use alloc::{collections::BTreeSet, format, string::String, vec, vec::Vec};
 
-use edtf_core::{Bound, Edtf, RangeItem, SetElement, SetKind};
+use edtf_core::{Bound, Edtf, Qualifier, RangeItem, SetElement, SetKind};
 use proptest::{
     collection::vec,
     option,
@@ -254,8 +254,14 @@ fn atom_or_edtf(options: Options) -> BoxedStrategy<String> {
         let text = emitted.into_iter().next().unwrap_or(source);
         bare.then(|| bare_range(&text)).flatten().unwrap_or(text)
     });
+    let words = if options.language == Language::English {
+        worded_date().prop_map(|(phrase, _)| phrase).boxed()
+    } else {
+        atom(options)
+    };
     prop_oneof![
         12 => emitted,
+        2 => words,
         2 => period(options.language),
         1 => date_time(),
         1 => interval_set(),
@@ -654,6 +660,189 @@ fn unknown_end() -> impl Strategy<Value = [String; 2]> {
         };
         [in_frame(frame, &prose), value]
     })
+}
+
+/// `number` in groups of three digits with a comma between them (N3).
+fn grouped(number: u64) -> String {
+    let digits = format!("{number}");
+    let mut text = String::new();
+    for (left, digit) in (1..=digits.len()).rev().zip(digits.chars()) {
+        text.push(digit);
+        if left > 1 && left % 3 == 1 {
+            text.push(',');
+        }
+    }
+    text
+}
+
+/// `number` as it is written and, where the language does so, with commas
+/// between its groups of digits (N3).
+fn numbers(number: u64, lang: &Lang) -> Vec<String> {
+    let commas = (lang.groups_digits && number >= 1000).then(|| grouped(number));
+    iter::once(format!("{number}")).chain(commas).collect()
+}
+
+/// An astronomical year in every way the language writes it where the text
+/// around it says that it is a year: with each era before year one (N3), or in
+/// four digits or more.
+fn year_texts(year: i64, language: Language) -> Vec<String> {
+    let lang = lang_for(language);
+    if let Some(back) = 1_u64
+        .checked_add_signed(year.saturating_neg())
+        .filter(|_| year < 1)
+    {
+        let eras = lang.eras.iter().filter(|(_, era)| era.bc);
+        return eras
+            .flat_map(|(row, _)| {
+                let era = row.join(" ");
+                numbers(back, lang)
+                    .into_iter()
+                    .map(move |number| format!("{number} {era}"))
+            })
+            .collect();
+    }
+    if year <= 9999 {
+        return vec![format!("{year:04}")];
+    }
+    numbers(year.unsigned_abs(), lang)
+}
+
+/// An astronomical year after each of the language's words for a year, which
+/// one of more than four digits needs (N3).
+fn named_year_forms(year: i64, language: Language) -> Vec<String> {
+    let texts = year_texts(year, language);
+    unit_names(Unit::Year, lang_for(language))
+        .flat_map(|name| texts.iter().map(move |text| format!("{name} {text}")))
+        .collect()
+}
+
+/// A year of each size, before year one and after it.
+fn any_year() -> impl Strategy<Value = i64> {
+    prop_oneof![
+        3 => -9999_i64..=9999,
+        1 => 10_000..LAST_BC,
+        1 => (10_000..LAST_BC).prop_map(i64::saturating_neg),
+    ]
+}
+
+/// The date that `edtf` is.
+fn date_of(edtf: &str) -> Date {
+    let value = Edtf::parse(edtf).expect("the text is EDTF");
+    let date = match value {
+        Edtf::Date(date) => Some(date),
+        Edtf::DateTime(_) | Edtf::Interval(_) | Edtf::Set(_) | Edtf::Range(_) => None,
+    };
+    date.expect("the EDTF is a date")
+}
+
+/// A phrase for `date`: one of `forms`, as it stands or after a word that says
+/// it is approximate.
+fn worded(forms: Vec<String>, date: Date) -> BoxedStrategy<(String, Edtf)> {
+    let words = lang_for(Language::English).approx_leading;
+    (select(forms), option::of(select(words)))
+        .prop_map(move |(form, word)| {
+            let qualifier = Qualifier {
+                approximate: word.is_some(),
+                uncertain: false,
+            };
+            let phrase = word.map(|said| format!("{said} {form}")).unwrap_or(form);
+            (phrase, Edtf::Date(date.qualified(qualifier)))
+        })
+        .boxed()
+}
+
+/// A decade, a century or a millennium by its years, in four digits or without
+/// the zeros that open them (N2).
+fn worded_group() -> impl Strategy<Value = (String, Edtf)> {
+    let shared = prop_oneof!["[0-9]", "[0-9]{2}", "[0-9]{3}"];
+    (shared, any::<bool>()).prop_flat_map(|(digits, padded)| {
+        let year = |text: String| {
+            let number: u16 = text.parse().expect("four digits are a number");
+            if padded { text } else { format!("{number}") }
+        };
+        let ends = [format!("{digits:0<4}"), format!("{digits:9<4}")].map(year);
+        let forms = year_group_forms([&ends[0], &ends[1]], digits.len(), Language::English);
+        worded(forms, date_of(&format!("{digits:X<4}")))
+    })
+}
+
+/// A date whose year, month or day is unknown, in a year or a month of one
+/// (N9).
+fn worded_unknown() -> impl Strategy<Value = (String, Edtf)> {
+    let open = DateField::new([None, None]).expect("no digit is wrong");
+    let part = select(vec![Unit::Month, Unit::Day]);
+    let in_year = (any_year(), part).prop_flat_map(move |(year, unit)| {
+        let day = (unit == Unit::Day).then_some(open);
+        let stated = Year::from_value(year).expect("core holds the year");
+        let date = Date::new(stated, Some(open), day).expect("some month has a day");
+        let whole = select(named_year_forms(year, Language::English));
+        whole.prop_flat_map(move |text| worded(unknown_forms(unit, &text, Language::English), date))
+    });
+    // After a month, a number with a comma may be a day and a year.
+    let in_month =
+        (-9999_i64..=9999, select(months())).prop_flat_map(move |(year, (number, name, _))| {
+            let stated = Year::from_value(year).expect("core holds the year");
+            let month = DateField::from_value(number).expect("a month has two digits");
+            let date = Date::new(stated, Some(month), Some(open)).expect("every month has a day");
+            let texts = year_texts(year, Language::English)
+                .into_iter()
+                .filter(|text| !text.contains(','));
+            select(texts.collect::<Vec<String>>()).prop_flat_map(move |text| {
+                worded(
+                    unknown_forms(Unit::Day, &format!("{name} {text}"), Language::English),
+                    date,
+                )
+            })
+        });
+    let unknown = date_of("XXXX");
+    prop_oneof![
+        4 => in_year,
+        4 => in_month,
+        1 => worded(unknown_forms(Unit::Year, "", Language::English), unknown),
+    ]
+}
+
+/// A year beyond four digits, by its name (N3).
+fn worded_long_year() -> impl Strategy<Value = (String, Edtf)> {
+    any_year()
+        .prop_filter("four digits are a year without a name", |year| {
+            year.unsigned_abs() > 9999
+        })
+        .prop_flat_map(|year| {
+            let stated = Year::from_value(year).expect("core holds the year");
+            let date = Date::new(stated, None, None).expect("a year is a date");
+            worded(named_year_forms(year, Language::English), date)
+        })
+}
+
+/// A year with each count of significant digits it can have, by the years the
+/// count leaves it (N6).
+fn worded_estimate() -> impl Strategy<Value = (String, Edtf)> {
+    (any_year(), any::<Index>()).prop_flat_map(|(estimate, count)| {
+        let stated = Year::from_value(estimate).expect("core holds the year");
+        let every: Vec<Year> = (1..)
+            .map_while(|digits| stated.with_significant_digits(digits).ok())
+            .collect();
+        let date = Date::new(*count.get(&every), None, None).expect("a year is a date");
+        let (first, last) = years_of(&Edtf::Date(date)).expect("a year has bounds");
+        let texts = |year| select(year_texts(year, Language::English));
+        (texts(first), texts(last), texts(estimate)).prop_flat_map(move |(start, end, year)| {
+            worded(
+                estimate_forms([&start, &end], &year, Language::English),
+                date,
+            )
+        })
+    })
+}
+
+/// A date of a kind that only words of its own state, and its value.
+fn worded_date() -> impl Strategy<Value = (String, Edtf)> {
+    prop_oneof![
+        worded_group(),
+        worded_unknown(),
+        worded_long_year(),
+        worded_estimate(),
+    ]
 }
 
 /// A side of a list joined by "and", and its EDTF: a date, a period, its end
@@ -1312,6 +1501,11 @@ proptest! {
     }
 
     #[test]
+    fn a_date_in_words_is_its_value(options in any_options(), (phrase, value) in worded_date()) {
+        check_phrase(&observe_phrase(&phrase, &value, en(options)));
+    }
+
+    #[test]
     fn a_list_joined_by_and_is_the_set_of_its_members(
         options in any_options(), members in vec(member(), 2..=4)
     ) {
@@ -1743,4 +1937,33 @@ fn roman_numerals_are_written() {
     assert_eq!(roman(19), "XIX");
     assert_eq!(roman(4), "IV");
     assert_eq!(roman(21), "XXI");
+}
+
+#[test]
+fn a_year_is_written_in_each_way() {
+    let english = Language::English;
+    for (number, text) in [
+        (1, "1"),
+        (999, "999"),
+        (1000, "1,000"),
+        (12_500, "12,500"),
+        (170_000_000, "170,000,000"),
+    ] {
+        assert_eq!(grouped(number), text);
+    }
+    assert_eq!(year_texts(44, english), ["0044"]);
+    assert_eq!(year_texts(9999, english), ["9999"]);
+    assert_eq!(year_texts(10_000, english), ["10000", "10,000"]);
+    assert_eq!(year_texts(0, english), ["1 bce", "1 bc"]);
+    assert_eq!(
+        year_texts(-999, english),
+        ["1000 bce", "1,000 bce", "1000 bc", "1,000 bc"]
+    );
+    assert_eq!(
+        named_year_forms(12_500, english),
+        ["year 12500", "year 12,500"]
+    );
+    let russian = Language::Russian;
+    assert_eq!(year_texts(12_500, russian), ["12500"]);
+    assert_eq!(named_year_forms(12_500, russian), Vec::<String>::new());
 }

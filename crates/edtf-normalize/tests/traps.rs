@@ -111,6 +111,187 @@ fn an_era_without_its_year_is_refused() {
     }
 }
 
+/// A year of each kind that had no words: each phrase is its value, or is
+/// refused where it names none (N2, N3, N6, N9).
+#[test]
+fn a_year_has_words_that_read_back() {
+    // A decade, a century and a millennium by their years (N2).
+    ok("the decade 1900 to 1909", "190X", 1);
+    ok("the century 1900 to 1999", "19XX", 1);
+    ok("the millennium 1000 to 1999", "1XXX", 2);
+    ok("the decade 1980 to 1989", "198X", 1);
+    ok("the decade 980 to 989", "098X", 1);
+    ok("the decade 1900\u{2013}1909", "190X", 1);
+    ok("the decade 0 to 9", "000X", 1);
+    ok("the century 0 to 99", "00XX", 1);
+    ok("the millennium 0 to 999", "0XXX", 2);
+    ok("before the decade 1900 to 1909", "[..1899]", 2);
+    ok("the decade 1900 to 1909 to 1919", "190X/1919", 1);
+    ok("the 980s", "098X", 1);
+    ambiguous("the 500s", &["050X", "05XX"]);
+    // A part of a date that is unknown (N9).
+    ok("an unknown year", "XXXX", 2);
+    ok("an unknown month in 1985", "1985-XX", 1);
+    ok("an unknown day in April 1985", "1985-04-XX", 1);
+    ok("an unknown day in 1985", "1985-XX-XX", 1);
+    ok("an unknown day in June 500 BC", "-0499-06-XX", 1);
+    ok("an unknown day in 500 June BC", "-0499-06-XX", 1);
+    ok("an unknown month in -0500", "-0500-XX", 1);
+    ok(
+        "an unknown month in the year 170,000,000",
+        "Y170000000-XX",
+        1,
+    );
+    ok("an unknown day in June", "XXXX-06-XX", 2);
+    // A year beyond four digits, its groups joined by commas or not (N3).
+    ok("the year 170000000", "Y170000000", 1);
+    ok("the year 170,000,000", "Y170000000", 1);
+    ok("the year 170,000,000 BC", "Y-169999999", 1);
+    ok("the year 1985", "1985", 0);
+    ok("1,000,000 BC", "Y-999999", 1);
+    ok("12,500-10,000 BC", "Y-12499/-9999", 1);
+    ok("June 1,000,000 BC", "Y-999999-06", 1);
+    ok("12 June 1,500 BC", "-1499-06-12", 1);
+    // After a month the first group is its day, as it was.
+    ok("June 12,500 BC", "-0499-06-12", 1);
+    ok("June 12,500", "0500-06-12", 0);
+    ok("some year from 12,000 to 13000", "[Y12000..Y13000]", 2);
+    ok("every year up to 12,000", "{..Y12000}", 2);
+    // A year with an estimate (N6). The count is of the leading digits, so the
+    // years 171010000 to 171010999 leave six of them (D19 of spec-notes).
+    for (input, expected, want) in [
+        (
+            "some year from 1900 to 1999, estimated to be 1950",
+            "1950S2",
+            2,
+        ),
+        (
+            "some year from 171,010,000 to 171,010,999, estimated to be 171,010,000",
+            "Y171010000S6",
+            2,
+        ),
+        (
+            "some year from 171,000,000 to 171,999,999, estimated to be 171,010,000",
+            "Y171010000S3",
+            2,
+        ),
+        (
+            "some year from 2000 BC to 1901 BC, estimated to be 1951 BC",
+            "-1950S2",
+            2,
+        ),
+        (
+            "some year from 1950 to 1950, estimated to be 1950",
+            "1950S4",
+            2,
+        ),
+        (
+            "before some year from 1900 to 1999, estimated to be 1950",
+            "[..1899]",
+            2,
+        ),
+    ] {
+        ok(input, expected, want);
+    }
+    // A qualifier word stands before each (N10).
+    for (input, expected, want) in [
+        ("around the decade 1900 to 1909", "190X~", 1),
+        ("around an unknown day in April 1985", "1985-04-XX~", 1),
+        ("around the year 170,000,000", "Y170000000~", 1),
+        (
+            "around some year from 1900 to 1999, estimated to be 1950",
+            "1950S2~",
+            2,
+        ),
+    ] {
+        ok(input, expected, want);
+    }
+    for input in [
+        "the decade 1900 to 1910",
+        "the century 1950 to 2049",
+        "the year 17,00",
+        "some year from 1900 to 1998, estimated to be 1950",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
+/// N9: an unknown part is the item's that its words open (N14, N4), and takes
+/// the year (N16) and the era (N20) that the text writes once.
+#[test]
+fn an_unknown_part_takes_what_is_written_once() {
+    for (input, expected) in [
+        (
+            "an unknown day in April or May 1985",
+            "[1985-04-XX,1985-05]",
+        ),
+        (
+            "an unknown day in April or an unknown day in May 1985",
+            "[1985-04-XX,1985-05-XX]",
+        ),
+        (
+            "an unknown day in April and May 1985",
+            "{1985-04-XX,1985-05}",
+        ),
+        ("an unknown month in 500 or 490 BC", "[-0499-XX,-0489]"),
+    ] {
+        ok(input, expected, 2);
+    }
+    ok(
+        "an unknown day in April to June 1985",
+        "1985-04-XX/1985-06",
+        1,
+    );
+}
+
+/// What no year, or no part of one, is said to be is refused (N2, N3, N6, N9).
+#[test]
+fn words_that_say_no_year_are_refused() {
+    for input in [
+        "the decade 1905 to 1914",
+        "the century 1900 to 1909",
+        "the decade 10000 to 10009",
+        "the decade 1900 or 1909",
+        "the decade 1900",
+        "the decade 1901 BC to 1892 BC",
+        "an unknown month in June 1985",
+        "an unknown day in 12 June 1985",
+        "an unknown year in 1985",
+        "an unknown year BC",
+        // A season takes no day, nor does any other part of a year (N7).
+        "an unknown day in spring 1849",
+        "an unknown day in Q1 1940",
+        "an unknown day in the first half of 1940",
+        "an unknown month in the first quarter of 1940",
+        "an unknown day in an unknown month in 1985",
+        "an unknown day in 1985/1990",
+        // Commas stand between groups of three digits or nowhere.
+        "the year 1,0000",
+        "the year 1000,000",
+        "the year 17,000,00",
+        "the year 017,000",
+        "the year 17,,000",
+        "the year 1,985",
+        "170,000,000",
+        "170000000",
+        "June 170000000",
+        "June 17,000",
+        "some year from 1900 to 1999, estimated to be 1850",
+        "some year from 1900 to 1999, estimated to be 1950s",
+        "some year from 1900 to 1999, estimated to be 1950?-04",
+        "some year from 1900 to 1999, estimated to be",
+        "from some year from 1900 to 1999, estimated to be 1950 to 2000",
+        "every year from 1900 to 1999, estimated to be 1950",
+        "some month from 1900 to 1999, estimated to be 1950",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+    refused(
+        "some year from 1999 to 1900, estimated to be 1950",
+        NoMatchReason::ImpossibleDate,
+    );
+}
+
 /// N20: an era after the end of a range is the start's too, where the start
 /// has none.
 #[test]

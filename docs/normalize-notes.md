@@ -56,7 +56,7 @@ it does not name is a letter of a word.
 | `-` (U+002D), `‐` (U+2010), `−` (U+2212), `‑` (U+2011), `﹣` (U+FE63), `－` (U+FF0D) | the hyphen |
 | `‒` (U+2012), `–` (U+2013), `—` (U+2014), `―` (U+2015) | a typographic dash: a range sign, a word of its own (N4) |
 | Unicode white space, the non-breaking space included | a space: separates words |
-| `,` | a comma: separates words, as a space does; inside a set or a range (`..1850,1863..`) it is EDTF's own (N18) |
+| `,` | a comma: separates words, as a space does; between a number's groups of three digits it is the number's ("170,000,000", N3); inside a set or a range (`..1850,1863..`) it is EDTF's own (N18) |
 | `/` | the solidus of a numeric date (N5) or an interval |
 | `.` | the separator of a numeric date (N5); else noise at the end of a word ("jan.") and anywhere in an era phrase ("b.c.") |
 | `:` | the separator of a time of day (N21); else noise at the end of a leading word ("circa: 1920") |
@@ -187,6 +187,21 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   range an impossible date, which would refuse it (N14); and N6 left to decide
   the earlier item, which gives "the 1810s or the 11th century" for two
   centuries.
+  **A decade, a century and a millennium are also named by their first and
+  last years**: "the decade 1900 to 1909" is `190X`, "the century 1900 to
+  1999" is `19XX` and "the millennium 1000 to 1999" is `1XXX`. The first
+  decade of a century needs such words, since "the 1900s" is the century too
+  (N6) and no other phrase says which is meant; the century and the millennium
+  are written the same way. The name says that the two numbers are years, so
+  they have any number of digits up to four ("the decade 980 to 989" is
+  `098X`, "the century 0 to 99" is `00XX`), and any range sign stands between
+  them ("the decade 1900-1909"). The first is a multiple of ten, a hundred or
+  a thousand, and the second ends the run: any other pair ("the decade 1900
+  to 1910", "the century 1950 to 2049") is refused, and so is one before year
+  zero, whose masks count the other way. Recorded so it is not re-proposed:
+  "the decade of the 1900s" does not say which ten years; and "1900 to 1909"
+  alone is an interval, which begins in one year and ends in the other, where
+  `190X` is one year of the ten.
 
 - **N3 — an era belongs to the year, and BC years are astronomical:**
   EDTF/ISO 8601-2 uses astronomical numbering: year 0 exists and is 1 BC.
@@ -229,6 +244,20 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   Recorded so it is not re-proposed: "BC" before the year is not written so,
   and a row that allowed it would read a typing slip as a date; an era arm
   beside each date arm would leave the next date form without one.
+  **Without an era, a number of more than four digits is a year after the word
+  for one**: "the year 170000000" is `Y170000000`. A shorter number after the
+  word reads as it does without it ("the year 1985" is `1985`). A range of
+  years says so too: "some year from 12000 to 13000" is `[Y12000..Y13000]`
+  (N8). **A comma may
+  stand between the groups of three digits of a number**, in a language that
+  writes it so: "the year 170,000,000" is `Y170000000`, and beside an era
+  "1,000,000 BC" is `Y-999999`, "the year 170,000,000 BC" is `Y-169999999` and
+  "12,500-10,000 BC" is `Y-12499/-9999` (N20). It stands between all the groups
+  or none, so "the year 17,00" and "the year 1000,000" are refused, and a
+  number so written is no year where nothing says that it is ("170,000,000").
+  After a month that has no day, one comma separates a day and a year, as in
+  "June 12, 500 BC": "June 12,500 BC" is `-0499-06-12`, while "12 June 1,500
+  BC" is `-1499-06-12`.
   python-edtf applies the offset to centuries but *not* to years (its tests
   demand `c64 BCE` → `-0064~` yet `2nd century bc` → `-01XX` = −199..−100) —
   the internal inconsistency is recorded as an ism and its year outputs are
@@ -302,7 +331,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   June" is `[..-0500-05]`, and "-1985/4" and "-1985-4" are `-1985-04`. The
   sign's reading is reported alone only where the hyphen is written as a
   sign, with a space or nothing to its left: "June-July -0500" is
-  `-0500-06/-0500-07`. A hyphen that touches what stands on both sides is
+  `-0500-06/-0500-07`, and "an unknown month in -0500" is `-0500-XX`. A
+  hyphen that touches what stands on both sides is
   written as a joiner, and where it joins nothing the input is refused:
   "June-July-1940". A hyphen with a space after it is a separator alone,
   since a sign is not written apart from its number: "January - 0500" is
@@ -409,7 +439,24 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   (N2): "80-е или 90-е годы XX века" is `[198X,199X]` and "с 80-х по 90-е годы
   XX века" is `198X/199X`. python-edtf is
   internally inconsistent here ("1800s" → `18XX` but "c1900s" → `190X~`) —
-  recorded, not adopted.
+  recorded, not adopted. A decade and a century before the year 1000 take the
+  plural as later ones do: "the 980s" is `098X`, and "the 500s" is `050X` or
+  `05XX`. Words that mean one of the two alone are N2's.
+  **A year known by an estimate is written in the standard's own words** (ISO
+  8601-2 4.4.3, Example 1: "a value between 1200 and 1299, estimated to be
+  1230"): "some year from 1900 to 1999, estimated to be 1950" is `1950S2`. The
+  two years are the first and the last that a count of significant digits
+  leaves the estimate, as core bounds it, and any other pair is refused ("some
+  year from 1900 to 1998, estimated to be 1950"). Each is one year, of any
+  number of digits since the phrase says that they are years: "some year from
+  171,010,000 to 171,010,999, estimated to be 171,010,000" is `Y171010000S6`,
+  six digits counted from the left. ISO prints `Y171010000S3` for those two
+  years, which D19 (`spec-notes.md`) records as an erratum. The phrase is one
+  date, so before and after take it as an operand (N8); it is no end of a
+  range, whose words it is made of.
+  Recorded so it is not re-proposed: an exponential year (`Y17E7`) and a mask
+  of scattered digits (`1XX3`) have no words that differ from the plain year's
+  or from the code.
 
 - **N7 — seasons and the other parts of a year:** season names map to ISO
   8601-2 §4.8 sub-year grouping codes 21–24 (spring=21, summer=22,
@@ -591,7 +638,26 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   under `-XXXX`: a year is missing only where nothing of it is stated, and the
   sign states that this one is before year zero. A year-less date is no
   operand for before, after, on or before, or on or after (N8): only "until"
-  and "since" take it. python-edtf's broader masked-precision prose ("day in
+  and "since" take it.
+  **A part that the prose says is unknown is unspecified** (ISO 8601-2
+  4.6.3): "an unknown year" is `XXXX`, "an unknown month in 1985" is
+  `1985-XX`, "an unknown day in April 1985" is `1985-04-XX` and "an unknown day
+  in 1985" is `1985-XX-XX`. The year and the month are whatever is read in that
+  place: "an unknown day in June 500 BC" is `-0499-06-XX`, and "an unknown day
+  in June" is `XXXX-06-XX`. A part is unknown in a date that does not state it,
+  so "an unknown month in June 1985" is refused, and one unknown part inside
+  another is not read. A season and every other part of a year take no day
+  (N7), so "an unknown day in spring 1849", "an unknown day in Q1 1940" and
+  "an unknown day in the first half of 1940" are refused too.
+  In a list or a range the words belong to the item they open, as "before" and
+  "early" do, since "or" separates whole alternatives (N14) and a range word
+  two whole ends (N4). What stands once at the end is still every item's: the
+  year in "an unknown day in April or May 1985", which is
+  `[1985-04-XX,1985-05]`, and in "an unknown day in April to June 1985", which
+  is `1985-04-XX/1985-06` (N16); and the era in "an unknown month in 500 or 490
+  BC", `[-0499-XX,-0489]` (N20). A day of either month is "an unknown day in
+  April or an unknown day in May 1985", `[1985-04-XX,1985-05-XX]`.
+  python-edtf's broader masked-precision prose ("day in
   Spring 1849" → `1849-21-XX`) is not adopted: "a day in" is annotation, not a
   date. Recorded so it is not re-proposed: a season without a year read as a
   range end only would read "spring-summer 1940" and not "spring or summer
@@ -1077,8 +1143,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   form, "or" and "and" word (N1, N2, N6, N16, N20). A phrase written for a
   value has one reading, and it is the value: each list joined by "and" (N14),
   each range of units (N8), each interval with an unknown end (N4), each name
-  of a part of a year (N7), each day with its time (N21) and each choice of a
-  qualifier for each part of a date (N10). The proptest engine
+  of a part of a year (N7), each day with its time (N21), each choice of a
+  qualifier for each part of a date (N10), each decade, century and millennium
+  by its years (N2), each date with an unknown part (N9), each year beyond four
+  digits (N3) and each year with an estimate (N6). The proptest engine
   (`src/properties/proptests.rs`) builds its atoms from every row of every
   language's tables and its compositions from every range pair, "or" and "and"
   word, before/after phrase and phrase around a date, so a new row or language
