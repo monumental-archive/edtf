@@ -135,9 +135,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   unknown, and in "12 January BC" the number is a day. In an all-numeric date
   the era comes last and the year is the field it is without one (N5),
   "1985/03/15 BC" → `-1984-03-15`, but the last of three fields is a year of
-  any width: "15/03/44 BC" → `-0043-03-15`. Two fields need the year's four
-  digits all the same, because both may be years: "10/9 BC" and "10-5 BC" are
-  refused.
+  any width: "15/03/44 BC" → `-0043-03-15`. **Two numbers joined by a solidus
+  or a hyphen keep N5's rule, with an era or without: the year has four
+  digits.**
   **An era may stand before the year where the language writes it so**; each
   row of the table says whether its phrase may. In English the rows for AD
   (`ad`, `a d`, `anno domini`) may: "AD 500" and "A.D. 500" are `0500`, and
@@ -152,10 +152,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   Recorded so it is not re-proposed: "BC" before the year is not written so,
   and a row that allowed it would read a typing slip as a date; an era arm
   beside each date arm would leave the next date form without one.
-  python-edtf applies the offset to
-  centuries but *not* to years (its tests demand `c64 BCE` → `-0064~` yet
-  `2nd century bc` → `-01XX` = −199..−100) — the internal inconsistency is
-  recorded as an ism and its year outputs are not adopted.
+  python-edtf applies the offset to centuries but *not* to years (its tests
+  demand `c64 BCE` → `-0064~` yet `2nd century bc` → `-01XX` = −199..−100) —
+  the internal inconsistency is recorded as an ism and its year outputs are
+  not adopted.
 
 - **N4 — elided end years:** in a hyphen range whose right side is two
   digits, the end year inherits the start's century: "1914-18" → `1914/1918`,
@@ -244,13 +244,12 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   `0001-04/0012`, and "1985-04-0012", a reversed range, is refused as
   "1985-04 - 0012" is. Bare two-digit years
   ("12/04/85", "90") are not adopted without an era (N3): the century is
-  unknowable. A month
-  number and a four-digit year joined by a hyphen read as they do with a
-  solidus, in either order: "9-1989", "09-1989" and "1989-9" are
-  `1989-09`, as "9/1989" is. ISO 8601 writes the year first with a
-  two-digit month, so these are prose, not ISO. A shortened end year needs
-  two digits (N4), so "1914-9" has no range reading: it is `1914-09`. A
-  first field over 12 ("13-1989") or a two-digit year ("9-89") is refused.
+  unknowable. A month number and a four-digit year joined by a hyphen read as
+  they do with a solidus, in either order: "9-1989", "09-1989" and "1989-9"
+  are `1989-09`, as "9/1989" is. ISO 8601 writes the year first with a
+  two-digit month, so these are prose, not ISO. A shortened end year needs two
+  digits (N4), so "1914-9" has no range reading: it is `1914-09`. A first
+  field over 12 ("13-1989") or a two-digit year ("9-89") is refused.
 
 - **N6 — decades:** "1980s"/"1980-е" → `198X`. Two forms are inherently
   ambiguous and reported as such: "**1900s**" is the 1900–1909 decade

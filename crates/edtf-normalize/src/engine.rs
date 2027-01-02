@@ -727,8 +727,8 @@ fn numeric_fields(word: &[Token<'_>]) -> Option<(Vec<Digits>, Option<bool>)> {
 /// Read an all-numeric date, reporting every ordering it admits.
 ///
 /// Its year is the field of four digits. With an era after it, the last of
-/// three fields is a year of any width. Two fields need the four digits all
-/// the same: "10/9 BC" may be two years.
+/// three fields is a year of any width. Of two fields the year has four
+/// digits, with an era or without (N3).
 fn numeric_date(word: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Reading> {
     let (fields, era) = numeric_fields(word)?;
     let year_of_era =

@@ -71,6 +71,8 @@ fn an_era_belongs_to_the_year_of_any_date() {
     // A date in digits has a year too, the last of three numbers.
     ok("15/03/44 BC", "-0043-03-15", 1);
     ok("1985/03/15 BC", "-1984-03-15", 1);
+    // Of two numbers it is the one of four digits, as without an era.
+    ok("9/1989 BC", "-1988-09", 1);
     ambiguous("04/03/44 BC", &["-0043-03-04", "-0043-04-03"]);
     // A qualifier, a shared year, and before and after.
     ok("circa June 500 BC", "-0499-06~", 1);
@@ -97,9 +99,10 @@ fn an_era_without_its_year_is_refused() {
         "June BC",
         "1930s BC",
         "500 BC AD",
-        // Two numbers may be two years.
+        // Of two joined numbers the year has four digits, era or not.
+        "9/44 BC",
+        "13/9 BC",
         "10/9 BC",
-        "10-5 BC",
         // EDTF states its own sign.
         "-0044 BC",
     ] {
