@@ -1690,11 +1690,11 @@ fn over_reading(
             };
             Some(format!("{open}{}{close}", marked_as(date, like)?))
         };
-        texts
+        // An answer that takes no marks stays bare, and so fails the rule.
+        let marked = texts
             .iter()
-            .map(mark)
-            .collect::<Option<_>>()
-            .map(Answer::Read)
+            .map(|text| mark(text).unwrap_or_else(|| text.clone()));
+        Some(Answer::Read(marked.collect()))
     };
     marked().unwrap_or_else(|| over(edtf))
 }
@@ -5298,6 +5298,42 @@ mod planted {
             over_readings: vec![read(&["[..1913]"]), read(&["[..1899]"])],
             settled: None,
         }]);
+    }
+
+    #[test]
+    fn an_operand_with_a_mark_on_one_part_is_held_to_that_part() {
+        for (operand, input, expected) in [
+            ("1985?-04", "before 1985?-04", "[..1985?-03]"),
+            ("1985-04-~12", "after 1985-04-~12", "[1985-04-~13..]"),
+            ("~1985-04", "~1985-04 or later", "[1985~-04..]"),
+            // Without its mark it is a colliding code, which has two readings.
+            ("1914?-21", "no later than 1914?-21", "[..1914?-21]"),
+        ] {
+            let forms = observe_open(operand, en()).expect("the operand is read");
+            let form = forms.iter().find(|form| form.input == input);
+            assert_eq!(
+                form.map(|one| one.over_readings.as_slice()),
+                Some([read(&[expected])].as_slice()),
+                "{input:?}"
+            );
+            check_open_composes(&forms);
+        }
+    }
+
+    #[test]
+    fn a_date_takes_the_marks_of_another_part_by_part() {
+        let date = |edtf: &str| ends(&parsed(edtf)).map(|[only, _]| only);
+        for (unit, like, expected) in [
+            ("1984-12", "1985?-~01", "1984?-~12"),
+            ("1985-04-11", "1985-04-~12", "1985-04-~11"),
+            ("1984", "1985~", "1984~"),
+        ] {
+            let marked = date(unit)
+                .zip(date(like))
+                .and_then(|(bare, other)| marked_as(bare, other));
+            assert!(marked.is_some(), "{unit} as {like}");
+            assert_eq!(marked, date(expected), "{unit} as {like}");
+        }
     }
 
     #[test]
