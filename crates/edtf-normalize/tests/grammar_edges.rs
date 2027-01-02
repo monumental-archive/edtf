@@ -410,7 +410,12 @@ fn open_ranges_take_a_span_by_its_near_edge() {
     ok("until 1914-1918", "../1918");
     ok("since 1914-1918", "1914/..");
     ok("before june-july 1940", "[..1940-05]");
+    ok("before 2nd century bc", "[..-0200]");
     ok("after 2nd century bc", "[-0099..]");
+    ok("no later than 2nd century bc", "[..-0100]");
+    ok("no earlier than 2nd century bc", "[-0199..]");
+    ok("before 1st century bc", "[..-0100]");
+    ok("after 1st century bc", "[0001..]");
     ok("before early 19th century", "[..1799]");
     assert!(
         !notes_of("before early 19th century")
@@ -901,8 +906,8 @@ fn hyphenated_year_ranges_as_or_alternatives() {
 
 #[test]
 fn decade_of_a_bc_century_fails_closed() {
-    // The decade-of-century reading (N6) builds a positive decade mask; a BC
-    // century cannot take one (N2), so the era refuses it.
+    // The decade-of-century reading (N6) is of a century after year zero, so
+    // the era refuses it.
     no_match_because(
         "60-е годы XIX века до н. э.",
         ru(),
@@ -1190,7 +1195,24 @@ fn a_range_end_reads_as_it_reads_alone() {
         ],
     );
     ok("early 1930s to late 1940s", "193X/194X");
-    no_match("5th century BC to 3rd century BC");
+}
+
+#[test]
+fn a_bc_century_that_is_a_mask_is_a_range_endpoint() {
+    // A mask is one date, as an endpoint has to be (N1, N2).
+    ok("5th century BC to 3rd century BC", "-04XX/-02XX");
+    ok("2nd century BC to 2nd century AD", "-01XX/01XX");
+    // A bare ordinal takes the century and the era of the right side.
+    ok("3rd-2nd centuries BC", "-02XX/-01XX");
+    no_match_because(
+        "2nd-3rd centuries BC",
+        Options::default(),
+        NoMatchReason::ImpossibleDate,
+    );
+    // The 1st century BC is a set, and no set is an endpoint.
+    for input in ["2nd century BC to 1st century BC", "2nd-1st centuries BC"] {
+        no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
+    }
 }
 
 #[test]

@@ -47,14 +47,14 @@ enum Expr {
     /// An interval, from the prose grammar or an EDTF token.
     Interval(Interval),
     /// One year of a span, `[lo..hi]` (ISO 8601-2 6.2, 6.3 c): a century
-    /// part, or the 1st century BC (N1, N2). `mask` is the looser date a qualifier
-    /// falls back to (N1).
+    /// part, or the 1st century BC (N1, N2). `mask` is the looser date a
+    /// qualifier falls back to (N1).
     Part {
         /// The span's first year.
         lo: Date,
         /// The span's last year.
         hi: Date,
-        /// The century's digit mask, where it has one (`18XX`).
+        /// The century's digit mask, where it has one (`18XX`, `-01XX`).
         mask: Option<Date>,
     },
     /// A one-of set the grammar built (6.2): before/after (N8) or "or"

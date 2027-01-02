@@ -98,22 +98,34 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   a "sometime in" date (A.4.4) and a part's edge would state a year the
   prose never gave; and a **qualified part** ("circa early 19th century")
   falls back to the century's mask, `18XX~`, true but looser, though core
-  reads a range with qualified ends (D27). A qualified BC century
-  or BC century part is refused, as N2 writes it without a mask.
+  reads a range with qualified ends (D27). A part of a BC century does
+  the same where the century has a mask (N2): "circa early 2nd century BC"
+  → `-01XX~`. The 1st century BC has none, so "circa 1st century BC" and a
+  qualified part of it are refused.
 
 - **N2 — century arithmetic:** the *n*th century runs
   `(n-1)·100 ..= (n-1)·100+99`. ISO 8601-1 3.1.2.23 defines a century as
   beginning with a year divisible by 100 and gives the 19th century as 1800
   through 1899, so it masks as `(n-1)XX`, which says exactly that: "19th
   century" → `18XX`, "1st century" → `00XX` (years 0 to 99). **BC
-  centuries are written without a mask**, though edtf-core reads `-01XX`
-  (D21): the 1st century BC has none, because it holds the year `0000`,
-  which `-00XX` does not. They are counted from 1 BC backwards
-  as ISO 8601-2 4.4.1.8 does, and emitted as the one-of set of their
-  astronomical years (6.2, 6.3 c): "2nd century BC" → `[-0199..-0100]`,
-  "1st century BC" → `[-0099..0000]`, carrying `BcCentury` (never
-  `CenturyMask`, whose masking claim would be false for them). python-edtf
-  emits `-01XX`, the same hundred years — recorded as a divergence.
+  centuries are counted from 1 BC backwards**, as ISO 8601-2 4.4.1.8 does:
+  the *n*th is the years `-(n·100-1)` to `-((n-1)·100)`, as its `-12C` is
+  the years -1299 to -1200. **From the 2nd back each is a mask too**,
+  `-(n-1)XX` (4.6.3 with 4.4.1.2): "2nd century BC" → `-01XX`, "13th
+  century BC" → `-12XX`, carrying `CenturyMask` and N3's
+  `AstronomicalYear`. It takes a qualifier ("circa 2nd century BC" →
+  `-01XX~`) and stands as a range endpoint ("5th century BC to 3rd century
+  BC" → `-04XX/-02XX`), as a century after year zero does. **The 1st is the
+  one-of set of its years** (6.2, 6.3 c), `[-0099..0000]`, carrying
+  `BcCentury`: it holds the year `0000` and ninety-nine negative years, and
+  no mask covers both, since `-00XX` is -0099 to -0001. A set takes no
+  qualifier (D27) and is no endpoint (N1), so "circa 1st century BC" and
+  "2nd century BC to 1st century BC" are refused. python-edtf writes
+  `-01XX` for the 2nd century BC too. Recorded so it is not re-proposed:
+  every BC century as a set would be one form, kept by refusing the
+  qualified ones and by writing at level 2 what a mask says at level 1;
+  `-00XX` for the 1st leaves out the year 1 BC; and ISO's century form
+  (`-01`, 4.4.1.8) is not in Annex A.
 
 - **N3 — an era belongs to the year, and BC years are astronomical:**
   EDTF/ISO 8601-2 uses astronomical numbering: year 0 exists and is 1 BC.
@@ -663,7 +675,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   `normalize` fuzz target takes the same options from its input, with the
   text, and drives the same checks over them. The constructive tests live
   there too: for every century 2 to 20, century parts partition ISO's
-  century exactly as one-of ranges, and BC arithmetic.
+  century exactly as one-of ranges; for every century 2 to 99 BC, the mask
+  holds exactly the century's years, and the 1st is the set of its own
+  (N2); and BC years.
 - `src/outputs.rs` — the outputs record (`tests/fixtures/outputs/`): what
   every row of every language's tables reads as, with the inputs no row
   yields from `tests/fixtures/natlang/normalize-inputs.json`. Every note,

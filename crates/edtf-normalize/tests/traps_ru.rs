@@ -124,8 +124,10 @@ fn roman_centuries() {
     ok("I век", "00XX", 1);
     // Cyrillic lookalike letters (Х is Cyrillic here).
     ok("ХIХ век", "18XX", 1);
-    // A BC century is one year of its span (N2).
-    ok("II век до н. э.", "[-0199..-0100]", 2);
+    // A BC century is a mask from the 2nd back, and the 1st a set (N2).
+    ok("II век до н. э.", "-01XX", 1);
+    ok("около II века до н. э.", "-01XX~", 1);
+    ok("I век до н. э.", "[-0099..0000]", 2);
     // Numerals STARTING with a subtractive pair (N15 — the underflow trap).
     ok("IV век", "03XX", 1);
     ok("IX век", "08XX", 1);
