@@ -429,33 +429,46 @@ fn a_signed_masked_year_is_a_stated_year() {
 }
 
 #[test]
-fn strictly_past_the_four_digit_years_is_refused() {
-    // N8: the unit past the edge is a month or a day in a year that only the
-    // `Y` form writes. Core reads one; the normaliser writes none.
-    for input in [
-        "after 9999-12",
-        "after 9999-12-31",
-        "after December 9999",
-        "later than 9999-xx",
-        "after 1900 to 9999-12",
-        "before -9999-01",
-        "before -9999-01-01",
-    ] {
-        refused(input, NoMatchReason::OutOfGrammar);
-    }
+fn a_date_past_the_four_digit_years_is_written_in_the_y_form() {
+    // N8: the unit past the edge is a month or a day in a `Y` year
+    // (ISO 8601-2 4.7.2).
+    ok("after 9999-12", "[Y10000-01..]", 2);
+    ok("after 9999-12-31", "[Y10000-01-01..]", 2);
+    ok("after December 9999", "[Y10000-01..]", 2);
+    ok("after 31 December 9999", "[Y10000-01-01..]", 2);
+    ok("after circa December 9999", "[Y10000-01~..]", 2);
+    ok("later than 9999-xx", "[Y10000-01..]", 2);
+    ok("after 1900 to 9999-12", "[Y10000-01..]", 2);
+    ok("before -9999-01", "[..Y-10000-12]", 2);
+    ok("before January 10000 BC", "[..Y-10000-12]", 2);
+    ok("before -9999-01-01", "[..Y-10000-12-31]", 2);
+    // Back over the edge, and beyond it.
+    ok("before Y10000-01", "[..9999-12]", 2);
+    ok("after Y-10000-12-31", "[-9999-01-01..]", 2);
+    ok("before Y12345-04", "[..Y12345-03]", 2);
+    ok("no later than Y12345-XX", "[..Y12345-12]", 2);
     // One unit short of the edge, a year alone, and the rows that step no
-    // unit are each written.
+    // unit.
     ok("after 9999-11", "[9999-12..]", 2);
     ok("after 9999", "[Y10000..]", 2);
     ok("no later than 9999-12", "[..9999-12]", 2);
     ok("no earlier than 9999-12", "[9999-12..]", 2);
     ok("since 9999-12", "9999-12/..", 1);
-    // A month that takes its year from the date beside it is one it writes
-    // (N16), and a text that is EDTF as it stands is not.
-    refused("June or Y17000", NoMatchReason::ImpossibleDate);
     ok("Y12345-04-12", "Y12345-04-12", 1);
     ok("no later than Y12345-04", "[..Y12345-04]", 2);
-    refused("before Y12345-04", NoMatchReason::OutOfGrammar);
+    // A month takes its year from the date beside it (N16), and a shortened
+    // end year its century (N4), whatever the year's form.
+    ok("June or Y17000", "[Y17000-06,Y17000]", 2);
+    ok("from June to Y17E7", "Y170000000-06/Y17E7", 2);
+    refused("29 February or Y17001", NoMatchReason::ImpossibleDate);
+    ok("Y17000 - 18", "Y17000/Y17018", 1);
+    ambiguous("Y17000 - 21", &["Y17000-21", "Y17000/Y17021"]);
+    // A year past the one core holds is no result (D30).
+    refused("after Y999999999999999999-12", NoMatchReason::OutOfGrammar);
+    refused(
+        "before Y-999999999999999999-01-01",
+        NoMatchReason::OutOfGrammar,
+    );
 }
 
 #[test]

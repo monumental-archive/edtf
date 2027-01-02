@@ -134,9 +134,9 @@ fn fold(c: char) -> impl DoubleEndedIterator<Item = char> {
 /// Digits as written: their number, and how many there are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Digits {
-    /// The number.
-    pub value: u32,
-    /// How many digits it is written with, five at most.
+    /// The number, whose type holds every year core does (D30).
+    pub value: i64,
+    /// How many digits it is written with.
     pub width: usize,
 }
 
@@ -503,12 +503,13 @@ fn is(text: &str, word: &str) -> bool {
     after(text, word).is_some_and(str::is_empty)
 }
 
-/// `text` as digits: one to five of them and nothing else.
+/// `text` as digits and nothing else. A number too large for
+/// [`Digits::value`] is past every year core holds (D30), and is none.
 fn digits(text: &str) -> Option<Digits> {
     let number: String = text.chars().map(ascii).collect();
     let width = number.len();
     let all = text.chars().all(|c| class(c) == Class::Digit);
-    let value = number.parse().ok().filter(|_| all && width <= 5)?;
+    let value = number.parse().ok().filter(|_| all)?;
     Some(Digits { value, width })
 }
 
@@ -540,9 +541,7 @@ fn collides(text: &str) -> bool {
     let Some((start, end)) = digits(year).zip(rest.strip_prefix(is_hyphen).and_then(digits)) else {
         return false;
     };
-    start.width == 4
-        && (21..=41).contains(&end.value)
-        && elided_end(i64::from(start.value), end).is_some()
+    start.width == 4 && (21..=41).contains(&end.value) && elided_end(start.value, end).is_some()
 }
 
 /// The most hyphens in one date: its sign, and one on each side of its
@@ -1185,7 +1184,7 @@ mod tests {
             .collect()
     }
 
-    fn number(value: u32, width: usize, suffix: Option<Suffix>) -> Kind {
+    fn number(value: i64, width: usize, suffix: Option<Suffix>) -> Kind {
         Kind::Number {
             digits: Digits { value, width },
             suffix,
@@ -1280,6 +1279,7 @@ mod tests {
             ("1985", number(1985, 4, None)),
             ("04", number(4, 2, None)),
             ("12345", number(12345, 5, None)),
+            ("9223372036854775807", number(i64::MAX, 19, None)),
             ("\u{ff10}4", number(4, 2, None)),
             ("19th", number(19, 2, ordinal)),
             ("1930s", number(1930, 4, decade)),
@@ -1300,7 +1300,7 @@ mod tests {
             assert_eq!(kind(&ru(input), 0), Some(expected), "{input}");
             assert_eq!(ru(input).len(), 1, "{input}");
         }
-        for word in ["123456", "'80", "19x", "19thx", "th", "''80s"] {
+        for word in ["9223372036854775808", "'80", "19x", "19thx", "th", "''80s"] {
             assert_eq!(kind(&en(word), 0), Some(Kind::Word), "{word}");
         }
     }
@@ -1549,7 +1549,7 @@ mod tests {
 
     #[test]
     fn a_numeric_date_has_two_or_three_fields_and_one_separator() {
-        let fields = |numbers: &[(u32, usize)]| {
+        let fields = |numbers: &[(i64, usize)]| {
             Some(Kind::Numeric {
                 fields: numbers
                     .iter()
@@ -1562,7 +1562,12 @@ mod tests {
             fields(&[(12, 2), (4, 2), (1985, 4)])
         );
         assert_eq!(kind(&en("4.1985"), 0), fields(&[(4, 1), (1985, 4)]));
-        for word in ["1.2.3.4", "12.04.", "1.2x", ".", "+4.1985", "123456.1985"] {
+        // A field is as long as it is written: the grammar asks its width.
+        assert_eq!(
+            kind(&en("123456.1985"), 0),
+            fields(&[(123_456, 6), (1985, 4)])
+        );
+        for word in ["1.2.3.4", "12.04.", "1.2x", ".", "+4.1985"] {
             assert_eq!(kind(&en(word), 0), Some(Kind::Word), "{word}");
         }
         assert_eq!(cut(&en("12.04/1985")), ["12.04", "/", "1985"]);
@@ -1679,7 +1684,7 @@ mod tests {
 
     /// The one token of `input`, a year or a date in digits with its era: its
     /// numbers and whether it is BC.
-    fn in_era(tokens: &[Token<'_>]) -> Option<(Vec<u32>, bool)> {
+    fn in_era(tokens: &[Token<'_>]) -> Option<(Vec<i64>, bool)> {
         let [token] = tokens else { return None };
         assert_eq!(token.written, [], "no EDTF holds an era");
         let Kind::InEra { fields, bc } = &token.kind else {
@@ -1694,6 +1699,7 @@ mod tests {
             ("44 BC", (vec![44], true)),
             ("500,  b.c.e.", (vec![500], true)),
             ("500 ce", (vec![500], false)),
+            ("100000 BC", (vec![100_000], true)),
             ("500 A. D.", (vec![500], false)),
             // The common era of a language may stand first.
             ("A.D. 500", (vec![500], false)),

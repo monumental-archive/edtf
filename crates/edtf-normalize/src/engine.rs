@@ -125,19 +125,11 @@ fn checked(date: Result<Date, ValueError>) -> Expr {
     date.map_or(Expr::Impossible, Expr::Date)
 }
 
-/// A four-digit `Year` for `year`, or `None` outside the standard range: the
-/// year of every month and day the normaliser writes (N8).
+/// The `Year` of a value, in its canonical form: four digits within ±9999,
+/// `Y`-prefixed beyond (ISO 8601-2 4.7.2). `None` is a year core cannot hold
+/// (D30).
 fn year_of(year: i64) -> Option<Year> {
-    if !(-9999..=9999).contains(&year) {
-        return None;
-    }
     Year::from_value(year).ok()
-}
-
-/// A `Year` for any value, in the one form core accepts for it: four
-/// digits within ±9999, `Y`-prefixed beyond (ISO 8601-2 4.7.2).
-fn year_any(y: i64) -> Option<Year> {
-    Year::from_value(y).ok()
 }
 
 /// A year-precision `Date`.
@@ -233,19 +225,19 @@ pub(crate) fn table_u8(t: &Token<'_>, table: &[(&str, u8)]) -> Option<u8> {
 }
 
 /// "19", "19th", "19-й", or "nineteenth" as a cardinal.
-fn ordinal_num(t: &Token<'_>, lang: &Lang) -> Option<u32> {
+fn ordinal_num(t: &Token<'_>, lang: &Lang) -> Option<i64> {
     ordinal_digits(t).map(|digits| digits.value).or_else(|| {
         lang.ordinal_words
             .iter()
             .find(|&&(word, _)| t.is(word, Stops::Kept))
-            .map(|&(_, value)| value)
+            .map(|&(_, value)| i64::from(value))
     })
 }
 
 /// The two leading digits of the `n`th century, 1 to 99: 18 for the 19th.
 ///
 /// There is no century 0 ("0-1в"): the subtraction refuses it.
-fn hundreds_of(n: u32) -> Option<u8> {
+fn hundreds_of(n: i64) -> Option<u8> {
     u8::try_from(n.checked_sub(1)?).ok().filter(|&h| h < 99)
 }
 
@@ -258,7 +250,10 @@ fn century_ordinal(t: &Token<'_>, lang: &Lang) -> Option<(u8, bool)> {
     if let Some(n) = ordinal_num(t, lang) {
         return Some((hundreds_of(n)?, false));
     }
-    Some((hundreds_of(lang.roman_numeral(&t.folded)?)?, true))
+    Some((
+        hundreds_of(i64::from(lang.roman_numeral(&t.folded)?))?,
+        true,
+    ))
 }
 
 /// A written field that can be a month: one or two digits, 1 to 12 (N5).
@@ -291,22 +286,19 @@ fn year_num(t: &Token<'_>) -> Option<i64> {
     }
     plain(t)
         .filter(|digits| matches!(digits.width, 3 | 4) && digits.value >= 1)
-        .map(|digits| i64::from(digits.value))
+        .map(|digits| digits.value)
 }
 
 /// The astronomical year that `year` of an era is: 500 BC is -499 and
 /// 79 CE is 79. No era has a year 0 (N3).
-///
-/// Five digits are a year only before year one: 10000 BC is -9999.
-fn year_in_era(year: Digits, bc: bool) -> Option<i64> {
-    let value = i64::from(year.value);
-    if value < 1 || (year.width > 4 && !bc) {
+const fn year_in_era(year: Digits, bc: bool) -> Option<i64> {
+    if year.value < 1 {
         return None;
     }
     if bc {
-        1_i64.checked_sub(value)
+        1_i64.checked_sub(year.value)
     } else {
-        Some(value)
+        Some(year.value)
     }
 }
 
@@ -545,11 +537,11 @@ fn split_era<'list, 'text>(
 /// `tokens`, a date with an era after it, with the era on the year that opens
 /// it ("500 June BC"); nothing where no year does.
 ///
-/// The year is one without its era: in "12 January BC" the number is a day.
+/// The year has more digits than a day: in "12 January BC" the number is one.
 fn year_opens<'text>(tokens: &[Token<'text>], bc: bool) -> Option<Vec<Token<'text>>> {
     let mut dated = tokens.to_vec();
     let first = dated.first_mut()?;
-    year_num(first)?;
+    plain(first).filter(|digits| digits.width > 2)?;
     first.kind = first.in_era(bc)?;
     Some(dated)
 }
@@ -645,9 +637,10 @@ fn century_words(words: &[&[Token<'_>]], lang: &Lang) -> Option<(u8, bool)> {
         // A bare Roman numeral reads as a century where the language writes
         // centuries that way ("XIX—XX вв." endpoints) — but a lone letter
         // with no century word is too weak a signal.
-        [[t]] if t.folded.chars().count() >= 2 => {
-            Some((hundreds_of(lang.roman_numeral(&t.folded)?)?, true))
-        }
+        [[t]] if t.folded.chars().count() >= 2 => Some((
+            hundreds_of(i64::from(lang.roman_numeral(&t.folded)?))?,
+            true,
+        )),
         // The century word stands alone, or is one letter written onto the
         // ordinal: "19c", "19в".
         [[ordinal], [word]] | [[ordinal, word]] if lang.century_words.contains(&word.word()) => {
@@ -794,13 +787,10 @@ fn numeric_fields(word: &[Token<'_>]) -> Option<(Vec<Digits>, Beside)> {
 /// digits, with an era or without (N3).
 fn numeric_date(word: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Reading> {
     let (fields, beside) = numeric_fields(word)?;
-    let year_of_fields = |year: Digits| {
-        let value = i64::from(year.value);
-        match beside {
-            Beside::Nothing => Some(value),
-            Beside::Sign => value.checked_neg(),
-            Beside::Era(bc) => year_in_era(year, bc),
-        }
+    let year_of_fields = |year: Digits| match beside {
+        Beside::Nothing => Some(year.value),
+        Beside::Sign => year.value.checked_neg(),
+        Beside::Era(bc) => year_in_era(year, bc),
     };
     // A day-month-year triple, if the parts are a real date.
     let dmy = |day: Digits, month: Digits, year: Digits| {
@@ -1358,24 +1348,16 @@ fn carried(like: &Date, q: Qualifier) -> Qualifier {
 }
 
 /// `bound` cut to the precision of `like`, its year in the form its value
-/// takes (`year_any`), carrying `like`'s qualifier and `q`. `None` is a month
-/// or a day in a year beyond ±9999 (N8).
+/// takes, carrying `like`'s qualifier and `q`. `None` is a year core cannot
+/// hold (D30).
 fn cut(bound: BoundDate, like: &Date, q: Qualifier) -> Option<Date> {
-    let (year, month, day) = match (like.month(), like.day()) {
-        (None, _) => (year_any(bound.year())?, None, None),
-        (Some(_), None) => (
-            year_of(bound.year())?,
-            Some(DateField::from_value(bound.month()).ok()?),
-            None,
-        ),
-        (Some(_), Some(_)) => (
-            year_of(bound.year())?,
-            Some(DateField::from_value(bound.month()).ok()?),
-            Some(DateField::from_value(bound.day()).ok()?),
-        ),
+    let field = |part: Option<DateField>, value| {
+        part.map(|_| DateField::from_value(value)).transpose().ok()
     };
+    let month = field(like.month(), bound.month())?;
+    let day = field(like.day(), bound.day())?;
     Some(
-        Date::new(year, month, day)
+        Date::new(year_of(bound.year())?, month, day)
             .ok()?
             .qualified(carried(like, q)),
     )
@@ -1548,7 +1530,7 @@ fn parse_range(
 pub(crate) fn elided_end(start: i64, end: Digits) -> Option<i64> {
     (start / 100)
         .checked_mul(100)?
-        .checked_add(i64::from(end.value))
+        .checked_add(end.value)
         .filter(|&elided| start >= 1 && end.width <= 2 && end.value > 12 && elided > start)
 }
 
@@ -1743,16 +1725,14 @@ fn distribute_year(dates: &mut [(&mut Expr, &mut Vec<Note>)]) -> Option<()> {
             Some(_) => return None,
         }
     }
-    let year = year_of(stated?);
+    let year = year_of(stated?)?;
     for (e, n) in &mut *dates {
         let Expr::Date(d) = e else { continue };
         if year_less(d) {
             // The stated year can make the date impossible: February 29
-            // in a common year (N14), or a year beyond ±9999.
-            **e = year.map_or(Expr::Impossible, |written| {
-                let qualified = written.with_qualifier(d.year().qualifier());
-                checked(Date::new(qualified, d.month(), d.day()))
-            });
+            // in a common year (N14).
+            let qualified = year.with_qualifier(d.year().qualifier());
+            **e = checked(Date::new(qualified, d.month(), d.day()));
             n.retain(|note| *note != Note::MissingYearMasked);
             n.push(Note::EndpointYearDistributed);
         }

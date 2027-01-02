@@ -1733,15 +1733,13 @@ pub struct SharedYearObservation {
 
 /// What a list of `dates` gives with `year` written on each that has none.
 ///
-/// A year can make one of them impossible: 29 February in a common year, or
-/// any month in a year beyond four digits (N8).
+/// A year can make one of them impossible: 29 February in a common year.
 fn with_year(dates: &[Date], year: i64) -> Answer {
     let written: Option<Vec<SetElement>> = dates
         .iter()
         .map(|date| {
             if month_without_year(date) {
-                let four_digits = (-9999..=9999).contains(&year).then_some(year)?;
-                let stated = Year::from_value(four_digits).ok()?;
+                let stated = Year::from_value(year).ok()?;
                 Date::new(stated, date.month(), date.day()).ok()
             } else {
                 Some(*date)
@@ -1825,11 +1823,16 @@ pub struct EraObservation {
 /// stand: at the end of the date, and beside the year, past each year marker.
 ///
 /// A year of less than four digits is one only with the era beside it: in
-/// "12 January BC" the number is a day.
-fn era_texts(form: &YearForm, year: u16, era: &(&[&str], Era), lang: &Lang) -> Vec<String> {
+/// "12 January BC" the number is a day. One of more stands in no form that
+/// tells its year by its four digits.
+fn era_texts(form: &YearForm, year: i64, era: &(&[&str], Era), lang: &Lang) -> Vec<String> {
     let phrase = era.0.join(" ");
     let short = format!("{year}");
-    let mut texts = vec![format!("{} {phrase}", form.with(&format!("{year:04}")))];
+    let padded = format!("{year:04}");
+    let mut texts = Vec::new();
+    if form.place != YearPlace::FourDigits || padded.len() == 4 {
+        texts.push(format!("{} {phrase}", form.with(&padded)));
+    }
     if form.place == YearPlace::LastNumber {
         texts.push(format!("{} {phrase}", form.with(&short)));
     }
@@ -1865,18 +1868,18 @@ fn in_year(form: &YearForm, year: i64, options: Options) -> Option<Answer> {
 /// `form` with `year` of each era of the language's table, in each place the
 /// era may stand, read beside what the form gives without one.
 ///
-/// `year` is at least 1: no era has a year 0.
+/// `year` is at least 1, as no era has a year 0. An era whose year is past the
+/// ones core holds (D30) is left out.
 #[must_use = "an observation asserts nothing until `check_era` is given it"]
-pub fn observe_era(form: &YearForm, year: u16, options: Options) -> Vec<EraObservation> {
+pub fn observe_era(form: &YearForm, year: i64, options: Options) -> Vec<EraObservation> {
     let lang = lang_for(options.language);
     lang.eras
         .iter()
         .filter_map(|row| {
-            let stated = i64::from(year);
             let astronomical = if row.1.bc {
-                1_i64.checked_sub(stated)?
+                1_i64.checked_sub(year)?
             } else {
-                stated
+                year
             };
             Some(EraObservation {
                 expected: in_year(form, astronomical, options)?,
@@ -2076,6 +2079,18 @@ mod planted {
         assert_eq!(texts(&last, true), ["15/03/0044 a d", "15/03/44 a d"]);
         let digits = year_form("", YearPlace::FourDigits, "/3");
         assert_eq!(texts(&digits, true), ["0044/3 a d"]);
+        // More than four digits are a year where its place tells it, and only there.
+        let ad = (
+            &["a", "d"][..],
+            Era {
+                bc: false,
+                leads: false,
+            },
+        );
+        let long = |form: &YearForm| era_texts(form, 12000, &ad, lang_for(Language::English));
+        assert_eq!(long(&june), ["12000 june a d", "12000 a d june"]);
+        assert_eq!(long(&last), ["15/03/12000 a d", "15/03/12000 a d"]);
+        assert_eq!(long(&digits), Vec::<String>::new());
         let era = (
             &["\u{43d}\u{44d}"][..],
             Era {
@@ -2112,6 +2127,18 @@ mod planted {
                 .iter()
                 .any(|one| one.expected == read(&["-0043-03-04", "-0043-04-03"]))
         );
+        // The last year of core is one of BC alone, a year further back.
+        let last = observe_era(&form, 1_000_000_000_000_000_000, en());
+        let bc_rows = lang_for(Language::English)
+            .eras
+            .iter()
+            .filter(|row| row.1.bc);
+        assert_eq!(last.len(), bc_rows.count());
+        assert!(
+            last.iter()
+                .all(|one| one.expected == read(&["Y-999999999999999999-03-15"]))
+        );
+        check_era(&last);
         // A form that gives no date has no year to compare.
         assert_eq!(
             observe_era(&year_form("before ", YearPlace::Word, ""), 44, en()),
@@ -2603,7 +2630,8 @@ mod planted {
             ("1940s or june", "1940", refused),
             // The year makes the date impossible.
             ("29 february", "1941", impossible.clone()),
-            ("june", "Y17000", impossible),
+            ("29 february", "Y17001", impossible),
+            ("june", "Y17000", read(&["[Y17000-06,Y17000]"])),
         ] {
             let observation = observe_shared_year(left, right, en())
                 .expect("some alternatives state a year and some do not");
@@ -2709,19 +2737,31 @@ mod planted {
     }
 
     #[test]
-    fn an_operand_with_no_successor_form_composes() {
-        // No month or day is written in a year beyond four digits (N8).
-        for operand in [
-            "9999-12",
-            "9999-12-31",
-            "9999-xx",
-            "December 9999",
-            "1900 to 9999-12",
-            "-9999-01",
-            "-9999-01-01",
-            "circa 9999-12",
+    fn an_operand_at_the_edge_of_the_four_digit_years_composes() {
+        // The unit past the edge is a month or a day in a `Y` year (N8).
+        for (operand, before, after) in [
+            ("9999-12", "[..9999-11]", "[Y10000-01..]"),
+            ("9999-12-31", "[..9999-12-30]", "[Y10000-01-01..]"),
+            ("9999-xx", "[..9998-12]", "[Y10000-01..]"),
+            ("December 9999", "[..9999-11]", "[Y10000-01..]"),
+            ("1900 to 9999-12", "[..1899]", "[Y10000-01..]"),
+            ("-9999-01", "[..Y-10000-12]", "[-9999-02..]"),
+            ("-9999-01-01", "[..Y-10000-12-31]", "[-9999-01-02..]"),
+            ("circa 9999-12", "[..9999-11~]", "[Y10000-01~..]"),
+            ("10000 BC", "[..Y-10000]", "[-9998..]"),
+            ("June 10001 BC", "[..Y-10000-05]", "[Y-10000-07..]"),
         ] {
-            assert_observed_and_composes(operand);
+            let observation = observe_open(operand, en()).expect("the operand is read");
+            check_open_composes(&observation);
+            for (phrase, expected) in [("before", before), ("after", after)] {
+                let input = format!("{phrase} {operand}");
+                let form = observation.forms.iter().find(|form| form.input == input);
+                assert_eq!(
+                    form.map(|one| &one.answer),
+                    Some(&read(&[expected])),
+                    "{input:?}"
+                );
+            }
         }
     }
 
