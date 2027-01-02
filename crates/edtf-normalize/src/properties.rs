@@ -3770,7 +3770,8 @@ fn cut_at_commas(item: &str, lang: &Lang) -> Vec<String> {
         );
         if token.may_part() {
             texts.push(String::new());
-        } else if is_clause && texts.len() > 1 {
+        } else if is_clause {
+            // The lexer makes one only after a date and a comma.
             let clause = texts.pop().unwrap_or_default();
             if let Some(date) = texts.last_mut() {
                 date.push_str(&format_args!(",{clause}{}", token.typed).to_string());
