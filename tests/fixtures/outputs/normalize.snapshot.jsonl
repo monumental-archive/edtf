@@ -5,6 +5,8 @@
 {"lang":"en","input":"1 AD","out":[{"edtf":"0001","level":0,"notes":[]}]}
 {"lang":"en","input":"10/7/2008","out":[{"edtf":"2008-07-10","level":0,"reading":"day-month-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5"}]},{"edtf":"2008-10-07","level":0,"reading":"month-day-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5"}]}]}
 {"lang":"en","input":"10000 AD","out":[{"edtf":"Y10000","level":1,"notes":[]}]}
+{"lang":"en","input":"100000 AD","out":[{"edtf":"Y100000","level":1,"notes":[]}]}
+{"lang":"en","input":"100000 BC","out":[{"edtf":"Y-99999","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"10c","out":[{"edtf":"09XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"12 January -0500","out":[{"edtf":"-0500-01-12","level":1,"reading":"hyphen as the year's sign","notes":[]},{"edtf":"0500-01-12/0500","level":0,"reading":"hyphen as a range separator","notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
 {"lang":"en","input":"12 apr 1985","out":[{"edtf":"1985-04-12","level":0,"notes":[]}]}

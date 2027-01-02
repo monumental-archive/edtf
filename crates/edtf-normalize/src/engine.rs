@@ -223,19 +223,19 @@ pub(crate) fn table_u8(t: &Token<'_>, table: &[(&str, u8)]) -> Option<u8> {
 }
 
 /// "19", "19th", "19-й", or "nineteenth" as a cardinal.
-fn ordinal_num(t: &Token<'_>, lang: &Lang) -> Option<u32> {
+fn ordinal_num(t: &Token<'_>, lang: &Lang) -> Option<i64> {
     ordinal_digits(t).map(|digits| digits.value).or_else(|| {
         lang.ordinal_words
             .iter()
             .find(|&&(word, _)| t.is(word, Stops::Kept))
-            .map(|&(_, value)| value)
+            .map(|&(_, value)| i64::from(value))
     })
 }
 
 /// The two leading digits of the `n`th century, 1 to 99: 18 for the 19th.
 ///
 /// There is no century 0 ("0-1в"): the subtraction refuses it.
-fn hundreds_of(n: u32) -> Option<u8> {
+fn hundreds_of(n: i64) -> Option<u8> {
     u8::try_from(n.checked_sub(1)?).ok().filter(|&h| h < 99)
 }
 
@@ -248,7 +248,10 @@ fn century_ordinal(t: &Token<'_>, lang: &Lang) -> Option<(u8, bool)> {
     if let Some(n) = ordinal_num(t, lang) {
         return Some((hundreds_of(n)?, false));
     }
-    Some((hundreds_of(lang.roman_numeral(&t.folded)?)?, true))
+    Some((
+        hundreds_of(i64::from(lang.roman_numeral(&t.folded)?))?,
+        true,
+    ))
 }
 
 /// A written field that can be a month: one or two digits, 1 to 12 (N5).
@@ -281,20 +284,19 @@ fn year_num(t: &Token<'_>) -> Option<i64> {
     }
     plain(t)
         .filter(|digits| matches!(digits.width, 3 | 4) && digits.value >= 1)
-        .map(|digits| i64::from(digits.value))
+        .map(|digits| digits.value)
 }
 
 /// The astronomical year that `year` of an era is: 500 BC is -499 and
 /// 79 CE is 79. No era has a year 0 (N3).
-fn year_in_era(year: Digits, bc: bool) -> Option<i64> {
-    let value = i64::from(year.value);
-    if value < 1 {
+const fn year_in_era(year: Digits, bc: bool) -> Option<i64> {
+    if year.value < 1 {
         return None;
     }
     if bc {
-        1_i64.checked_sub(value)
+        1_i64.checked_sub(year.value)
     } else {
-        Some(value)
+        Some(year.value)
     }
 }
 
@@ -633,9 +635,10 @@ fn century_words(words: &[&[Token<'_>]], lang: &Lang) -> Option<(u8, bool)> {
         // A bare Roman numeral reads as a century where the language writes
         // centuries that way ("XIX—XX вв." endpoints) — but a lone letter
         // with no century word is too weak a signal.
-        [[t]] if t.folded.chars().count() >= 2 => {
-            Some((hundreds_of(lang.roman_numeral(&t.folded)?)?, true))
-        }
+        [[t]] if t.folded.chars().count() >= 2 => Some((
+            hundreds_of(i64::from(lang.roman_numeral(&t.folded)?))?,
+            true,
+        )),
         // The century word stands alone, or is one letter written onto the
         // ordinal: "19c", "19в".
         [[ordinal], [word]] | [[ordinal, word]] if lang.century_words.contains(&word.word()) => {
@@ -785,13 +788,10 @@ fn numeric_fields(word: &[Token<'_>]) -> Option<(Vec<Digits>, Beside)> {
 /// digits, with an era or without (N3).
 fn numeric_date(word: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Reading> {
     let (fields, beside) = numeric_fields(word)?;
-    let year_of_fields = |year: Digits| {
-        let value = i64::from(year.value);
-        match beside {
-            Beside::Nothing => Some(value),
-            Beside::Sign => value.checked_neg(),
-            Beside::Era(bc) => year_in_era(year, bc),
-        }
+    let year_of_fields = |year: Digits| match beside {
+        Beside::Nothing => Some(year.value),
+        Beside::Sign => year.value.checked_neg(),
+        Beside::Era(bc) => year_in_era(year, bc),
     };
     // A day-month-year triple, if the parts are a real date.
     let dmy = |day: Digits, month: Digits, year: Digits| {
@@ -1539,7 +1539,7 @@ fn parse_range(
 pub(crate) fn elided_end(start: i64, end: Digits) -> Option<i64> {
     (start / 100)
         .checked_mul(100)?
-        .checked_add(i64::from(end.value))
+        .checked_add(end.value)
         .filter(|&elided| start >= 1 && end.width <= 2 && end.value > 12 && elided > start)
 }
 

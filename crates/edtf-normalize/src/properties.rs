@@ -1732,7 +1732,7 @@ pub struct EraObservation {
 /// A year of less than four digits is one only with the era beside it: in
 /// "12 January BC" the number is a day. One of more stands in no form that
 /// tells its year by its four digits.
-fn era_texts(form: &YearForm, year: u32, era: &(&[&str], Era), lang: &Lang) -> Vec<String> {
+fn era_texts(form: &YearForm, year: i64, era: &(&[&str], Era), lang: &Lang) -> Vec<String> {
     let phrase = era.0.join(" ");
     let short = format!("{year}");
     let padded = format!("{year:04}");
@@ -1775,19 +1775,18 @@ fn in_year(form: &YearForm, year: i64, options: Options) -> Option<Answer> {
 /// `form` with `year` of each era of the language's table, in each place the
 /// era may stand, read beside what the form gives without one.
 ///
-/// `year` is from 1, as no era has a year 0, to 99999: a number in prose has
-/// five digits at most.
+/// `year` is at least 1, as no era has a year 0. An era whose year is past the
+/// ones core holds (D30) is left out.
 #[must_use = "an observation asserts nothing until `check_era` is given it"]
-pub fn observe_era(form: &YearForm, year: u32, options: Options) -> Vec<EraObservation> {
+pub fn observe_era(form: &YearForm, year: i64, options: Options) -> Vec<EraObservation> {
     let lang = lang_for(options.language);
     lang.eras
         .iter()
         .filter_map(|row| {
-            let stated = i64::from(year);
             let astronomical = if row.1.bc {
-                1_i64.checked_sub(stated)?
+                1_i64.checked_sub(year)?
             } else {
-                stated
+                year
             };
             Some(EraObservation {
                 expected: in_year(form, astronomical, options)?,
@@ -1987,7 +1986,7 @@ mod planted {
         assert_eq!(texts(&last, true), ["15/03/0044 a d", "15/03/44 a d"]);
         let digits = year_form("", YearPlace::FourDigits, "/3");
         assert_eq!(texts(&digits, true), ["0044/3 a d"]);
-        // Five digits are a year where its place tells it, and only there.
+        // More than four digits are a year where its place tells it, and only there.
         let ad = (
             &["a", "d"][..],
             Era {
@@ -2035,6 +2034,18 @@ mod planted {
                 .iter()
                 .any(|one| one.expected == read(&["-0043-03-04", "-0043-04-03"]))
         );
+        // The last year of core is one of BC alone, a year further back.
+        let last = observe_era(&form, 1_000_000_000_000_000_000, en());
+        let bc_rows = lang_for(Language::English)
+            .eras
+            .iter()
+            .filter(|row| row.1.bc);
+        assert_eq!(last.len(), bc_rows.count());
+        assert!(
+            last.iter()
+                .all(|one| one.expected == read(&["Y-999999999999999999-03-15"]))
+        );
+        check_era(&last);
         // A form that gives no date has no year to compare.
         assert_eq!(
             observe_era(&year_form("before ", YearPlace::Word, ""), 44, en()),

@@ -33,7 +33,7 @@ fn ok(input: &str, expected: &str) {
 
 #[test]
 fn era_years_beyond_four_digits_take_the_y_form() {
-    // N3: a number of five digits is a year when an era is beside it.
+    // N3: a number of any width is a year when an era is beside it.
     ok("10000 BC", "-9999");
     ok("June 10000 BC", "-9999-06");
     ok("10001 BC", "Y-10000");
@@ -44,12 +44,35 @@ fn era_years_beyond_four_digits_take_the_y_form() {
     ok("20000 June BC", "Y-19999-06");
     ok("10000 AD", "Y10000");
     ok("AD 12000", "Y12000");
+    ok("100000 BC", "Y-99999");
+    ok("June 600000 BC", "Y-599999-06");
+    ok("15/03/100000 BC", "Y-99999-03-15");
+    ok("100000 AD", "Y100000");
     // Its leading zeros add nothing, after year one or before it.
     ok("00500 AD", "0500");
     ok("00500 BC", "-0499");
     // Without an era nothing says that it is a year.
     no_match("20000");
     no_match("June 20000");
+    no_match("100000");
+    no_match("June 100000");
+    no_match("100000/04");
+    no_match("15/03/100000");
+    no_match("100000s");
+    no_match("100000th century");
+    no_match("1914 - 100018");
+}
+
+/// D30: the last year of an era is the last one core holds.
+#[test]
+fn an_era_year_past_the_one_core_holds_is_refused() {
+    ok("1000000000000000000 BC", "Y-999999999999999999");
+    ok("999999999999999999 AD", "Y999999999999999999");
+    no_match("1000000000000000001 BC");
+    no_match("1000000000000000000 AD");
+    // Nor is one that no integer here holds.
+    no_match("100000000000000000000 BC");
+    no_match("100000000000000000000 AD");
 }
 
 /// The era of a date that hyphens join is its last number's, and a part
@@ -642,9 +665,8 @@ fn no_era_has_a_year_zero() {
 // Token-classifier extremes
 
 #[test]
-fn oversized_and_empty_numbers_fail_closed() {
-    no_match("600000 BC"); // six digits never form a year token
-    no_match("s"); // a decade suffix with no digits at all
+fn a_decade_suffix_without_digits_fails_closed() {
+    no_match("s");
 }
 
 #[test]
@@ -807,9 +829,8 @@ fn season_collision_readings_name_the_season() {
 }
 
 #[test]
-fn numeric_fields_are_at_most_five_digits() {
-    // A field of five digits is no month and no day (N5), and one of six is
-    // no date field at all.
+fn a_numeric_day_has_at_most_two_digits() {
+    // A longer field is no month and no day, whatever its value (N5).
     no_match("1985/04/00012");
     no_match("1985/04/000012");
 }

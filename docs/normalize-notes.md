@@ -129,10 +129,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   `-0499-06~`), year inheritance (N16: "June-July 500 BC" →
   `-0499-06/-0499-07`), and before and after (N8: "before June 500 BC" →
   `[..-0499-05]`).
-  **A number of one to five digits is a year when an era is written beside
-  it**, as in "44 BC". Beyond ±9999 it takes the `Y` form (ISO 8601-2 4.7.2):
-  10000 BC is `-9999`, "20000 BC" is `Y-19999`, "June 20000 BC" is
-  `Y-19999-06` and "10000 AD" is `Y10000`. Without an era a
+  **A number of any width is a year when an era is written beside it**, as in
+  "44 BC", up to the last year core holds (D30). Beyond ±9999 it takes the `Y`
+  form (ISO 8601-2 4.7.2): 10000 BC is `-9999`, "20000 BC" is `Y-19999`, "June
+  20000 BC" is `Y-19999-06` and "100000 AD" is `Y100000`. Without an era a
   two-digit year stays refused ("12 January 85", N5), since its century is
   unknown, and in "12 January BC" the number is a day. In an all-numeric date
   the era comes last and the year is the field it is without one (N5),

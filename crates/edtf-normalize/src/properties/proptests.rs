@@ -31,6 +31,9 @@ use crate::tables::Lang;
 /// Years an atom states.
 const YEARS: RangeInclusive<u32> = 1000..=2100;
 
+/// The last year before year one that core holds (D30).
+const LAST_BC: i64 = 1_000_000_000_000_000_000;
+
 /// Dates one unit from where a year changes its form, ±9999 (N8), one of each
 /// precision on each side.
 const EDGES: [&str; 12] = [
@@ -148,7 +151,11 @@ fn atom(options: Options) -> BoxedStrategy<String> {
             .prop_flat_map(move |day| {
                 (
                     select(year_forms(options.language, day)),
-                    prop_oneof![3 => 1_u32..=3000, 1 => 9990_u32..=99_999],
+                    prop_oneof![
+                        6 => 1_i64..=3000,
+                        1 => 9990_i64..=99_999,
+                        1 => 100_000..=LAST_BC,
+                    ],
                     select(lang.eras.to_vec()),
                 )
             })
@@ -417,7 +424,7 @@ proptest! {
         (options, form) in (any_options(), 1_u8..=28).prop_flat_map(|(options, day)| {
             (Just(options), select(year_forms(options.language, day)))
         }),
-        year in prop_oneof![1_u32..=9999, 10_000_u32..=99_999]
+        year in prop_oneof![1_i64..=9999, 10_000_i64..=999_999, 1_000_000..=LAST_BC]
     ) {
         check_era(&observe_era(&form, year, options));
     }
