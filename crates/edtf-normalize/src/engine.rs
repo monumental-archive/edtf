@@ -30,7 +30,9 @@ use edtf_core::{
 
 use crate::{
     Ambiguous, Interpretation, NoMatchReason, Normalized, Note, NumericOrder, Options, Outcome,
-    lexer::{Digits, Kind, Stops, Token, edtf, first_word, last_word, lex, sides, trimmed, words},
+    lexer::{
+        Digits, Kind, Sign, Stops, Token, edtf, first_word, last_word, lex, sides, trimmed, words,
+    },
     tables::{Lang, Open, Span, lang_for, season_name},
 };
 
@@ -220,7 +222,7 @@ fn ordinal_digits(t: &Token<'_>) -> Option<Digits> {
 }
 
 /// Look a token up in a word table, its trailing full stops ignored.
-fn table_u8(t: &Token<'_>, table: &[(&str, u8)]) -> Option<u8> {
+pub(crate) fn table_u8(t: &Token<'_>, table: &[(&str, u8)]) -> Option<u8> {
     table
         .iter()
         .find(|&&(name, _)| t.is(name, Stops::EndIgnored))
@@ -272,7 +274,7 @@ fn day_of(field: Digits) -> Option<u8> {
 }
 
 /// Day-of-month token: a day's digits with an optional ordinal suffix.
-fn day_num(t: &Token<'_>) -> Option<u8> {
+pub(crate) fn day_num(t: &Token<'_>) -> Option<u8> {
     day_of(ordinal_digits(t)?)
 }
 
@@ -302,6 +304,35 @@ fn year_in_era(year: Digits, bc: bool) -> Option<i64> {
         1_i64.checked_sub(value)
     } else {
         Some(value)
+    }
+}
+
+/// The month or season a word of one token names.
+fn table_word(word: &[Token<'_>], table: &[(&str, u8)]) -> Option<u8> {
+    let [name] = word else { return None };
+    table_u8(name, table)
+}
+
+/// The day of a month a word of one token is.
+fn day_word(word: &[Token<'_>]) -> Option<u8> {
+    let [day] = word else { return None };
+    day_num(day)
+}
+
+/// The year a word of a date is: a year token, or one after its sign
+/// ("January -0500", N4).
+///
+/// A sign that touches what stands before it is written as a separator, and
+/// an endpoint of a range (`in_range`) has no range reading to report beside
+/// it, so there it is none.
+fn year_word(word: &[Token<'_>], in_range: bool) -> Option<i64> {
+    match word {
+        [year] => year_num(year),
+        [hyphen, year] => match hyphen.sign()? {
+            Sign::Joined if in_range => None,
+            Sign::Apart | Sign::Joined => year_num(year)?.checked_neg(),
+        },
+        _ => None,
     }
 }
 
@@ -691,37 +722,69 @@ fn century_part_expr(span: Span, hundreds: u8, bc: bool) -> Option<(Expr, Vec<No
 // ---------------------------------------------------------------------------
 // Numeric tokens ("12/04/1985", "7/2008", "1985/4")
 
-/// The numbers of an all-numeric date, and whether its era is BC where it
-/// has one: a numeric token's fields, or the numbers and dates in digits that
-/// hyphens join ("9-1989", "1985-04-1"), the last of them with the era.
-fn numeric_fields(word: &[Token<'_>]) -> Option<(Vec<Digits>, Option<bool>)> {
-    if let [t] = word {
+/// What is written beside the year of an all-numeric date: one thing at
+/// most, since an era takes no sign.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Beside {
+    /// Nothing.
+    Nothing,
+    /// Its minus sign ("-1985/4", N4).
+    Sign,
+    /// An era, and whether it is BC (N3).
+    Era(bool),
+}
+
+/// The numbers of an all-numeric date, and what is beside its year: a numeric
+/// token's fields, or the numbers and dates in digits that hyphens join
+/// ("9-1989", "1985-04-1"), the first of them with a sign or the last with an
+/// era.
+fn numeric_fields(word: &[Token<'_>]) -> Option<(Vec<Digits>, Beside)> {
+    let (unsigned, signed) = match word {
+        [hyphen, rest @ ..] if hyphen.sign() == Some(Sign::Apart) => (rest, true),
+        [t, ..] => (
+            word,
+            matches!(
+                t.kind,
+                Kind::Date {
+                    signed: true,
+                    fields: _
+                }
+            ),
+        ),
+        [] => return None,
+    };
+    let mut beside = if signed {
+        Beside::Sign
+    } else {
+        Beside::Nothing
+    };
+    if let [t] = unsigned {
         if let Kind::Numeric { fields } = &t.kind {
-            return Some((fields.clone(), None));
+            return Some((fields.clone(), beside));
         }
         if let Kind::InEra { fields, bc } = &t.kind {
-            return Some((fields.clone(), Some(*bc)));
+            return Some((fields.clone(), Beside::Era(*bc)));
         }
     }
     let mut all = Vec::new();
-    let mut era = None;
-    for part in word.split(|t| t.kind == Kind::Hyphen) {
-        let ([t], None) = (part, era) else {
+    for part in unsigned.split(Token::is_hyphen) {
+        let [t] = part else { return None };
+        if matches!(beside, Beside::Era(_)) {
             return None;
-        };
-        if let Kind::Date { fields } = &t.kind {
+        }
+        if let Kind::Date { fields, signed: _ } = &t.kind {
             all.extend_from_slice(fields.as_ref()?);
         } else if let Kind::InEra { fields, bc } = &t.kind {
-            let [number] = *fields.as_slice() else {
+            let ([number], Beside::Nothing) = (fields.as_slice(), beside) else {
                 return None;
             };
-            all.push(number);
-            era = Some(*bc);
+            all.push(*number);
+            beside = Beside::Era(*bc);
         } else {
             all.push(plain(t)?);
         }
     }
-    Some((all, era))
+    Some((all, beside))
 }
 
 /// Read an all-numeric date, reporting every ordering it admits.
@@ -730,12 +793,18 @@ fn numeric_fields(word: &[Token<'_>]) -> Option<(Vec<Digits>, Option<bool>)> {
 /// three fields is a year of any width. Of two fields the year has four
 /// digits, with an era or without (N3).
 fn numeric_date(word: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Reading> {
-    let (fields, era) = numeric_fields(word)?;
-    let year_of_era =
-        |year: Digits| era.map_or_else(|| Some(i64::from(year.value)), |bc| year_in_era(year, bc));
+    let (fields, beside) = numeric_fields(word)?;
+    let year_of_fields = |year: Digits| {
+        let value = i64::from(year.value);
+        match beside {
+            Beside::Nothing => Some(value),
+            Beside::Sign => value.checked_neg(),
+            Beside::Era(bc) => year_in_era(year, bc),
+        }
+    };
     // A day-month-year triple, if the parts are a real date.
     let dmy = |day: Digits, month: Digits, year: Digits| {
-        date_ymd(year_of_era(year)?, month_of(month)?, day_of(day)?)
+        date_ymd(year_of_fields(year)?, month_of(month)?, day_of(day)?)
     };
     match *fields.as_slice() {
         // Year first is order-unambiguous: 1985/04/12.
@@ -743,7 +812,7 @@ fn numeric_date(word: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Readin
             Some(one(dmy(day, month, year)?, vec![Note::NumericUnambiguous]))
         }
         // Two fields then a 4-digit year: the DMY/MDY minefield (N5).
-        [first, second, year] if year.width == 4 || era.is_some() => {
+        [first, second, year] if year.width == 4 || matches!(beside, Beside::Era(_)) => {
             let day_first = dmy(first, second, year);
             let month_first = dmy(second, first, year);
             match (first.value > 12, second.value > 12) {
@@ -786,7 +855,7 @@ fn numeric_date(word: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Readin
         // Month and year, either way round: 7/2008, 04.1985, 1985/4, 1985-4
         // (a full "1985-04" is an EDTF token, read before the prose arms).
         [month, year] | [year, month] if year.width == 4 => Some(one(
-            date_ym(year_of_era(year)?, month_of(month)?)?,
+            date_ym(year_of_fields(year)?, month_of(month)?)?,
             Vec::new(),
         )),
         _ => None,
@@ -870,7 +939,7 @@ fn parse_single(
         }
         None => core,
     };
-    let reading = parse_date(date, opts, lang)?;
+    let reading = parse_date(date, opts, lang, in_range)?;
     let counted_back = |t: &Token<'_>| {
         matches!(
             t.kind,
@@ -889,7 +958,8 @@ fn parse_single(
 
 /// Match a decade, a month or a date, its year in the era it has: no arm
 /// here knows of eras (N3).
-fn parse_date(core: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Reading> {
+fn parse_date(core: &[Token<'_>], opts: Options, lang: &Lang, in_range: bool) -> Option<Reading> {
+    let year_of_word = |word| year_word(word, in_range);
     // Decade of an explicit century: "60-е годы XIX века" → 186X (N6).
     if let Some((decade, rest)) = first_word(core) {
         if let Some(DecadeParse::Bare(tens)) = decade_tok(decade) {
@@ -922,22 +992,22 @@ fn parse_date(core: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Reading>
             numeric_date(core, opts, lang)
         }
         [word] => numeric_date(word, opts, lang),
-        [[a], [b]] => {
+        [a, b] => {
             // "spring 2001" / "весной 2001" / "2001 spring" (N7).
             for (st, yt) in [(a, b), (b, a)] {
-                if let (Some(code), Some(y)) = (table_u8(st, lang.seasons), year_num(yt)) {
+                if let (Some(code), Some(y)) = (table_word(st, lang.seasons), year_of_word(yt)) {
                     return Some(one(dated(year_of(y)?, code, None)?, vec![Note::SeasonCode]));
                 }
             }
             // "June 1940" / "1940 June".
             for (mt, yt) in [(a, b), (b, a)] {
-                if let (Some(m), Some(y)) = (table_u8(mt, lang.months), year_num(yt)) {
+                if let (Some(m), Some(y)) = (table_word(mt, lang.months), year_of_word(yt)) {
                     return Some(one(date_ym(y, m)?, Vec::new()));
                 }
             }
             // "January 12" / "12 January" → XXXX-01-12 (N9).
             for (mt, dt) in [(a, b), (b, a)] {
-                if let (Some(m), Some(d)) = (table_u8(mt, lang.months), day_num(dt)) {
+                if let (Some(m), Some(d)) = (table_word(mt, lang.months), day_word(dt)) {
                     return Some(one(
                         dated(masked_year()?, m, Some(d))?,
                         vec![Note::MissingYearMasked],
@@ -946,11 +1016,11 @@ fn parse_date(core: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Reading>
             }
             None
         }
-        [[a], [b], [c]] => {
+        [[a], [b], c] => {
             // "12 April 1985" / "April 12, 1985" / "12-го апреля 1985".
             for (dt, mt) in [(a, b), (b, a)] {
                 if let (Some(d), Some(m), Some(y)) =
-                    (day_num(dt), table_u8(mt, lang.months), year_num(c))
+                    (day_num(dt), table_u8(mt, lang.months), year_of_word(c))
                 {
                     return Some(one(date_ymd(y, m, d)?, Vec::new()));
                 }
@@ -977,7 +1047,7 @@ fn split_modifier<'list, 'text>(
         let [head, hyphen, rest @ ..] = tokens else {
             return None;
         };
-        if hyphen.kind != Kind::Hyphen || rest.first().is_none_or(Token::is_blank) {
+        if !hyphen.is_hyphen() || rest.first().is_none_or(Token::is_blank) {
             return None;
         }
         lang.modifiers
@@ -1001,35 +1071,52 @@ fn with_note(mut reading: Reading, note: Note) -> Reading {
 
 /// Everything a whole input, or one "or" alternative, can be (N4, N8, N14).
 ///
-/// A date, a two-sided range, an open range or an EDTF token. It is never a
-/// range endpoint, so the single-expression grammar may read a span here.
+/// A before/after phrase, or anything such a phrase opens.
 fn parse_reading(
     tokens: &[Token<'_>],
     opts: Options,
     lang: &Lang,
 ) -> Result<Option<Reading>, TooManyReadings> {
-    if let Some(reading) = parse_single(tokens, opts, lang, false) {
-        return Ok(Some(reading));
-    }
     if let Some(reading) = parse_open(tokens, opts, lang)? {
         return Ok(Some(reading));
     }
-    parse_range(tokens, opts, lang)
+    parse_operand(tokens, opts, lang)
 }
 
 /// What a before/after phrase opens: a date or a two-sided range (N8).
 ///
+/// A date whose year has a sign after its month may be a range cut at that
+/// hyphen too, and each reading is reported, the sign's first (N4): "January
+/// -0500". Where it is no range, the sign is the one reading if it is written
+/// as a sign ("spring -0500"), and a guess if it is written as a separator
+/// ("spring-0500"). Any other text is a date or a range, never both.
+///
 /// It has no before/after arm, so a phrase inside another ("before before
-/// 1900") is outside the grammar, however many there are.
+/// 1900") is outside the grammar, however many there are. It is never a range
+/// endpoint, so the single-expression grammar may read a span here.
 fn parse_operand(
     tokens: &[Token<'_>],
     opts: Options,
     lang: &Lang,
 ) -> Result<Option<Reading>, TooManyReadings> {
-    parse_single(tokens, opts, lang, false).map_or_else(
-        || parse_range(tokens, opts, lang),
-        |reading| Ok(Some(reading)),
-    )
+    let Some(signed) = parse_single(tokens, opts, lang, false) else {
+        return parse_range(tokens, opts, lang);
+    };
+    // A sign with nothing before it separates nothing ("-0500 June").
+    let Some(sign) = tokens.iter().skip(1).find_map(Token::sign) else {
+        return Ok(Some(signed));
+    };
+    let Some(range) = parse_range(tokens, opts, lang)? else {
+        return Ok((sign == Sign::Apart).then_some(signed));
+    };
+    let mut all = Vec::new();
+    for (reading, role) in [(signed, "the year's sign"), (range, "a range separator")] {
+        for mut c in reading {
+            c.reading = format!("hyphen as {role}");
+            all.push(c);
+        }
+    }
+    Ok(Some(all))
 }
 
 /// The one way a construct reads its parts (N14, N16).
@@ -1444,7 +1531,7 @@ fn parse_range(
     let splits: Vec<Reading> = tokens
         .iter()
         .enumerate()
-        .filter(|(_, t)| t.kind == Kind::Hyphen)
+        .filter(|(_, t)| t.is_hyphen())
         .filter_map(|(at, _)| {
             let (left, [_, right @ ..]) = tokens.split_at_checked(at)? else {
                 return None;
