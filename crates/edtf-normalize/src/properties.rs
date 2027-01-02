@@ -382,7 +382,9 @@ impl OpenTemplate {
     /// its own tokens ([`keeps_tokens`]).
     ///
     /// A phrase written onto its operand ("pre-1850") is one token only there. A
-    /// hyphen written onto a year of three digits is no range sign ("185-").
+    /// hyphen written onto a year of three digits is no range sign ("185-"), and
+    /// a phrase after an operand may end one that the operand opens ("from 1985"
+    /// before "onwards"), which is a row of its own.
     fn keeps_tokens(&self, operand: &str, lang: &Lang) -> bool {
         let [before, after] = &self.around;
         let own = tokens_of(&[operand], lang);
@@ -397,7 +399,12 @@ impl OpenTemplate {
             .last()
             .and_then(Token::number)
             .is_some_and(|(digits, suffix)| digits.width == 3 && suffix.is_none());
-        !(three_digits && after.starts_with(HYPHENS)) && keeps_tokens(&self.parts(operand), lang)
+        let ends_frame = lang.open_frames.iter().any(|(frame, _)| {
+            let opens = |token: &Token<'_>| token.is_row(frame.before, Stops::EndIgnored);
+            before.is_empty() && self.phrase == frame.after.join(" ") && own.iter().any(opens)
+        });
+        let is_another = ends_frame || (three_digits && after.starts_with(HYPHENS));
+        !is_another && keeps_tokens(&self.parts(operand), lang)
     }
 }
 
@@ -1748,6 +1755,11 @@ fn is_period(reading: &Edtf) -> bool {
     }
 }
 
+/// Whether a reading is a period with no end.
+fn is_left_open(reading: &Edtf) -> bool {
+    matches!(reading, Edtf::Interval(period) if period.end() == IntervalEndpoint::Open)
+}
+
 /// What the ends of an operand's readings alone settle of a row's answer: a
 /// period is from the start, or to the end, as written; and a row that counts
 /// from a day is refused where the end it reads states no year (N8). "from" is
@@ -1881,11 +1893,17 @@ pub fn observe_open(operand: &str, options: Options) -> Option<Vec<OpenForm>> {
                 }
             }
             let input = template.parts(operand).concat();
-            let answer = Answer::of(&normalize_with(&input, options));
+            let given = normalize_with(&input, options);
+            let answer = Answer::of(&given);
             // "from" before a period can open that range: "from 1914 to 1918".
+            // A mark before its start is then the start's alone ("from circa
+            // 1914 to 1918"), so the range is told by the end it keeps.
             let is_range = template.meaning == Open::From
                 && values.iter().any(is_period)
-                && answer == Answer::Read(alone.clone());
+                && answer != refusal()
+                && !readings(&given)
+                    .iter()
+                    .any(|(value, _)| is_left_open(value));
             (!is_range).then_some(OpenForm {
                 input,
                 answer,
@@ -4745,9 +4763,27 @@ mod planted {
         let short = observe_open("185", en()).expect("a year is an operand");
         let signed = |input: &str| short.iter().any(|form| form.input == input);
         assert!(!signed("185-") && signed("185 -") && signed("185\u{2013}"));
+        // "onwards" ends the phrase that "from" opens.
+        let opened = observe_open("circa from 1985", en()).expect("the text has a reading");
+        check_open_composes(&opened);
+        let ended = |form: &OpenForm| form.input == "circa from 1985 onwards";
+        assert!(!opened.iter().any(ended));
+        assert_eq!(
+            Answer::of(&normalize_with("circa from 1985 onwards", en())),
+            read(&["1985~/.."])
+        );
         // The end of a period is written: "from" opens that range, or nothing.
         let period = observe_open("1914 to 1918", en()).expect("a period is an operand");
         assert!(period.iter().all(|form| form.input != "from 1914 to 1918"));
+        // The mark is the start's in that range, and the whole operand's alone.
+        let marked = observe_open("circa 1914 to 1918", en()).expect("a period is an operand");
+        check_open_composes(&marked);
+        let left_out = "from circa 1914 to 1918";
+        assert!(marked.iter().all(|form| form.input != left_out));
+        assert_eq!(
+            Answer::of(&normalize_with(left_out, en())),
+            read(&["1914~/1918"])
+        );
         let signs = period.iter().filter(|form| form.input.ends_with('-'));
         assert!(signs.clone().count() > 0 && signs.clone().all(|form| form.answer == refusal()));
     }
