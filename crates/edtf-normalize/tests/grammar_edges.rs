@@ -37,6 +37,18 @@ fn bc_years_beyond_the_edtf_year_range_fail_closed() {
     no_match("20000 BC");
 }
 
+/// The era of a date that hyphens join is its last number's, and a part
+/// with a solidus is no number (N3, N5).
+#[test]
+fn an_era_on_joined_numbers_is_on_the_last() {
+    ok("9-1989 BC", "-1988-09");
+    ok("1989-9 BC", "-1988-09");
+    ok("1985-04-1 BC", "-1984-04-01");
+    ok("1985-04 BC", "-1984-04");
+    no_match("1989 BC-9");
+    no_match("9-12/1989 BC");
+}
+
 #[test]
 fn era_qualified_non_years_fail_closed() {
     no_match("19th BC"); // era after something that is not a plain year
@@ -609,6 +621,9 @@ fn non_decade_years_with_a_decade_suffix_fail_closed() {
 fn era_years_outside_the_model_fail_closed() {
     no_match("0 AD"); // no year zero in era phrasing
     no_match("10000 AD"); // five digits only ever fit BC (astronomical -9999)
+    no_match("00500 AD");
+    ok("10000 BC", "-9999");
+    ok("June 10000 BC", "-9999-06");
 }
 
 // ---------------------------------------------------------------------------

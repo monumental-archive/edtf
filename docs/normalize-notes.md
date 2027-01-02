@@ -115,14 +115,47 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   `CenturyMask`, whose masking claim would be false for them). python-edtf
   emits `-01XX`, the same hundred years — recorded as a divergence.
 
-- **N3 — astronomical BC years:** EDTF/ISO 8601-2 uses astronomical
-  numbering: year 0 exists and is 1 BC. Year *b* BC = `-(b-1)`: "500 BC" →
-  `-0499`, "64 BCE" → `-0063`. Year markers may sit *before* the era phrase
-  ("44 г. до н. э.", the standard Russian textbook form) — trailing noise is
-  stripped again after the era splits off. python-edtf applies the offset to
-  centuries but *not* to years (its tests demand `c64 BCE` → `-0064~` yet
-  `2nd century bc` → `-01XX` = −199..−100) — the internal inconsistency is
-  recorded as an ism and its year outputs are not adopted.
+- **N3 — an era belongs to the year, and BC years are astronomical:**
+  EDTF/ISO 8601-2 uses astronomical numbering: year 0 exists and is 1 BC.
+  Year *b* BC = `-(b-1)`: "500 BC" → `-0499`, "64 BCE" → `-0063`, each noted
+  `AstronomicalYear`. **An era is read with the year wherever the year stands
+  in a date of any precision**: "June 500 BC" → `-0499-06`, "15 March 44 BC" →
+  `-0043-03-15`, "spring 500 BC" → `-0499-21`, "15 марта 44 г. до н. э." →
+  `-0043-03-15`. A date that its year opens takes it beside the year or at its
+  end: "500 BC June" and "500 June BC" are `-0499-06`. Year markers may sit
+  between the year and the era ("44 г. до н. э.", the standard Russian
+  textbook form). Every rule of a date holds: the calendar check ("30 February
+  44 BC" is an impossible date), a qualifier ("circa June 500 BC" →
+  `-0499-06~`), year inheritance (N16: "June-July 500 BC" →
+  `-0499-06/-0499-07`), and before and after (N8: "before June 500 BC" →
+  `[..-0499-05]`).
+  **A year of one to four digits is a year when an era is written beside it**,
+  as in "44 BC"; 10000 BC, which is `-9999`, is one too. Without an era a
+  two-digit year stays refused ("12 January 85", N5), since its century is
+  unknown, and in "12 January BC" the number is a day. In an all-numeric date
+  the era comes last and the year is the field it is without one (N5),
+  "1985/03/15 BC" → `-1984-03-15`, but the last of three fields is a year of
+  any width: "15/03/44 BC" → `-0043-03-15`. **Two numbers joined by a solidus
+  or a hyphen keep N5's rule, with an era or without: the year has four
+  digits.**
+  **An era may stand before the year where the language writes it so**; each
+  row of the table says whether its phrase may. In English the rows for AD
+  (`ad`, `a d`, `anno domini`) may: "AD 500" and "A.D. 500" are `0500`, and
+  "March 15, AD 44" is `0044-03-15`. It stands directly before a year that is
+  a word of its own, so "AD 12 January 500" and "AD 12/04/1985" are refused.
+  The BC, BCE and CE rows and every Russian row stand after only.
+  The lexer makes a year and the era beside it one token, with the language's
+  table, so every arm that reads a year reads its era and none has a rule for
+  one. An era after a century is N2's. The calendar of a day before 1582 is
+  not decided here: whether prose is Old Style is the question of #411, and no
+  day is converted, before year one or after it.
+  Recorded so it is not re-proposed: "BC" before the year is not written so,
+  and a row that allowed it would read a typing slip as a date; an era arm
+  beside each date arm would leave the next date form without one.
+  python-edtf applies the offset to centuries but *not* to years (its tests
+  demand `c64 BCE` → `-0064~` yet `2nd century bc` → `-01XX` = −199..−100) —
+  the internal inconsistency is recorded as an ism and its year outputs are
+  not adopted.
 
 - **N4 — elided end years:** in a hyphen range whose right side is two
   digits, the end year inherits the start's century: "1914-18" → `1914/1918`,
@@ -210,13 +243,13 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   it can be the end year of a range (N4): "0001-04-0012" is
   `0001-04/0012`, and "1985-04-0012", a reversed range, is refused as
   "1985-04 - 0012" is. Bare two-digit years
-  ("12/04/85", "90") are not adopted: the century is unknowable. A month
-  number and a four-digit year joined by a hyphen read as they do with a
-  solidus, in either order: "9-1989", "09-1989" and "1989-9" are
-  `1989-09`, as "9/1989" is. ISO 8601 writes the year first with a
-  two-digit month, so these are prose, not ISO. A shortened end year needs
-  two digits (N4), so "1914-9" has no range reading: it is `1914-09`. A
-  first field over 12 ("13-1989") or a two-digit year ("9-89") is refused.
+  ("12/04/85", "90") are not adopted without an era (N3): the century is
+  unknowable. A month number and a four-digit year joined by a hyphen read as
+  they do with a solidus, in either order: "9-1989", "09-1989" and "1989-9"
+  are `1989-09`, as "9/1989" is. ISO 8601 writes the year first with a
+  two-digit month, so these are prose, not ISO. A shortened end year needs two
+  digits (N4), so "1914-9" has no range reading: it is `1914-09`. A first
+  field over 12 ("13-1989") or a two-digit year ("9-89") is refused.
 
 - **N6 — decades:** "1980s"/"1980-е" → `198X`. Two forms are inherently
   ambiguous and reported as such: "**1900s**" is the 1900–1909 decade
@@ -581,7 +614,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   is reported once; letters beside a century word are a century exactly
   when they are a Roman numeral by its form (N15); and alternatives
   without a year take the one the others state, or the list is refused
-  when those do not state one year (N16). The proptest engine
+  when those do not state one year (N16); and a date with an era is that
+  date in the year the era gives, for every era phrase in each place it may
+  stand and every form of `year_forms`, the one list of the date forms that
+  hold a year (N3). The proptest engine
   (`src/properties/proptests.rs`) builds its atoms from every row of every
   language's tables and its compositions from every range pair, "or" word
   and before/after phrase, so a new row or language is covered without a

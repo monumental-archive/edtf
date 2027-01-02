@@ -277,11 +277,33 @@ fn day_num(t: &Token<'_>) -> Option<u8> {
     day_of(ordinal_digits(t)?)
 }
 
-/// Year token: 3–4 digits, nonzero.
+/// Year token: a number with its era, or else one of 3–4 digits, nonzero.
 fn year_num(t: &Token<'_>) -> Option<i64> {
+    if let Kind::InEra { fields, bc } = &t.kind {
+        let [year] = *fields.as_slice() else {
+            return None;
+        };
+        return year_in_era(year, *bc);
+    }
     plain(t)
         .filter(|digits| matches!(digits.width, 3 | 4) && digits.value >= 1)
         .map(|digits| i64::from(digits.value))
+}
+
+/// The astronomical year that `year` of an era is: 500 BC is -499 and
+/// 79 CE is 79. No era has a year 0 (N3).
+///
+/// Five digits are a year only before year one: 10000 BC is -9999.
+fn year_in_era(year: Digits, bc: bool) -> Option<i64> {
+    let value = i64::from(year.value);
+    if value < 1 || (year.width > 4 && !bc) {
+        return None;
+    }
+    if bc {
+        1_i64.checked_sub(value)
+    } else {
+        Some(value)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -475,13 +497,28 @@ where
 // ---------------------------------------------------------------------------
 // Eras
 
-/// Split a trailing era phrase ("bc", "до н. э.") off the token list.
-/// `true` = BC.
+/// Split a trailing era phrase ("bc", "до н. э.") off the token list:
+/// whether it is BC, and what precedes it.
+///
+/// It is a century's ("2nd century BC"), or that of a date that ends with a
+/// name ([`year_opens`]). The era beside a year is part of the year's token.
 fn split_era<'list, 'text>(
     tokens: &'list [Token<'text>],
     lang: &Lang,
 ) -> Option<(bool, &'list [Token<'text>])> {
-    trailing_row(tokens, lang.eras, Stops::Ignored)
+    trailing_row(tokens, lang.eras, Stops::Ignored).map(|(era, rest)| (era.bc, rest))
+}
+
+/// `tokens`, a date with an era after it, with the era on the year that opens
+/// it ("500 June BC"); nothing where no year does.
+///
+/// The year is one without its era: in "12 January BC" the number is a day.
+fn year_opens<'text>(tokens: &[Token<'text>], bc: bool) -> Option<Vec<Token<'text>>> {
+    let mut dated = tokens.to_vec();
+    let first = dated.first_mut()?;
+    year_num(first)?;
+    first.kind = first.in_era(bc)?;
+    Some(dated)
 }
 
 // ---------------------------------------------------------------------------
@@ -655,40 +692,59 @@ fn century_part_expr(span: Span, hundreds: u8, bc: bool) -> Option<(Expr, Vec<No
 // ---------------------------------------------------------------------------
 // Numeric tokens ("12/04/1985", "7/2008", "1985/4")
 
-/// A day-month-year triple as an expression, if the parts are a real date.
-fn dmy(day: Digits, month: Digits, year: Digits) -> Option<Expr> {
-    date_ymd(i64::from(year.value), month_of(month)?, day_of(day)?)
-}
-
-/// The numbers of an all-numeric date: a numeric token's fields, or the
-/// numbers and dates in digits that hyphens join ("9-1989", "1985-04-1").
-fn numeric_fields(word: &[Token<'_>]) -> Option<Vec<Digits>> {
+/// The numbers of an all-numeric date, and whether its era is BC where it
+/// has one: a numeric token's fields, or the numbers and dates in digits that
+/// hyphens join ("9-1989", "1985-04-1"), the last of them with the era.
+fn numeric_fields(word: &[Token<'_>]) -> Option<(Vec<Digits>, Option<bool>)> {
     if let [t] = word {
         if let Kind::Numeric { fields } = &t.kind {
-            return Some(fields.clone());
+            return Some((fields.clone(), None));
+        }
+        if let Kind::InEra { fields, bc } = &t.kind {
+            return Some((fields.clone(), Some(*bc)));
         }
     }
     let mut all = Vec::new();
+    let mut era = None;
     for part in word.split(|t| t.kind == Kind::Hyphen) {
-        let [t] = part else { return None };
+        let ([t], None) = (part, era) else {
+            return None;
+        };
         if let Kind::Date { fields } = &t.kind {
             all.extend_from_slice(fields.as_ref()?);
+        } else if let Kind::InEra { fields, bc } = &t.kind {
+            let [number] = *fields.as_slice() else {
+                return None;
+            };
+            all.push(number);
+            era = Some(*bc);
         } else {
             all.push(plain(t)?);
         }
     }
-    Some(all)
+    Some((all, era))
 }
 
 /// Read an all-numeric date, reporting every ordering it admits.
+///
+/// Its year is the field of four digits. With an era after it, the last of
+/// three fields is a year of any width. Of two fields the year has four
+/// digits, with an era or without (N3).
 fn numeric_date(word: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Reading> {
-    match *numeric_fields(word)?.as_slice() {
+    let (fields, era) = numeric_fields(word)?;
+    let year_of_era =
+        |year: Digits| era.map_or_else(|| Some(i64::from(year.value)), |bc| year_in_era(year, bc));
+    // A day-month-year triple, if the parts are a real date.
+    let dmy = |day: Digits, month: Digits, year: Digits| {
+        date_ymd(year_of_era(year)?, month_of(month)?, day_of(day)?)
+    };
+    match *fields.as_slice() {
         // Year first is order-unambiguous: 1985/04/12.
         [year, month, day] if year.width == 4 => {
             Some(one(dmy(day, month, year)?, vec![Note::NumericUnambiguous]))
         }
         // Two fields then a 4-digit year: the DMY/MDY minefield (N5).
-        [first, second, year] if year.width == 4 => {
+        [first, second, year] if year.width == 4 || era.is_some() => {
             let day_first = dmy(first, second, year);
             let month_first = dmy(second, first, year);
             match (first.value > 12, second.value > 12) {
@@ -731,7 +787,7 @@ fn numeric_date(word: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Readin
         // Month and year, either way round: 7/2008, 04.1985, 1985/4, 1985-4
         // (a full "1985-04" is an EDTF token, read before the prose arms).
         [month, year] | [year, month] if year.width == 4 => Some(one(
-            date_ym(i64::from(year.value), month_of(month)?)?,
+            date_ym(year_of_era(year)?, month_of(month)?)?,
             Vec::new(),
         )),
         _ => None,
@@ -744,10 +800,6 @@ fn numeric_date(word: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Readin
 /// Match one date-ish expression: the atom reader every construct reads its
 /// parts through. `in_range` suppresses span-producing forms (century
 /// parts) so range endpoints stay dates (N1 scope).
-#[expect(
-    clippy::too_many_lines,
-    reason = "the ordered arms ARE the grammar (N11); order carries meaning"
-)]
 fn parse_single(
     tokens: &[Token<'_>],
     opts: Options,
@@ -767,9 +819,8 @@ fn parse_single(
         return Some(one(Expr::from(written.value.clone()), vec![note]));
     }
 
-    // Trailing era phrase, if any ("500 bc", "xix век до н. э."). A year
-    // marker may sit BEFORE it ("44 г. до н. э."), so trailing noise is
-    // stripped again now that the era is off (N3 scope).
+    // An era phrase after what is no year ("xix век до н. э."). Trailing
+    // noise is stripped again now that the era is off.
     let (era, before_era) =
         split_era(tokens, lang).map_or((None, tokens), |(bc, rest)| (Some(bc), rest));
     let core = trim_trailing(before_era, lang.noise_trailing);
@@ -811,22 +862,35 @@ fn parse_single(
         return Some(one(expr, notes));
     }
 
-    // Era-qualified plain year: "500 bc" → -0499, "79 ce" → 0079 (N3).
-    if era.is_some() {
-        let [t] = core else { return None };
-        let digits = plain(t).filter(|digits| digits.value >= 1)?;
-        if digits.width > if bc { 5 } else { 4 } {
-            return None;
+    // Any other era is a date's (N3).
+    let opened;
+    let date = match era {
+        Some(after) => {
+            opened = year_opens(core, after)?;
+            opened.as_slice()
         }
-        let v = i64::from(digits.value);
-        let (year, notes) = if bc {
-            (1_i64.checked_sub(v)?, vec![Note::AstronomicalYear])
-        } else {
-            (v, Vec::new())
-        };
-        return Some(one(Expr::Date(date_y(year)?), notes));
-    }
+        None => core,
+    };
+    let reading = parse_date(date, opts, lang)?;
+    let counted_back = |t: &Token<'_>| {
+        matches!(
+            t.kind,
+            Kind::InEra {
+                bc: true,
+                fields: _
+            }
+        )
+    };
+    Some(if date.iter().any(counted_back) {
+        with_note(reading, Note::AstronomicalYear)
+    } else {
+        reading
+    })
+}
 
+/// Match a decade, a month or a date, its year in the era it has: no arm
+/// here knows of eras (N3).
+fn parse_date(core: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Reading> {
     // Decade of an explicit century: "60-е годы XIX века" → 186X (N6).
     if let Some((decade, rest)) = first_word(core) {
         if let Some(DecadeParse::Bare(tens)) = decade_tok(decade) {
@@ -841,7 +905,7 @@ fn parse_single(
         }
     }
 
-    match *core_words.as_slice() {
+    match *few_words(core).as_slice() {
         [[t]] => {
             if let Some(y) = year_num(t) {
                 return Some(one(Expr::Date(date_y(y)?), Vec::new()));

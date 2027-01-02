@@ -42,6 +42,10 @@
 //! 11. Alternatives without a year take the one the others state, and the
 //!     list is refused when those do not state one year
 //!     ([`check_shared_year`], N16).
+//! 12. An era belongs to the year of any date: each date form with an era
+//!     is that form's date in the year the era gives ([`check_era`], N3).
+
+use core::iter;
 
 use alloc::{
     format,
@@ -62,7 +66,7 @@ use crate::{
         DASHES, HYPHENS, Kind, Stops, Token, edtf, first_word, last_word, lex, trimmed, words,
     },
     normalize_with,
-    tables::{Lang, Open, lang_for},
+    tables::{Era, Lang, Open, lang_for},
 };
 
 #[cfg(test)]
@@ -407,6 +411,19 @@ fn suffixed_centuries(suffix: &str) -> Vec<String> {
         .collect()
 }
 
+/// A year with each era phrase, in each place the phrase may stand (N3).
+fn era_inputs(eras: &[(&[&str], Era)]) -> Vec<RowInputs> {
+    eras.iter()
+        .map(|&(words, era)| {
+            let row = words.join(" ");
+            let after = format!("500 {row}");
+            let before = era.leads.then(|| format!("{row} 500"));
+            let inputs = iter::once(after).chain(before).collect();
+            RowInputs { row, inputs }
+        })
+        .collect()
+}
+
 /// Inputs from every row of every table of `language`, at least one a row,
 /// and one from every range sign. The language reads each, but for an
 /// explicit "no date" (N12).
@@ -482,9 +499,7 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
         row_inputs(explicit_no_date.iter().map(|row| row.join(" ")), |phrase| {
             vec![phrase.into()]
         }),
-        row_inputs(eras.iter().map(|row| row.0.join(" ")), |era| {
-            vec![format!("500 {era}")]
-        }),
+        era_inputs(eras),
         row_inputs(century_words.iter().copied(), |word| {
             vec![format!("19 {word}")]
         }),
@@ -513,6 +528,81 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
         ranges.collect(),
     ]
     .concat()
+}
+
+/// How a date form finds its year.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum YearPlace {
+    /// It is a word of its own: "15 March 1985", "1985 June".
+    Word,
+    /// It is the last of three numbers: "15/03/1985".
+    LastNumber,
+    /// Its four digits alone tell it from the other numbers: "1985/03/15",
+    /// "3/1985".
+    FourDigits,
+}
+
+/// A date form the engine builds with a year: the text on each side of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct YearForm {
+    /// What stands before the year, the space between them included.
+    pub before: String,
+    /// How the year is found.
+    pub place: YearPlace,
+    /// What stands after the year, the space between them included.
+    pub after: String,
+}
+
+impl YearForm {
+    /// The form with `year` in the place of its year.
+    #[must_use = "this only writes the form: the normaliser does not read it here"]
+    pub fn with(&self, year: &str) -> String {
+        format!("{}{year}{}", self.before, self.after)
+    }
+}
+
+/// The one list of the date forms the engine builds with a year, on the
+/// `day`th of a month: the year alone, beside each month and season of the
+/// language, beside each month and a day, and in digits alone.
+///
+/// An arm of the engine that reads a year has its forms here, and every rule
+/// over the year of a date takes them from here.
+#[must_use = "this only writes the forms: none is read by the normaliser here"]
+pub fn year_forms(language: Language, day: u8) -> Vec<YearForm> {
+    let lang = lang_for(language);
+    let form = |before: String, place, after: String| YearForm {
+        before,
+        place,
+        after,
+    };
+    let word = |before, after| form(before, YearPlace::Word, after);
+    let mut forms = vec![word(String::new(), String::new())];
+    for &(name, _) in lang.months.iter().chain(lang.seasons) {
+        forms.push(word(format!("{name} "), String::new()));
+        forms.push(word(String::new(), format!(" {name}")));
+    }
+    let ordinals = lang.ordinal_suffixes.iter().copied();
+    for (suffix, &(month, _)) in iter::once("").chain(ordinals).cycle().zip(lang.months) {
+        forms.push(word(format!("{day}{suffix} {month} "), String::new()));
+        forms.push(word(format!("{month} {day}{suffix}, "), String::new()));
+    }
+    for sign in ["/", ".", "-"] {
+        let last = format!("{day}{sign}03{sign}");
+        forms.push(form(last, YearPlace::LastNumber, String::new()));
+        for month in ["3", "03"] {
+            let before = format!("{month}{sign}");
+            forms.push(form(before, YearPlace::FourDigits, String::new()));
+            for after in [
+                format!("{sign}{month}"),
+                format!("{sign}{month}{sign}{day}"),
+            ] {
+                forms.push(form(String::new(), YearPlace::FourDigits, after));
+            }
+        }
+    }
+    forms
 }
 
 /// How loosely a word of a composition binds, tightest first: "or" lists
@@ -1622,6 +1712,101 @@ pub fn check_shared_year(observation: &SharedYearObservation) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 12. An era belongs to the year of any date (N3)
+
+/// A date form with an era, in each place the era may stand.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct EraObservation {
+    /// What each is to give: what the form gives without an era, in the year
+    /// the era gives.
+    pub expected: Answer,
+    /// Each text with the era, read.
+    pub forms: Forms,
+}
+
+/// `form` with `year` and the era phrase `era`, in each place the era may
+/// stand: at the end of the date, and beside the year, past each year marker.
+///
+/// A year of less than four digits is one only with the era beside it: in
+/// "12 January BC" the number is a day.
+fn era_texts(form: &YearForm, year: u16, era: &(&[&str], Era), lang: &Lang) -> Vec<String> {
+    let phrase = era.0.join(" ");
+    let short = format!("{year}");
+    let mut texts = vec![format!("{} {phrase}", form.with(&format!("{year:04}")))];
+    if form.place == YearPlace::LastNumber {
+        texts.push(format!("{} {phrase}", form.with(&short)));
+    }
+    if form.place == YearPlace::Word {
+        texts.push(form.with(&format!("{short} {phrase}")));
+        for marker in lang.noise_trailing {
+            texts.push(form.with(&format!("{short} {marker}. {phrase}")));
+        }
+        if era.1.leads {
+            texts.push(form.with(&format!("{phrase} {short}")));
+        }
+    }
+    texts
+}
+
+/// What `form` gives without an era, each reading in `year`, which no reading
+/// is out of: `None` where one is not a date.
+fn in_year(form: &YearForm, year: i64, options: Options) -> Option<Answer> {
+    let readings = readings(&normalize_with(&form.with("1985"), options));
+    let moved = |(value, _): (Edtf, Vec<Note>)| {
+        let Edtf::Date(date) = value else {
+            return None;
+        };
+        let stated = Year::from_value(year).ok()?;
+        let moved = Date::new(stated, date.month(), date.day()).ok()?;
+        Some(Edtf::Date(moved).to_string())
+    };
+    Some(Answer::Read(
+        readings.into_iter().map(moved).collect::<Option<_>>()?,
+    ))
+}
+
+/// `form` with `year` of each era of the language's table, in each place the
+/// era may stand, read beside what the form gives without one.
+///
+/// `year` is at least 1: no era has a year 0.
+#[must_use = "an observation asserts nothing until `check_era` is given it"]
+pub fn observe_era(form: &YearForm, year: u16, options: Options) -> Vec<EraObservation> {
+    let lang = lang_for(options.language);
+    lang.eras
+        .iter()
+        .filter_map(|row| {
+            let stated = i64::from(year);
+            let astronomical = if row.1.bc {
+                1_i64.checked_sub(stated)?
+            } else {
+                stated
+            };
+            Some(EraObservation {
+                expected: in_year(form, astronomical, options)?,
+                forms: observe_all(era_texts(form, year, row, lang), options),
+            })
+        })
+        .collect()
+}
+
+/// Rule 12: a date with an era is the date of the year that the era gives.
+///
+/// # Panics
+///
+/// When a form gives anything else.
+pub fn check_era(observations: &[EraObservation]) {
+    for observation in observations {
+        for (input, answer) in &observation.forms {
+            assert_eq!(
+                *answer, observation.expected,
+                "the era is not the year's: {input:?}"
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod planted {
     //! Each check's assertions, pinned: one fabricated bad observation per
@@ -1654,6 +1839,94 @@ mod planted {
 
     // -----------------------------------------------------------------------
     // The observations observe
+
+    #[test]
+    fn every_date_form_is_read_with_a_year() {
+        for options in [en(), ru()] {
+            for day in [1, 15, 28] {
+                for form in year_forms(options.language, day) {
+                    let input = form.with("1985");
+                    let values = observe_values(&input, options);
+                    assert_ne!(values, [], "{input:?}");
+                    for value in values {
+                        assert!(
+                            matches!(value, Edtf::Date(date) if date.year().exact() == Some(1985)),
+                            "{input:?} is {value:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// The form that writes its year between `before` and `after`.
+    fn year_form(before: &str, place: YearPlace, after: &str) -> YearForm {
+        YearForm {
+            before: String::from(before),
+            place,
+            after: String::from(after),
+        }
+    }
+
+    #[test]
+    fn an_era_is_written_in_each_place_it_may_stand() {
+        let russian = lang_for(Language::Russian);
+        let texts = |form: &YearForm, leads| {
+            let lang = lang_for(Language::English);
+            era_texts(form, 44, &(&["a", "d"], Era { bc: false, leads }), lang)
+        };
+        let june = year_form("", YearPlace::Word, " june");
+        assert_eq!(
+            texts(&june, true),
+            ["0044 june a d", "44 a d june", "a d 44 june"]
+        );
+        assert_eq!(texts(&june, false), ["0044 june a d", "44 a d june"]);
+        let last = year_form("15/03/", YearPlace::LastNumber, "");
+        assert_eq!(texts(&last, true), ["15/03/0044 a d", "15/03/44 a d"]);
+        let digits = year_form("", YearPlace::FourDigits, "/3");
+        assert_eq!(texts(&digits, true), ["0044/3 a d"]);
+        let era = (
+            &["\u{43d}\u{44d}"][..],
+            Era {
+                bc: false,
+                leads: false,
+            },
+        );
+        let marked = era_texts(&year_form("", YearPlace::Word, ""), 44, &era, russian);
+        assert!(marked.contains(&String::from("44 \u{433}. \u{43d}\u{44d}")));
+    }
+
+    #[test]
+    fn a_date_with_an_era_is_observed_with_the_year_it_should_give() {
+        let form = year_form("15 march ", YearPlace::Word, "");
+        let observed = observe_era(&form, 44, en());
+        assert_eq!(observed.len(), lang_for(Language::English).eras.len());
+        for (input, expected) in [
+            ("15 march 44 bc", "-0043-03-15"),
+            ("15 march 44 ce", "0044-03-15"),
+            ("15 march ad 44", "0044-03-15"),
+        ] {
+            let answered = (String::from(input), read(&[expected]));
+            assert!(
+                observed
+                    .iter()
+                    .any(|one| one.expected == answered.1 && one.forms.contains(&answered)),
+                "{input:?}"
+            );
+        }
+        // Both orders of a numeric date move to the era's year.
+        let numeric = observe_era(&year_form("4/3/", YearPlace::LastNumber, ""), 44, en());
+        assert!(
+            numeric
+                .iter()
+                .any(|one| one.expected == read(&["-0043-03-04", "-0043-04-03"]))
+        );
+        // A form that gives no date has no year to compare.
+        assert_eq!(
+            observe_era(&year_form("before ", YearPlace::Word, ""), 44, en()),
+            []
+        );
+    }
 
     #[test]
     fn every_language_is_listed() {
@@ -1931,8 +2204,8 @@ mod planted {
                 "\u{434}\u{43e} 44 \u{434}\u{43e} \u{43d}. \u{44d}.",
                 Language::Russian
             ),
-            [range, None, None],
-            "a word of both tables has the tighter level, and an era is one word"
+            [range, None],
+            "a word of both tables has the tighter level, and a year with its era is one word"
         );
     }
 
@@ -2533,6 +2806,15 @@ mod planted {
             expected: Answer::Refused(NoMatchReason::OutOfGrammar),
             forms: vec![(String::from("1000 or june or 0957"), answer)],
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "the era is not the year's: \"june 500 bc\"")]
+    fn a_date_in_another_year_than_its_eras_fails() {
+        check_era(&[EraObservation {
+            expected: read(&["-0499-06"]),
+            forms: vec![(String::from("june 500 bc"), read(&["0500-06"]))],
+        }]);
     }
 
     #[test]
