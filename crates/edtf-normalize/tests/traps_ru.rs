@@ -555,6 +555,17 @@ fn a_hyphen_number_suffix_is_not_the_end_of_a_date_unit() {
     ok("1000-1980-е", "1000/198X", 1);
 }
 
+/// N5, N10: the day after a year and a month's name, and a symbol in round
+/// brackets, are no language's.
+#[test]
+fn a_year_first_and_a_bracketed_symbol_are_read() {
+    ok("1940 января 12", "1940-01-12", 0);
+    ok("500 июня 12 до н. э.", "-0499-06-12", 1);
+    ok("XIX в. (?)", "18XX?", 1);
+    ok("1980-е(?)", "198X?", 1);
+    ok("1980-е(?)-1990", "198X?/1990", 1);
+}
+
 /// N21: the digits of a time of day are no language's. Its words, and those of
 /// the parts of a year and of a clause about a date's parts, are the table's.
 #[test]

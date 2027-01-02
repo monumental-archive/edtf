@@ -41,6 +41,7 @@
 {"lang":"en","input":"12 february 1985","out":[{"edtf":"1985-02-12","level":0,"notes":[]}]}
 {"lang":"en","input":"12 jan 1985","out":[{"edtf":"1985-01-12","level":0,"notes":[]}]}
 {"lang":"en","input":"12 january 1985","out":[{"edtf":"1985-01-12","level":0,"notes":[]}]}
+{"lang":"en","input":"12 january of 1985","out":[{"edtf":"1985-01-12","level":0,"notes":[]}]}
 {"lang":"en","input":"12 jul 1985","out":[{"edtf":"1985-07-12","level":0,"notes":[]}]}
 {"lang":"en","input":"12 july 1985","out":[{"edtf":"1985-07-12","level":0,"notes":[]}]}
 {"lang":"en","input":"12 jun 1985","out":[{"edtf":"1985-06-12","level":0,"notes":[]}]}
@@ -60,6 +61,7 @@
 {"lang":"en","input":"12 september 1985","out":[{"edtf":"1985-09-12","level":0,"notes":[]}]}
 {"lang":"en","input":"12,500-10,000 BC","out":[{"edtf":"Y-12499/-9999","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"12-13 January 1940","out":[{"edtf":"1940-01-12/1940-01-13","level":0,"notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
+{"lang":"en","input":"12-13 January of 1940","out":[{"edtf":"1940-01-12/1940-01-13","level":0,"notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
 {"lang":"en","input":"12-13 January or 15 February 1940","out":[{"edtf":"[1940-01-12/1940-01-13,1940-02-15]","level":2,"notes":[{"name":"endpointYearDistributed","decision":"N16"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"12-13 January","out":[{"edtf":"XXXX-01-12/XXXX-01-13","level":2,"notes":[{"name":"missingYearMasked","decision":"N9"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"en","input":"12-15 January 5 BC","out":[{"edtf":"-0004-01-12/-0004-01-15","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"endpointYearDistributed","decision":"N16"},{"name":"astronomicalYear","decision":"N3"}]}]}
@@ -75,6 +77,7 @@
 {"lang":"en","input":"1270 CE","out":[{"edtf":"1270","level":0,"notes":[]}]}
 {"lang":"en","input":"12th of April 1985","out":[{"edtf":"1985-04-12","level":0,"notes":[]}]}
 {"lang":"en","input":"12th of April to 15th of May 1985","out":[{"edtf":"1985-04-12/1985-05-15","level":0,"notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
+{"lang":"en","input":"12th of June of 1940","out":[{"edtf":"1940-06-12","level":0,"notes":[]}]}
 {"lang":"en","input":"12th-13th January 1940","out":[{"edtf":"1940-01-12/1940-01-13","level":0,"notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
 {"lang":"en","input":"13/04/1985 - 15/04/1985","out":[{"edtf":"1985-04-13/1985-04-15","level":0,"notes":[{"name":"numericUnambiguous","decision":"N5"},{"name":"numericUnambiguous","decision":"N5"}]}]}
 {"lang":"en","input":"15 March 44 BC","out":[{"edtf":"-0043-03-15","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
@@ -83,6 +86,9 @@
 {"lang":"en","input":"1670..1673","out":[{"edtf":"1670..1673","level":2,"notes":[{"name":"alreadyValidEdtf","decision":null}]}]}
 {"lang":"en","input":"17 CE","out":[{"edtf":"0017","level":0,"notes":[]}]}
 {"lang":"en","input":"1800s","out":[{"edtf":"180X","level":1,"reading":"decade (180X)","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"18XX","level":1,"reading":"century (18XX)","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
+{"lang":"en","input":"1850 (%)","out":[{"edtf":"1850%","level":1,"notes":[]}]}
+{"lang":"en","input":"1850 (?)","out":[{"edtf":"1850?","level":1,"notes":[]}]}
+{"lang":"en","input":"1850(~)","out":[{"edtf":"1850~","level":1,"notes":[]}]}
 {"lang":"en","input":"1851-1852","out":[{"edtf":"1851/1852","level":0,"notes":[]}]}
 {"lang":"en","input":"1851-52","out":[{"edtf":"1851/1852","level":0,"notes":[{"name":"elidedEndYear","decision":"N4"}]}]}
 {"lang":"en","input":"1852 - 1860","out":[{"edtf":"1852/1860","level":0,"notes":[]}]}
@@ -99,15 +105,18 @@
 {"lang":"en","input":"1862 guess","out":[{"edtf":"1862?","level":1,"notes":[]}]}
 {"lang":"en","input":"1862 maybe","out":[{"edtf":"1862?","level":1,"notes":[]}]}
 {"lang":"en","input":"1863 or ..1850","out":[{"edtf":"[1863,..1850]","level":2,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
+{"lang":"en","input":"1863 or 1864 (?)","out":[{"edtf":"[1863?,1864?]","level":2,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"1863 or 1864","out":[{"edtf":"[1863,1864]","level":2,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"1864 or 1866","out":[{"edtf":"[1864,1866]","level":2,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"1868-1871?","out":[{"edtf":"1868?/1871?","level":1,"notes":[{"name":"qualifierDistributed","decision":"N10"}]}]}
 {"lang":"en","input":"1869-70","out":[{"edtf":"1869/1870","level":0,"notes":[{"name":"elidedEndYear","decision":"N4"}]}]}
 {"lang":"en","input":"19 c","out":[{"edtf":"18XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"en","input":"19 cent","out":[{"edtf":"18XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"19 centuries","out":[{"edtf":"18XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"19 century","out":[{"edtf":"18XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"1904-5","out":[{"edtf":"1904-05","level":0,"reading":"month 5","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1904/1905","level":0,"reading":"year range 1904/1905","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
 {"lang":"en","input":"1904–5","out":[{"edtf":"1904-05","level":0,"reading":"month 5","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1904/1905","level":0,"reading":"year range 1904/1905","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
+{"lang":"en","input":"1910 January 12-13","out":[{"edtf":"1910-01-12/1910-01-13","level":0,"notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
 {"lang":"en","input":"1910-30","out":[{"edtf":"1910-30","level":2,"reading":"sub-year code 30 (sub-year grouping)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1910/1930","level":0,"reading":"year range 1910/1930","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
 {"lang":"en","input":"1911 - 12","out":[{"edtf":"1911-12","level":0,"reading":"month 12","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1911/1912","level":0,"reading":"year range 1911/1912","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
 {"lang":"en","input":"1911 – circa 12","out":[{"edtf":"1911-~12","level":2,"reading":"month 12","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1911/1912~","level":1,"reading":"year range 1911/1912","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
@@ -139,10 +148,12 @@
 {"lang":"en","input":"1914-18","out":[{"edtf":"1914/1918","level":0,"notes":[{"name":"elidedEndYear","decision":"N4"}]}]}
 {"lang":"en","input":"1914-1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"en","input":"1914-21","out":[{"edtf":"1914-21","level":1,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1914/1921","level":0,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
+{"lang":"en","input":"1914-21(?)","out":[{"edtf":"1914-21?","level":1,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1914?/1921?","level":1,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"},{"name":"qualifierDistributed","decision":"N10"}]}]}
 {"lang":"en","input":"1914-21, the year uncertain","out":[{"edtf":"1914?-21","level":2,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1914/1921?","level":1,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
 {"lang":"en","input":"1914-21? at the earliest","out":[{"edtf":"[1914-21?..]","level":2,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"},{"name":"beforeAfter","decision":"N8"}]},{"edtf":"[1914?..]","level":2,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"},{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"1914-21?","out":[{"edtf":"1914-21?","level":1,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1914?/1921?","level":1,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"},{"name":"qualifierDistributed","decision":"N10"}]}]}
 {"lang":"en","input":"1914/1918 or 1914/1918","out":[{"edtf":"1914/1918","level":0,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
+{"lang":"en","input":"1914/1918(~)","out":[{"edtf":"1914~/1918~","level":1,"notes":[{"name":"qualifierDistributed","decision":"N10"}]}]}
 {"lang":"en","input":"1914‐1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"en","input":"1914‑1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"en","input":"1914‒1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
@@ -154,6 +165,7 @@
 {"lang":"en","input":"1914－1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"en","input":"1920s -early 1930s","out":[{"edtf":"192X/193X","level":1,"notes":[{"name":"modifierDropped","decision":"N1"}]}]}
 {"lang":"en","input":"1939/40","out":[{"edtf":"1939/1940","level":0,"reading":"year range 1939/1940","notes":[{"name":"elidedEndYear","decision":"N4"}]},{"edtf":"[1939,1940]","level":2,"reading":"solidus as \"or\"","notes":[{"name":"orAlternatives","decision":"N14"},{"name":"elidedEndYear","decision":"N4"}]}]}
+{"lang":"en","input":"1940 January 12","out":[{"edtf":"1940-01-12","level":0,"notes":[]}]}
 {"lang":"en","input":"1960 and 1961 and April 1962","out":[{"edtf":"{1960,1961,1962-04}","level":2,"notes":[{"name":"andMembers","decision":"N14"}]}]}
 {"lang":"en","input":"1980's","out":[{"edtf":"198X","level":1,"notes":[]}]}
 {"lang":"en","input":"1980s","out":[{"edtf":"198X","level":1,"notes":[]}]}
@@ -193,6 +205,7 @@
 {"lang":"en","input":"19c","out":[{"edtf":"18XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"19c?","out":[{"edtf":"18XX?","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"19th and 20th century","out":[{"edtf":"{18XX,19XX}","level":2,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"andMembers","decision":"N14"}]}]}
+{"lang":"en","input":"19th cent.","out":[{"edtf":"18XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"19th century","out":[{"edtf":"18XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"19th century?","out":[{"edtf":"18XX?","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"19th or 20th century","out":[{"edtf":"[18XX,19XX]","level":2,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"orAlternatives","decision":"N14"}]}]}
@@ -222,6 +235,7 @@
 {"lang":"en","input":"2nd quarter 19 century","out":[{"edtf":"[1825..1849]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
 {"lang":"en","input":"2nd quarter 1985","out":[{"edtf":"1985-34","level":2,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
 {"lang":"en","input":"2nd quarter","out":[{"edtf":"XXXX-34","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
+{"lang":"en","input":"2nd-3rd cent.","out":[{"edtf":"01XX/02XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"31/12/1985","out":[{"edtf":"1985-12-31","level":0,"notes":[{"name":"numericUnambiguous","decision":"N5"}]}]}
 {"lang":"en","input":"3rd quarter 19 century","out":[{"edtf":"[1850..1874]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
 {"lang":"en","input":"3rd quarter 1985","out":[{"edtf":"1985-35","level":2,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
@@ -233,9 +247,11 @@
 {"lang":"en","input":"4th quarter","out":[{"edtf":"XXXX-36","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"en","input":"5/1/1972 - 6/2/1972","out":[{"edtf":"1972-01-05/1972-02-06","level":0,"reading":"day-month-year to day-month-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5"},{"name":"numericOrderAmbiguous","decision":"N5"}]},{"edtf":"1972-05-01/1972-06-02","level":0,"reading":"month-day-year to month-day-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5"},{"name":"numericOrderAmbiguous","decision":"N5"}]}]}
 {"lang":"en","input":"5/1/1972 or 6/2/1980","out":[{"edtf":"[1972-01-05,1980-02-06]","level":2,"reading":"day-month-year or day-month-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5"},{"name":"orAlternatives","decision":"N14"}]},{"edtf":"[1972-05-01,1980-06-02]","level":2,"reading":"month-day-year or month-day-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5"},{"name":"orAlternatives","decision":"N14"}]}]}
+{"lang":"en","input":"500 April 30 - 490 BC","out":[{"edtf":"-0499-04-30/-0489","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"500 BC June","out":[{"edtf":"-0499-06","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"500 BC or 490","out":[{"edtf":"[-0499,0490]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"500 BC to 400","out":[{"edtf":"-0499/0400","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
+{"lang":"en","input":"500 January 12 BC","out":[{"edtf":"-0499-01-12","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"500 June BC","out":[{"edtf":"-0499-06","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"500 a d","out":[{"edtf":"0500","level":0,"notes":[]}]}
 {"lang":"en","input":"500 ad","out":[{"edtf":"0500","level":0,"notes":[]}]}
@@ -253,6 +269,7 @@
 {"lang":"en","input":"5th century BC to 3rd century BC","out":[{"edtf":"-04XX/-02XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"astronomicalYear","decision":"N3"},{"name":"centuryMask","decision":"N2"},{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"5th or 4th century BC","out":[{"edtf":"[-04XX,-03XX]","level":2,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"7/2008","out":[{"edtf":"2008-07","level":0,"notes":[]}]}
+{"lang":"en","input":"80's of 19 century","out":[{"edtf":"188X","level":1,"notes":[{"name":"decadeOfCentury","decision":"N6"}]}]}
 {"lang":"en","input":"80's","out":[{"edtf":"188X","level":1,"reading":"the 1880s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"198X","level":1,"reading":"the 1980s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
 {"lang":"en","input":"80s 19th century","out":[{"edtf":"188X","level":1,"notes":[{"name":"decadeOfCentury","decision":"N6"}]}]}
 {"lang":"en","input":"80s","out":[{"edtf":"188X","level":1,"reading":"the 1880s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"198X","level":1,"reading":"the 1980s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
@@ -295,6 +312,7 @@
 {"lang":"en","input":"June 500 BC","out":[{"edtf":"-0499-06","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"June 500 or July 490 BC","out":[{"edtf":"[-0499-06,-0489-07]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"June and July 1940","out":[{"edtf":"{1940-06,1940-07}","level":2,"notes":[{"name":"endpointYearDistributed","decision":"N16"},{"name":"andMembers","decision":"N14"}]}]}
+{"lang":"en","input":"June of 1940","out":[{"edtf":"1940-06","level":0,"notes":[]}]}
 {"lang":"en","input":"June or 1914-1918","out":[{"edtf":"[XXXX-06,1914/1918]","level":2,"notes":[{"name":"missingYearMasked","decision":"N9"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"June or July-September 1940","out":[{"edtf":"[1940-06,1940-07/1940-09]","level":2,"notes":[{"name":"endpointYearDistributed","decision":"N16"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"June or Y17000","out":[{"edtf":"[Y17000-06,Y17000]","level":2,"notes":[{"name":"endpointYearDistributed","decision":"N16"},{"name":"orAlternatives","decision":"N14"}]}]}
@@ -540,6 +558,7 @@
 {"lang":"en","input":"in 1985","out":[{"edtf":"1985","level":0,"notes":[]}]}
 {"lang":"en","input":"jan 1985","out":[{"edtf":"1985-01","level":0,"notes":[]}]}
 {"lang":"en","input":"january 1985","out":[{"edtf":"1985-01","level":0,"notes":[]}]}
+{"lang":"en","input":"january of 1985","out":[{"edtf":"1985-01","level":0,"notes":[]}]}
 {"lang":"en","input":"jul 1985","out":[{"edtf":"1985-07","level":0,"notes":[]}]}
 {"lang":"en","input":"july 1985","out":[{"edtf":"1985-07","level":0,"notes":[]}]}
 {"lang":"en","input":"jun 1985","out":[{"edtf":"1985-06","level":0,"notes":[]}]}
@@ -676,8 +695,11 @@
 {"lang":"en","input":"summer 1985","out":[{"edtf":"1985-22","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
 {"lang":"en","input":"summer","out":[{"edtf":"XXXX-22","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"en","input":"tenth century","out":[{"edtf":"09XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"en","input":"the 00s of the 20th century","out":[{"edtf":"190X","level":1,"notes":[{"name":"decadeOfCentury","decision":"N6"}]}]}
 {"lang":"en","input":"the 1985","out":[{"edtf":"1985","level":0,"notes":[]}]}
 {"lang":"en","input":"the 500s","out":[{"edtf":"050X","level":1,"reading":"decade (050X)","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"05XX","level":1,"reading":"century (05XX)","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
+{"lang":"en","input":"the 80s of the 19th century","out":[{"edtf":"188X","level":1,"notes":[{"name":"decadeOfCentury","decision":"N6"}]}]}
+{"lang":"en","input":"the 80s or 90s of the 19th century","out":[{"edtf":"[188X,189X]","level":2,"notes":[{"name":"decadeOfCentury","decision":"N6"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"the 80s","options":{"defaultCentury":1900},"out":[{"edtf":"198X","level":1,"notes":[{"name":"defaultCenturyApplied","decision":"N6"}]}]}
 {"lang":"en","input":"the 980s","out":[{"edtf":"098X","level":1,"notes":[]}]}
 {"lang":"en","input":"the century 1900 to 1999","out":[{"edtf":"19XX","level":1,"notes":[]}]}
@@ -688,6 +710,7 @@
 {"lang":"en","input":"the first half of the 19th century","out":[{"edtf":"[1800..1849]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
 {"lang":"en","input":"the first quarter of 1939","out":[{"edtf":"1939-33","level":2,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
 {"lang":"en","input":"the millennium 1000 to 1999","out":[{"edtf":"1XXX","level":2,"notes":[]}]}
+{"lang":"en","input":"the summer of 1940","out":[{"edtf":"1940-22","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
 {"lang":"en","input":"the year 170,000,000 BC","out":[{"edtf":"Y-169999999","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"the year 170,000,000","out":[{"edtf":"Y170000000","level":1,"notes":[]}]}
 {"lang":"en","input":"the year 170000000","out":[{"edtf":"Y170000000","level":1,"notes":[]}]}
@@ -850,7 +873,9 @@
 {"lang":"ru","input":"1914﹣1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"ru","input":"1914－1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"ru","input":"1939/40","out":[{"edtf":"1939/1940","level":0,"reading":"year range 1939/1940","notes":[{"name":"elidedEndYear","decision":"N4"}]},{"edtf":"[1939,1940]","level":2,"reading":"solidus as \"or\"","notes":[{"name":"orAlternatives","decision":"N14"},{"name":"elidedEndYear","decision":"N4"}]}]}
+{"lang":"ru","input":"1940 января 12","out":[{"edtf":"1940-01-12","level":0,"notes":[]}]}
 {"lang":"ru","input":"1980-е","out":[{"edtf":"198X","level":1,"notes":[]}]}
+{"lang":"ru","input":"1980-е(?)","out":[{"edtf":"198X?","level":1,"notes":[]}]}
 {"lang":"ru","input":"1980-х","out":[{"edtf":"198X","level":1,"notes":[]}]}
 {"lang":"ru","input":"1985 вероятно","out":[{"edtf":"1985?","level":1,"notes":[]}]}
 {"lang":"ru","input":"1985 возможно","out":[{"edtf":"1985?","level":1,"notes":[]}]}

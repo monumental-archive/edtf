@@ -568,7 +568,7 @@ fn strip_qualifiers<'list, 'text>(
             }
         }
         if let [first, rest @ ..] = kept {
-            let own = edge == EdgeMark::Text && marks_a_part(first);
+            let own = edge == EdgeMark::Text && marks_a_part(first) || first.is_bracketed_symbol();
             if first.kind == Kind::Prefix {
                 q.approximate = true;
                 kept = rest;
@@ -675,8 +675,8 @@ fn split_era<'list, 'text>(
 }
 
 /// `tokens`, a date with an era after it, with the era on its year: the
-/// number that ends it ("June 500"), or else the year that opens it ("500
-/// June"). Nothing where neither is one, or where a sign states the year's
+/// year that opens it ("500 June", "500 June 12"), or else the number that
+/// ends it ("June 500"). Nothing where neither is one, or where a sign states the year's
 /// era already (N3).
 ///
 /// A year that opens a date has more digits than a day: in "12 January BC"
@@ -686,16 +686,12 @@ fn with_era<'text>(tokens: &[Token<'text>], bc: bool) -> Option<Vec<Token<'text>
         return None;
     }
     let mut dated = tokens.to_vec();
-    if let Some((last, kind)) = dated
-        .last_mut()
-        .and_then(|last| last.in_era(bc).map(|kind| (last, kind)))
-    {
-        last.kind = kind;
-        return Some(dated);
-    }
-    let first = dated.first_mut()?;
-    first.whole_number().filter(|digits| digits.width > 2)?;
-    first.kind = first.in_era(bc)?;
+    let year = if dated.first()?.exceeds_day() {
+        dated.first_mut()
+    } else {
+        dated.last_mut()
+    }?;
+    year.kind = year.in_era(bc)?;
     Some(dated)
 }
 
@@ -805,6 +801,17 @@ fn century_words(words: &[&[Token<'_>]], lang: &Lang) -> Option<(u8, bool)> {
 /// The century that `tokens` are, taken whole ([`century_words`]).
 fn century(tokens: &[Token<'_>], lang: &Lang) -> Option<(u8, bool)> {
     century_words(&few_words(tokens), lang)
+}
+
+/// The century that `after` names for the decade before it: past any year marker
+/// ("60-е ГОДЫ XIX века"), and past "of" and its article ("the 80s OF THE 19th
+/// century", N6).
+fn century_of_decade(after: &[Token<'_>], lang: &Lang) -> Option<(u8, bool)> {
+    let named = trim_leading(after, lang.noise_trailing);
+    let whole = first_word(named)
+        .filter(|(of, _)| lang.of_words.contains(&of.word()))
+        .map_or(named, |(_, rest)| trim_leading(rest, lang.articles));
+    century(whole, lang)
 }
 
 /// One year of a century, from `first` to `last` years after its first: the
@@ -1385,11 +1392,11 @@ fn parse_date(
             return Some(one(year_group(shared, rest, lang)?, Vec::new()));
         }
     }
-    // Decade of an explicit century: "60-е годы XIX века" → 186X (N6).
+    // Decade of an explicit century: "60-е годы XIX века", "the 60s of the
+    // 19th century" → 186X (N6).
     if let Some((decade, rest)) = first_word(core) {
         if let Some(DecadeParse::Bare(tens)) = decade_tok(decade) {
-            if let Some((hundreds, roman)) = century(trim_leading(rest, lang.noise_trailing), lang)
-            {
+            if let Some((hundreds, roman)) = century_of_decade(rest, lang) {
                 let mut notes = vec![Note::DecadeOfCentury];
                 if roman {
                     notes.push(Note::RomanCentury);
@@ -1399,7 +1406,7 @@ fn parse_date(
         }
     }
 
-    match *date_words(core, lang).as_slice() {
+    match *date_words(core, lang, in_range).as_slice() {
         [[t]] => {
             if let Some(y) = year_num(t).or_else(|| t.named_year()) {
                 return Some(one(Expr::Date(date_y(y)?), Vec::new()));
@@ -1446,11 +1453,12 @@ fn parse_date(
             }
             None
         }
-        [[a], [b], c] => {
-            // "12 April 1985" / "April 12, 1985" / "12-го апреля 1985".
-            for (dt, mt) in [(a, b), (b, a)] {
+        [a, b, c] => {
+            // "12 April 1985" / "April 12, 1985" / "1985 April 12" /
+            // "12-го апреля 1985".
+            for (dt, mt, yt) in [(a, b, c), (b, a, c), (c, b, a)] {
                 if let (Some(d), Some(m), Some(y)) =
-                    (day_num(dt), table_value(mt, lang.months), year_of_word(c))
+                    (day_word(dt), month_word(mt, lang), year_of_word(yt))
                 {
                     return Some(one(date_ymd(y, m, d)?, Vec::new()));
                 }
@@ -1462,24 +1470,32 @@ fn parse_date(
 }
 
 /// The words of `tokens`, one more than the longest arm reads at most: a
-/// day, "of", a month and a year.
+/// day, "of", a month, "of" and a year.
 fn few_words<'list, 'text>(tokens: &'list [Token<'text>]) -> Vec<&'list [Token<'text>]> {
-    words(tokens).take(5).collect()
+    words(tokens).take(6).collect()
 }
 
-/// The words of a date, without the "of" between its first and what that is a
-/// part of: a day before its month ("12th of April 1985", N5), or a part of a
-/// year before its year ("the first half of 1940", N7).
+/// The words of a date, without each "of" between a part of it and what that is
+/// a part of: a day before its month ("12th of April 1985", N5), or a month or a
+/// part of a year before its year ("June of 1940", "the first half of 1940",
+/// N5, N7).
 fn date_words<'list, 'text>(
     tokens: &'list [Token<'text>],
     lang: &Lang,
+    in_range: bool,
 ) -> Vec<&'list [Token<'text>]> {
+    let has_whole = |part: &[Token<'_>], whole: &[Token<'_>]| {
+        let of_year = month_word(part, lang).or_else(|| grouping_word(part, lang));
+        day_word(part).is_some() && month_word(whole, lang).is_some()
+            || of_year.is_some() && year_word(whole, in_range).is_some()
+    };
+    let joins = |words: &[&[Token<'_>]]| {
+        matches!(*words, [part, [of], whole]
+            if lang.of_words.contains(&of.word()) && has_whole(part, whole))
+    };
     let mut found = few_words(tokens);
-    if let [part, [of], _, ..] = *found.as_slice() {
-        let has_whole = day_word(part).is_some() || grouping_word(part, lang).is_some();
-        if has_whole && lang.of_words.contains(&of.word()) {
-            found.remove(1);
-        }
+    while let Some((at, _)) = (1..).zip(found.windows(3)).find(|(_, three)| joins(three)) {
+        found.remove(at);
     }
     found
 }
@@ -1825,12 +1841,11 @@ fn said_by<'text>(item: &[Token<'text>], lang: &Lang) -> Vec<Said<'text>> {
     if !follows.is_some_and(is_century) {
         return said;
     }
-    let marker = |token: &Token<'_>| lang.noise_trailing.contains(&token.word());
     let decade = before
         .iter()
-        .rposition(|token| !token.is_blank() && !marker(token))
+        .rposition(|token| matches!(decade_tok(token), Some(DecadeParse::Bare(_))))
         .and_then(|at| whole.get(at..)?.split_first())
-        .filter(|(token, _)| matches!(decade_tok(token), Some(DecadeParse::Bare(_))));
+        .filter(|(_, after)| century_of_decade(after, lang).is_some());
     said.extend(decade.map(|(token, after)| written(Head::Decade(token.clone()), after)));
     said.push(written(Head::Ordinal(number.clone()), rest));
     said
@@ -2084,9 +2099,9 @@ impl<'text> Shared<'text> {
     ///
     /// The common era says nothing of an item that reads without it. Before
     /// year one, an item without a year has one lent to it, with its era
-    /// (N16): so has one that ends with a day of a month, whatever the calendar
-    /// says of it ("April 31 or 5 BC"). A bare number beside a month may be a day ("12 or June 5 BC"), so
-    /// it is no year.
+    /// (N16): so has one that ends with a day of a month and opens with no year,
+    /// whatever the calendar says of it ("April 31 or 5 BC"). A bare number
+    /// beside a month may be a day ("12 or June 5 BC"), so it is no year.
     fn era_is_of(
         &self,
         bc: bool,
@@ -2096,7 +2111,9 @@ impl<'text> Shared<'text> {
     ) -> bool {
         if let Some(readings) = without_era {
             let without_year = |c: &Candidate| matches!(YearSaid::by(&c.expr), YearSaid::Missing);
-            return bc && !ends_with_named_day(item, lang) && !readings.iter().any(without_year);
+            let opens_with_year = item.first().is_some_and(Token::exceeds_day);
+            let lacks_year = ends_with_named_day(item, lang) && !opens_with_year;
+            return bc && !lacks_year && !readings.iter().any(without_year);
         }
         !(self.has_month && matches!(item, [number] if day_num(number).is_some()))
     }
@@ -3201,7 +3218,8 @@ fn range_between(l: Candidate, r: Candidate) -> Option<Reading> {
 
 /// The readings of a start and a shortened end year, `right`, with `separator`
 /// between them (N4). `None` where `right` is no such year, or none that the
-/// start takes.
+/// start takes. After a day that its month's name precedes it is a day too:
+/// "1910 January 12-13" (N16).
 fn shortened_pair(
     left: &[Token<'_>],
     right: &[Token<'_>],
@@ -3215,6 +3233,9 @@ fn shortened_pair(
     };
     let digits = plain(number)?;
     let (start, _) = strip_qualifiers(left, lang, EdgeMark::Expression);
+    if ends_with_named_day(start, lang) {
+        return None;
+    }
     let shortened = Shortened {
         digits,
         mark: of_end,

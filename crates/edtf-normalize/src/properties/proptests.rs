@@ -420,17 +420,18 @@ fn doubt_form(
     Some(format!("{date}{written}"))
 }
 
-/// A day of a month of the language, or in digits year first, and its EDTF.
+/// A day of a month of the language, the day first or the year, or in digits, and
+/// its EDTF.
 fn written_day(language: Language) -> impl Strategy<Value = [String; 2]> {
     let months = select(lang_for(language).months.to_vec());
-    (YEARS, months, 1_u8..=28, any::<bool>()).prop_map(|(year, (name, month), day, in_digits)| {
+    (YEARS, months, 1_u8..=28).prop_flat_map(|(year, (name, month), day)| {
         let edtf = format!("{year}-{month:02}-{day:02}");
-        let text = if in_digits {
-            edtf.clone()
-        } else {
-            format!("{day} {name} {year}")
-        };
-        [text, edtf]
+        let texts = vec![
+            edtf.clone(),
+            format!("{day} {name} {year}"),
+            format!("{year} {name} {day}"),
+        ];
+        select(texts).prop_map(move |text| [text, edtf.clone()])
     })
 }
 
@@ -974,13 +975,19 @@ fn decade_form<'text>(number: &'text str, lang: &Lang) -> Option<(&'text str, &'
 
 /// Two to four items that end with a decade and its century. Each other is a
 /// decade, which leaves its century to the last, one of a century of its own,
-/// or a year. Each decade has a suffix of its own.
+/// or a year. Each decade has a suffix of its own, and a year marker or an "of",
+/// with its article or without, may stand after it.
 fn decades(lang: &'static Lang) -> impl Strategy<Value = Vec<SharedItem>> {
     let century = move || {
         let markers: Vec<String> = lang
             .noise_trailing
             .iter()
             .map(|marker| format!(" {marker}"))
+            .chain(lang.of_words.iter().flat_map(|of| {
+                let articles = lang.articles.iter();
+                let with_article = articles.map(move |article| format!(" {of} {article}"));
+                with_article.chain([format!(" {of}")])
+            }))
             .chain([String::new()])
             .collect();
         (
@@ -1072,8 +1079,9 @@ fn parts_of_a_period(lang: &'static Lang) -> impl Strategy<Value = Vec<SharedIte
 
 /// Options and two to four days of one month, which is written once: after the
 /// last day ("12 or 13 January 1940") or before the first ("January 12 or 13,
-/// 1940"). A year, where there is one, is written after the last day, and the
-/// third value says whether there is.
+/// 1940"). A year, where there is one, is written after the last day, or before
+/// the month that opens ("1940 January 12 or 13"). The third value says whether it
+/// is after the last day, where an era may follow it.
 ///
 /// A day with a decade suffix is one of them, in any case, where the day with the
 /// month has one too ("10-х" beside "11-е января"); beside another day it is a
@@ -1095,43 +1103,46 @@ fn shared_days() -> impl Strategy<Value = (Options, Vec<SharedItem>, bool)> {
             vec(days, 2..=4),
             select(named_suffixes),
             select(lang.months.to_vec()),
-            option::of(bare_year(1)),
+            prop_oneof![
+                1 => Just((String::new(), String::new())),
+                1 => bare_year(1).prop_map(|year| (String::new(), format!(", {year}"))),
+                1 => bare_year(100).prop_map(|year| (format!("{year} "), String::new())),
+            ],
             any::<bool>(),
         )
-            .prop_map(move |(written, suffix, (month, _), year, opens)| {
-                let end = written.len().saturating_sub(1);
-                let has_month = if opens { 0 } else { end };
-                let stated = year
-                    .as_ref()
-                    .map(|stated| format!(", {stated}"))
-                    .unwrap_or_default();
-                let is_decade = |own: &str| lang.decade_suffixes.contains(&own);
-                let items = written.iter().enumerate().map(|(at, &(number, own))| {
-                    // Each day as it is written, and as it is with its month.
-                    let (short, full) = if at == has_month {
-                        (suffix, suffix)
-                    } else if !is_decade(own) {
-                        (own, own)
-                    } else if is_decade(suffix) {
-                        (own, suffix)
-                    } else {
-                        ("", "")
-                    };
-                    let day = format!("{number}{short}");
-                    let named = if opens {
-                        format!("{month} {number}{full}")
-                    } else {
-                        format!("{number}{full} {month}")
-                    };
-                    let once = if at == has_month { &named } else { &day };
-                    let after = if at == end { stated.as_str() } else { "" };
-                    SharedItem {
-                        once: format!("{once}{after}"),
-                        whole: format!("{named}{stated}"),
-                    }
-                });
-                (options, items.collect(), year.is_some())
-            })
+            .prop_map(
+                move |(written, suffix, (month, _), (led, stated), may_open)| {
+                    let end = written.len().saturating_sub(1);
+                    let opens = may_open || !led.is_empty();
+                    let has_month = if opens { 0 } else { end };
+                    let is_decade = |own: &str| lang.decade_suffixes.contains(&own);
+                    let items = written.iter().enumerate().map(|(at, &(number, own))| {
+                        // Each day as it is written, and as it is with its month.
+                        let (short, full) = if at == has_month {
+                            (suffix, suffix)
+                        } else if !is_decade(own) {
+                            (own, own)
+                        } else if is_decade(suffix) {
+                            (own, suffix)
+                        } else {
+                            ("", "")
+                        };
+                        let day = format!("{number}{short}");
+                        let named = if opens {
+                            format!("{led}{month} {number}{full}")
+                        } else {
+                            format!("{number}{full} {month}")
+                        };
+                        let once = if at == has_month { &named } else { &day };
+                        let after = if at == end { &stated } else { "" };
+                        SharedItem {
+                            once: format!("{once}{after}"),
+                            whole: format!("{named}{stated}"),
+                        }
+                    });
+                    (options, items.collect(), !stated.is_empty())
+                },
+            )
     })
 }
 
@@ -1630,6 +1641,25 @@ proptest! {
         let [year, number] = texts.map(|text| marked(&text, options.language));
         let [of_year, of_number] = marks;
         check_marked_end(&observe_marked_end(of_year.get(&year), of_number.get(&number), options));
+    }
+
+    #[test]
+    fn a_date_with_its_year_first_is_the_date(
+        (options, month, year) in any_options().prop_flat_map(|options| {
+            let lang: &'static Lang = lang_for(options.language);
+            let in_era = (1_i64..=9999, select(lang.eras.to_vec()))
+                .prop_map(|(year, (era, _))| format!("{year} {}", era.join(" ")));
+            let year = prop_oneof![YEARS.prop_map(|year| format!("{year}")), in_era];
+            (Just(options), select(lang.months.to_vec()), year)
+        }),
+        day in 1_u8..=31
+    ) {
+        check_year_first(&observe_year_first(day, month.0, &year, options));
+    }
+
+    #[test]
+    fn a_symbol_in_round_brackets_is_the_bare_one((options, input) in phrase()) {
+        check_bracketed_symbol(&observe_bracketed_symbol(&input, options));
     }
 
     #[test]
