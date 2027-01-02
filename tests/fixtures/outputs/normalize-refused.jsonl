@@ -1,4 +1,6 @@
 {"lang":"en","input":"","reason":"outOfGrammar"}
+{"lang":"en","input":"10/9 BC","reason":"outOfGrammar"}
+{"lang":"en","input":"12 January 85","reason":"outOfGrammar"}
 {"lang":"en","input":"1851-1852; printed 1853-1854","reason":"outOfGrammar"}
 {"lang":"en","input":"1861-67 (later print)","reason":"outOfGrammar"}
 {"lang":"en","input":"1862 (uncertain)","reason":"outOfGrammar"}
@@ -16,8 +18,11 @@
 {"lang":"en","input":"1932, printed 1976 by Gunther Sander","reason":"outOfGrammar"}
 {"lang":"en","input":"1938, printed 1940s-1950s","reason":"outOfGrammar"}
 {"lang":"en","input":"23rd Dynasty","reason":"outOfGrammar"}
+{"lang":"en","input":"30 February 44 BC","reason":"impossibleDate"}
 {"lang":"en","input":"80s or 80s or 80s or 80s or 80s or 80s or 80s","reason":"tooManyReadings"}
 {"lang":"en","input":"90","reason":"outOfGrammar"}
+{"lang":"en","input":"AD 12 January 500","reason":"outOfGrammar"}
+{"lang":"en","input":"BC 500","reason":"outOfGrammar"}
 {"lang":"en","input":"February 30, 1985","reason":"impossibleDate"}
 {"lang":"en","input":"a day in about Spring 1849?","reason":"outOfGrammar"}
 {"lang":"en","input":"active late 17th-19th centuries","reason":"outOfGrammar"}

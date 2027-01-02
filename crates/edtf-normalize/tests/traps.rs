@@ -49,6 +49,89 @@ fn bc_years_are_astronomical() {
     ok("79 CE", "0079", 0);
 }
 
+/// N3: an era is read with the year of a date of any precision, in the
+/// order the date is written in and under every construct a date stands in.
+#[test]
+fn an_era_belongs_to_the_year_of_any_date() {
+    ok("June 500 BC", "-0499-06", 1);
+    ok("15 March 44 BC", "-0043-03-15", 1);
+    ok("March 15, 44 B.C.", "-0043-03-15", 1);
+    ok("spring 500 BC", "-0499-21", 1);
+    ok("12 January 85 CE", "0085-01-12", 0);
+    // The common era may stand first, beside its year.
+    ok("AD 500", "0500", 0);
+    ok("A.D. 500", "0500", 0);
+    ok("A. D. 500", "0500", 0);
+    ok("anno domini 500", "0500", 0);
+    ok("March 15, AD 44", "0044-03-15", 0);
+    ok("27 BC - AD 14", "-0026/0014", 1);
+    // The year may open its date, with the era beside it or at the end.
+    ok("500 BC June", "-0499-06", 1);
+    ok("500 June BC", "-0499-06", 1);
+    // A date in digits has a year too, the last of three numbers.
+    ok("15/03/44 BC", "-0043-03-15", 1);
+    ok("1985/03/15 BC", "-1984-03-15", 1);
+    // Of two numbers it is the one of four digits, as without an era.
+    ok("9/1989 BC", "-1988-09", 1);
+    ambiguous("04/03/44 BC", &["-0043-03-04", "-0043-04-03"]);
+    // A qualifier, a shared year, and before and after.
+    ok("circa June 500 BC", "-0499-06~", 1);
+    ok("June-July 500 BC", "-0499-06/-0499-07", 1);
+    ok("June or July 500 BC", "[-0499-06,-0499-07]", 2);
+    ok("before June 500 BC", "[..-0499-05]", 2);
+    ok("after 15 March 44 BC", "[-0043-03-16..]", 2);
+}
+
+/// N3: what an era gives no year to is refused.
+#[test]
+fn an_era_without_its_year_is_refused() {
+    refused("30 February 44 BC", NoMatchReason::ImpossibleDate);
+    for input in [
+        // Without an era the century of two digits is unknown (N5).
+        "12 January 85",
+        // BC and CE stand after the year only, and AD beside it.
+        "BC 500",
+        "CE 500",
+        "AD 12 January 500",
+        "AD 12/04/1985",
+        // A day, a month and a decade are no year.
+        "12 January BC",
+        "June BC",
+        "1930s BC",
+        "500 BC AD",
+        // Of two joined numbers the year has four digits, era or not.
+        "9/44 BC",
+        "13/9 BC",
+        "10/9 BC",
+        // EDTF states its own sign.
+        "-0044 BC",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
+/// N3: a date counted back from year one says so, whatever its precision.
+#[test]
+fn a_bc_date_notes_its_astronomical_year() {
+    for (input, expected) in [
+        ("500 BC", vec![Note::AstronomicalYear]),
+        ("15 March 44 BC", vec![Note::AstronomicalYear]),
+        ("500 June BC", vec![Note::AstronomicalYear]),
+        (
+            "spring 500 BC",
+            vec![Note::SeasonCode, Note::AstronomicalYear],
+        ),
+        ("15 March 44 CE", vec![]),
+        ("AD 500", vec![]),
+    ] {
+        let outcome = normalize(input);
+        assert!(
+            matches!(&outcome, Outcome::Normalized(n) if n.notes == expected),
+            "{input:?} gives {outcome:?}"
+        );
+    }
+}
+
 #[test]
 fn centuries_are_off_by_one() {
     ok("19th century", "18XX", 1);
