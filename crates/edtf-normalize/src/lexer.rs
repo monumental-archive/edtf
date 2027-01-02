@@ -14,14 +14,21 @@
 //! part of a word it was not cut at. The tokens' typed texts, joined, are
 //! the input. A typographic dash is a word of its own, spaced or not, so it
 //! gives what a spaced hyphen gives in its place (N4).
+//!
+//! Two kinds of token hold several words: a table row of several ([`Kind::Phrase`]),
+//! and a year with the era written beside it ([`Kind::InEra`], N3). An arm
+//! that reads a year so reads its era with it, and none looks for an era.
 
 use core::iter;
 
-use alloc::{string::String, vec::Vec};
+use alloc::{string::String, vec, vec::Vec};
 
 use edtf_core::{Edtf, Qualifier};
 
-use crate::{engine::elided_end, tables::Lang};
+use crate::{
+    engine::elided_end,
+    tables::{Era, Lang},
+};
 
 // ---------------------------------------------------------------------------
 // The character repertoire
@@ -165,6 +172,20 @@ pub(crate) enum Kind {
         /// Its two or three numbers, left to right.
         fields: Vec<Digits>,
     },
+    /// A year, or a date in digits alone, with the era written beside it, a
+    /// year marker between them included ("44 BC", "AD 500", "44 г. до н. э.",
+    /// "15/03/44 BC").
+    ///
+    /// Without its era it would be a number, a numeric date or a date unit.
+    /// It is a kind of its own so that no arm takes its year for a day or a
+    /// century.
+    InEra {
+        /// Its numbers, left to right: the year alone, or a date's two or
+        /// three.
+        fields: Vec<Digits>,
+        /// Whether the era is before year one.
+        bc: bool,
+    },
     /// An approximate prefix written onto a number ("c.1860").
     Prefix,
     /// A word of the tables, or text nothing reads.
@@ -213,10 +234,15 @@ pub(crate) struct Token<'text> {
 impl<'text> Token<'text> {
     /// `typed` as a token, before any EDTF text is known to begin at it.
     fn new(kind: Kind, typed: &'text str) -> Self {
+        let folded = if let Kind::Phrase(row) = kind {
+            row.join(" ")
+        } else {
+            typed.chars().flat_map(fold).collect()
+        };
         Self {
             kind,
             typed,
-            folded: typed.chars().flat_map(fold).collect(),
+            folded,
             written: Vec::new(),
         }
     }
@@ -245,6 +271,26 @@ impl<'text> Token<'text> {
             return None;
         };
         Some((digits, suffix))
+    }
+
+    /// Its numbers, if it is a date in digits alone or a number with no
+    /// suffix, which may be a year.
+    fn fields(&self) -> Option<Vec<Digits>> {
+        if let Kind::Numeric { fields }
+        | Kind::Date {
+            fields: Some(fields),
+        } = &self.kind
+        {
+            return Some(fields.clone());
+        }
+        let (digits, _) = self.number().filter(|(_, suffix)| suffix.is_none())?;
+        Some(vec![digits])
+    }
+
+    /// What it is with an era written beside it: nothing, where it can hold
+    /// no year or has an era already.
+    pub(crate) fn in_era(&self, bc: bool) -> Option<Kind> {
+        self.fields().map(|fields| Kind::InEra { fields, bc })
     }
 
     /// Whether an arm may cut the text here: at a blank or a hyphen.
@@ -502,7 +548,10 @@ pub(crate) fn lex<'text>(input: &'text str, lang: &Lang) -> Vec<Token<'text>> {
         lexer.dashes(dashes);
         rest = after_dashes;
     }
-    join_phrases(input, lexer.tokens, lang)
+    let phrased = join(input, lexer.tokens, |before, from| {
+        phrase_at(before, from, lang).map(|(row, len)| (Kind::Phrase(row), len))
+    });
+    join(input, phrased, |before, from| year_at(before, from, lang))
 }
 
 /// The tokens read so far.
@@ -818,36 +867,30 @@ fn numeric(text: &str) -> Option<Kind> {
 }
 
 // ---------------------------------------------------------------------------
-// Phrases
+// Tokens of several words
 
-/// `tokens` with every run of words that one table row holds made one
-/// token, the longest row first.
-fn join_phrases<'text>(
+/// `tokens` with every run that `run_at` finds made one token.
+///
+/// `run_at` is given the token before a place, if there is one, and the
+/// tokens from it on. It says what the run that starts there is and how many
+/// tokens it takes.
+fn join<'text>(
     input: &'text str,
     tokens: Vec<Token<'text>>,
-    lang: &Lang,
+    run_at: impl Fn(Option<&Token<'text>>, &[Token<'text>]) -> Option<(Kind, usize)>,
 ) -> Vec<Token<'text>> {
     let mut joined: Vec<Token<'text>> = Vec::with_capacity(tokens.len());
     let mut rest = tokens.into_iter();
     let mut at = 0_usize;
     loop {
-        let phrase = joined
-            .last()
-            .is_none_or(Token::is_cut)
-            .then(|| phrase_at(rest.as_slice(), lang))
-            .flatten();
-        let next = match phrase {
-            Some((row, len)) => {
+        let next = match run_at(joined.last(), rest.as_slice()) {
+            Some((kind, len)) => {
+                end_written(&mut joined);
                 let width = rest.by_ref().take(len).map(|token| token.typed.len()).sum();
                 input
                     .split_at_checked(at)
                     .and_then(|(_, from)| from.split_at_checked(width))
-                    .map(|(typed, _)| Token {
-                        kind: Kind::Phrase(row),
-                        typed,
-                        folded: row.join(" "),
-                        written: Vec::new(),
-                    })
+                    .map(|(typed, _)| Token::new(kind, typed))
             }
             None => rest.next(),
         };
@@ -859,9 +902,97 @@ fn join_phrases<'text>(
     }
 }
 
-/// The longest row of several words that `tokens` start with, and how many
-/// tokens it takes.
-fn phrase_at(tokens: &[Token<'_>], lang: &Lang) -> Option<(&'static [&'static str], usize)> {
+/// Drop every EDTF text of the last word of `tokens` that runs on past them.
+///
+/// What follows is no longer the token the text was read with: "-0044 BC" is
+/// not the year `-0044`.
+fn end_written(tokens: &mut [Token<'_>]) {
+    let word = tokens
+        .iter_mut()
+        .rev()
+        .take_while(|token| !token.is_blank());
+    for (held, token) in (1_usize..).zip(word) {
+        token.written.retain(|text| text.len <= held);
+    }
+}
+
+/// The year that `tokens` start with and the era written beside it, as one
+/// token, and how many tokens that takes (N3).
+///
+/// The era stands after its year, past any year marker ("44 г. до н. э."),
+/// and after a date in digits alone as after a year. Where its row says so it
+/// may stand before a year instead, which is then a word of its own: what
+/// follows it in "AD 12/04/1985" is a day. Between two numbers it is the
+/// second's: "March 15, AD 44".
+fn year_at(before: Option<&Token<'_>>, tokens: &[Token<'_>], lang: &Lang) -> Option<(Kind, usize)> {
+    let (first, mut rest) = tokens.split_first()?;
+    let starts_word = before.is_none_or(Token::is_cut);
+    if let Some(era) = era_of(first, lang).filter(|_| starts_word) {
+        let (year, after_year) = led_year(era, rest)?;
+        return Some((year, tokens.len().checked_sub(after_year.len())?));
+    }
+    first.fields()?;
+    loop {
+        let (word, after_word) = next_word(rest)?;
+        if let Some(era) = era_of(word, lang).filter(|_| ends_word(after_word)) {
+            if led_year(era, after_word).is_some() {
+                return None;
+            }
+            let len = tokens.len().checked_sub(after_word.len())?;
+            return Some((first.in_era(era.bc)?, len));
+        }
+        if !lang.noise_trailing.contains(&word.word()) {
+            return None;
+        }
+        rest = after_word;
+    }
+}
+
+/// The year that `era` leads, where `rest` follows it, with that era, and what
+/// follows the year.
+fn led_year<'list, 'text>(
+    era: Era,
+    rest: &'list [Token<'text>],
+) -> Option<(Kind, &'list [Token<'text>])> {
+    let (year, after_year) = next_word(rest).filter(|_| era.leads)?;
+    let kind = year.number().and_then(|_| year.in_era(era.bc))?;
+    Some((kind, after_year))
+}
+
+/// The era `token` names, if it is a row of the language's table.
+fn era_of(token: &Token<'_>, lang: &Lang) -> Option<Era> {
+    lang.eras
+        .iter()
+        .find(|(row, _)| token.is_row(row, Stops::Ignored))
+        .map(|&(_, era)| era)
+}
+
+/// The first token after the blanks that `tokens` start with, and what
+/// follows it; nothing where no blank is there.
+fn next_word<'list, 'text>(
+    tokens: &'list [Token<'text>],
+) -> Option<(&'list Token<'text>, &'list [Token<'text>])> {
+    tokens.first().filter(|token| token.is_blank())?;
+    after_blanks(tokens).split_first()
+}
+
+/// Whether a word ends where `rest` follows it: at a cut, at a mark or at the
+/// end.
+fn ends_word(rest: &[Token<'_>]) -> bool {
+    rest.first()
+        .is_none_or(|next| next.is_cut() || matches!(next.kind, Kind::Symbol(_)))
+}
+
+/// The longest row of several words that `tokens` start with, after a cut,
+/// and how many tokens it takes.
+fn phrase_at(
+    before: Option<&Token<'_>>,
+    tokens: &[Token<'_>],
+    lang: &Lang,
+) -> Option<(&'static [&'static str], usize)> {
+    if !before.is_none_or(Token::is_cut) {
+        return None;
+    }
     let eras = lang.eras.iter().map(|&(row, _)| (row, Stops::Ignored));
     let modifiers = lang
         .modifiers
@@ -916,10 +1047,7 @@ fn row_length(tokens: &[Token<'_>], row: &[&str], stops: Stops) -> Option<usize>
     let mut rest = tokens;
     for word in row {
         let (first, after_word) = rest.split_first()?;
-        let ends = after_word
-            .first()
-            .is_none_or(|next| next.is_cut() || matches!(next.kind, Kind::Symbol(_)));
-        if !first.is(word, stops) || !ends {
+        if !first.is(word, stops) || !ends_word(after_word) {
             return None;
         }
         len = tokens.len().checked_sub(after_word.len())?;
@@ -1349,7 +1477,7 @@ mod tests {
                 Some(row.join(" "))
             );
         }
-        assert_eq!(cut(&ru("44 До Н. Э.")), ["44", "[ ]", "До Н. Э."]);
+        assert_eq!(cut(&ru("XIX До Н. Э.")), ["XIX", "[ ]", "До Н. Э."]);
         assert_eq!(cut(&ru("до нашей эры?")), ["до нашей эры", "?"]);
         // A phrase stands on either side of a range's hyphen, never across
         // one, and its words are whole.
@@ -1369,6 +1497,88 @@ mod tests {
         assert_eq!(cut(&en("no. date")), ["no.", "[ ]", "date"]);
         assert_eq!(cut(&en("no. later than.")), ["no. later than."]);
         assert_eq!(cut(&en("n.o later than")), ["n.o", "[ ]", "later than"]);
+    }
+
+    /// The one token of `input`, a year or a date in digits with its era: its
+    /// numbers and whether it is BC.
+    fn in_era(tokens: &[Token<'_>]) -> Option<(Vec<u32>, bool)> {
+        let [token] = tokens else { return None };
+        assert_eq!(token.written, [], "no EDTF holds an era");
+        let Kind::InEra { fields, bc } = &token.kind else {
+            return None;
+        };
+        Some((fields.iter().map(|field| field.value).collect(), *bc))
+    }
+
+    #[test]
+    fn a_year_and_the_era_beside_it_are_one_token() {
+        for (input, expected) in [
+            ("44 BC", (vec![44], true)),
+            ("500,  b.c.e.", (vec![500], true)),
+            ("500 ce", (vec![500], false)),
+            ("500 A. D.", (vec![500], false)),
+            // The common era of a language may stand first.
+            ("A.D. 500", (vec![500], false)),
+            ("a. d. 500", (vec![500], false)),
+            ("Anno Domini 500", (vec![500], false)),
+            // A date in digits alone holds its year.
+            ("15/03/44 BC", (vec![15, 3, 44], true)),
+            ("1985-04 BC", (vec![1985, 4], true)),
+        ] {
+            assert_eq!(in_era(&en(input)), Some(expected), "{input}");
+        }
+        for input in ["44 г. до н. э.", "44 гг., г. до нашей эры", "44 до н.э."]
+        {
+            assert_eq!(in_era(&ru(input)), Some((vec![44], true)), "{input}");
+        }
+        assert_eq!(in_era(&ru("79 г. н. э.")), Some((vec![79], false)));
+    }
+
+    #[test]
+    fn an_era_beside_no_year_is_a_token_of_its_own() {
+        for (input, expected) in [
+            ("BC 500", vec!["BC", "[ ]", "500"]),
+            ("CE 500", vec!["CE", "[ ]", "500"]),
+            ("19th BC", vec!["19th", "[ ]", "BC"]),
+            ("500 June BC", vec!["500", "[ ]", "June", "[ ]", "BC"]),
+            ("198X BC", vec!["198X", "[ ]", "BC"]),
+            ("500-BC", vec!["500", "-", "BC"]),
+            ("500 BC/", vec!["500", "[ ]", "BC", "/"]),
+            ("500 BCx", vec!["500", "[ ]", "BCx"]),
+            ("500 in BC", vec!["500", "[ ]", "in", "[ ]", "BC"]),
+            // A year has one era.
+            ("AD 500 BC", vec!["AD 500", "[ ]", "BC"]),
+            ("15, AD 44", vec!["15", "[,]", "[ ]", "AD 44"]),
+            ("15 CE 44", vec!["15 CE", "[ ]", "44"]),
+            // Before a date in digits, or inside a word, it leads no year.
+            ("AD 12/04/1985", vec!["AD", "[ ]", "12/04/1985"]),
+            ("AD 1985-04", vec!["AD", "[ ]", "1985-04"]),
+            ("AD 19th", vec!["AD", "[ ]", "19th"]),
+            ("1/AD 500", vec!["1", "/", "AD", "[ ]", "500"]),
+            ("AD-500", vec!["AD", "-", "500"]),
+        ] {
+            assert_eq!(cut(&en(input)), expected, "{input}");
+        }
+        // It stands on either side of a range's hyphen, and before a mark.
+        assert_eq!(cut(&en("27 BC-AD 14?")), ["27 BC", "-", "AD 14", "?"]);
+    }
+
+    #[test]
+    fn no_edtf_text_runs_into_an_era() {
+        // "-0044" and the interval are EDTF, and neither is what is written.
+        assert_eq!(opened(&en("-0044 BC")), []);
+        assert_eq!(
+            opened(&en("1985-04-12/1990-05-06 BC")),
+            [
+                (1, String::from("1985-04"), false),
+                (3, String::from("1985-04-12/1990"), false)
+            ]
+        );
+        // A text before the word is left as it is.
+        assert_eq!(
+            opened(&en("1985-04 44 BC")),
+            [(1, String::from("1985-04"), false)]
+        );
     }
 
     #[test]

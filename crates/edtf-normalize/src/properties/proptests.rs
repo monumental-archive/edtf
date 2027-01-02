@@ -121,8 +121,15 @@ fn atom(options: Options) -> BoxedStrategy<String> {
         (1_u32..=21, centuries.clone())
             .prop_map(|(n, word)| format!("{n} {word}"))
             .boxed(),
-        (1_u32..=3000, select(lang.eras.to_vec()))
-            .prop_map(|(y, (era, _))| format!("{y} {}", era.join(" ")))
+        (1_u8..=28)
+            .prop_flat_map(move |day| {
+                (
+                    select(year_forms(options.language, day)),
+                    1_u16..=3000,
+                    select(lang.eras.to_vec()),
+                )
+            })
+            .prop_flat_map(move |(form, year, era)| select(era_texts(&form, year, &era, lang)))
             .boxed(),
         (100_u32..=209, select(lang.decade_suffixes.to_vec()))
             .prop_map(|(decade, suffix)| format!("{decade}0{suffix}"))
@@ -375,6 +382,16 @@ proptest! {
         if let Some(observation) = observe_roman(&letters, options) {
             check_roman(&observation);
         }
+    }
+
+    #[test]
+    fn an_era_belongs_to_the_year(
+        (options, form) in (any_options(), 1_u8..=28).prop_flat_map(|(options, day)| {
+            (Just(options), select(year_forms(options.language, day)))
+        }),
+        year in 1_u16..=9999
+    ) {
+        check_era(&observe_era(&form, year, options));
     }
 
     #[test]

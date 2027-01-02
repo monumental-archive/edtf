@@ -160,6 +160,20 @@ fn prepositional_months() {
 }
 
 #[test]
+fn an_era_belongs_to_the_year_of_any_date() {
+    // N3, past the year marker as beside the year alone.
+    ok("15 марта 44 г. до н. э.", "-0043-03-15", 1);
+    ok("июнь 500 г. до н. э.", "-0499-06", 1);
+    ok("весна 500 до нашей эры", "-0499-21", 1);
+    ok("15.03.44 г. до н. э.", "-0043-03-15", 1);
+    ok("12 января 85 г. н. э.", "0085-01-12", 0);
+    ok("до июня 500 г. до н. э.", "[..-0499-05]", 2);
+    // A Russian era stands after its year only.
+    no_match("н. э. 500");
+    no_match("до н. э. 500");
+}
+
+#[test]
 fn year_marker_before_era() {
     // "44 г. до н. э." — the standard textbook form (N3).
     ok("44 г. до н. э.", "-0043", 1);

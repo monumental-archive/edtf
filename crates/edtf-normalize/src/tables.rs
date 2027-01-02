@@ -52,6 +52,34 @@ pub(crate) enum Open {
     Since,
 }
 
+/// What an era phrase says of the year beside it (N3). Each row of a
+/// language's `eras` carries one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Era {
+    /// Whether it counts years back from year one.
+    pub bc: bool,
+    /// Whether the language also writes it before the year ("AD 500").
+    pub leads: bool,
+}
+
+/// An era before year one, written after its year.
+const BC: Era = Era {
+    bc: true,
+    leads: false,
+};
+
+/// The common era, written after its year.
+const CE: Era = Era {
+    bc: false,
+    leads: false,
+};
+
+/// The common era, written after its year or before it.
+const LEADING_AD: Era = Era {
+    bc: false,
+    leads: true,
+};
+
 /// One language's complete table set.
 pub(crate) struct Lang {
     /// Month names and abbreviations (all grammatical forms), → month 1–12.
@@ -78,8 +106,9 @@ pub(crate) struct Lang {
     pub noise_trailing: &'static [&'static str],
     /// Whole inputs that deliberately return `NoMatch` (N12), word by word.
     pub explicit_no_date: &'static [&'static [&'static str]],
-    /// Era phrases as dotless token sequences, longest first; `true` = BC.
-    pub eras: &'static [(&'static [&'static str], bool)],
+    /// Era phrases as dotless token sequences, longest first, and what each
+    /// says (N3).
+    pub eras: &'static [(&'static [&'static str], Era)],
     /// Century keywords following an ordinal ("century", "век"), dotless.
     pub century_words: &'static [&'static str],
     /// Decade suffixes strippable from digits ("1860s", "1980-е").
@@ -289,10 +318,12 @@ static EN: Lang = Lang {
         &["n.d"],
     ],
     eras: &[
-        (&["bce"], true),
-        (&["bc"], true),
-        (&["ad"], false),
-        (&["ce"], false),
+        (&["anno", "domini"], LEADING_AD),
+        (&["a", "d"], LEADING_AD),
+        (&["bce"], BC),
+        (&["bc"], BC),
+        (&["ad"], LEADING_AD),
+        (&["ce"], CE),
     ],
     century_words: &["century", "centuries", "c"],
     decade_suffixes: &["'s", "s"],
@@ -492,19 +523,19 @@ static RU: Lang = Lang {
                 "\u{43d}\u{430}\u{448}\u{435}\u{439}",
                 "\u{44d}\u{440}\u{44b}",
             ],
-            true,
+            BC,
         ),
-        (&["\u{434}\u{43e}", "\u{43d}", "\u{44d}"], true),
-        (&["\u{434}\u{43e}", "\u{43d}\u{44d}"], true),
+        (&["\u{434}\u{43e}", "\u{43d}", "\u{44d}"], BC),
+        (&["\u{434}\u{43e}", "\u{43d}\u{44d}"], BC),
         (
             &[
                 "\u{43d}\u{430}\u{448}\u{435}\u{439}",
                 "\u{44d}\u{440}\u{44b}",
             ],
-            false,
+            CE,
         ),
-        (&["\u{43d}", "\u{44d}"], false),
-        (&["\u{43d}\u{44d}"], false),
+        (&["\u{43d}", "\u{44d}"], CE),
+        (&["\u{43d}\u{44d}"], CE),
     ],
     century_words: &[
         "\u{432}\u{435}\u{43a}",
