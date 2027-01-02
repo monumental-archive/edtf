@@ -84,6 +84,10 @@ struct Candidate {
     /// the text's ([`Settled`]) and another order reads otherwise (N5). Only
     /// [`numeric_date`] gives one, and [`combine`] keeps it.
     order: Option<NumericOrder>,
+    /// Whether the symbol that its text keeps before a colliding code is the
+    /// whole expression's here: [`scope_symbol`] says so of the range that
+    /// "~1914-21" may be, and not of the season (N13).
+    symbol_scopes: bool,
 }
 
 impl Candidate {
@@ -94,6 +98,7 @@ impl Candidate {
             reading,
             notes,
             order: None,
+            symbol_scopes: false,
         }
     }
 }
@@ -113,6 +118,12 @@ pub(crate) const MAX_COMBINATIONS: usize = 64;
 /// no arm of the grammar is tried after it.
 #[derive(Debug, Clone, Copy)]
 struct TooManyReadings;
+
+/// What the table's approximate prefix says of what it is written onto.
+const APPROXIMATE: Qualifier = Qualifier {
+    uncertain: false,
+    approximate: true,
+};
 
 /// A reading with one candidate.
 fn one(expr: Expr, notes: Vec<Note>) -> Reading {
@@ -921,6 +932,7 @@ fn numeric_date(word: &[Token<'_>], settled: Settled) -> Option<Reading> {
             reading: String::from(reading),
             notes: vec![Note::NumericOrderAmbiguous],
             order: Some(order),
+            symbol_scopes: false,
         };
         return Some(vec![
             in_order(day_first?, "day-month-year", NumericOrder::DayFirst),
@@ -1531,7 +1543,17 @@ fn parse_or(
         };
         parts.push(reading);
     }
-    combine(parts, |alternatives| {
+    // A symbol kept before a code is the whole list's only where the list
+    // starts with it: after a phrase ("until ~1914-21 or 1930") it is inside.
+    let opens = tokens.first().is_some_and(|t| t.keeps_prefix(lang));
+    combine(parts, |mut alternatives| {
+        if let Some((first, others)) = alternatives.split_first_mut() {
+            if opens && first.symbol_scopes {
+                for other in others {
+                    qualify_candidate(other, APPROXIMATE)?;
+                }
+            }
+        }
         if let Some(set) = one_of(&alternatives) {
             let mut notes: Vec<Note> = Vec::new();
             for n in alternatives.iter().flat_map(|c| c.notes.iter().copied()) {
@@ -1636,7 +1658,31 @@ fn parse_range(
             endpoint_pair(left, right, settled, lang)
         })
         .collect::<Result<_, _>>()?;
-    Ok((!splits.is_empty()).then(|| splits.concat()))
+    if splits.is_empty() {
+        return Ok(None);
+    }
+    let reading = splits.concat();
+    let marked = tokens.first().is_some_and(|t| t.keeps_prefix(lang));
+    Ok(if marked {
+        scope_symbol(reading)
+    } else {
+        Some(reading)
+    })
+}
+
+/// The readings of a colliding code with an approximate symbol before it
+/// ("~1914-21", N13), from those of its text with the symbol on the year.
+///
+/// That is the season as EDTF writes it. Before a range the symbol is the
+/// whole expression's, as it is in "~1914-18" (N10).
+fn scope_symbol(mut reading: Reading) -> Option<Reading> {
+    for c in &mut reading {
+        if !matches!(c.expr, Expr::Date(_)) {
+            qualify_candidate(c, APPROXIMATE)?;
+            c.symbol_scopes = true;
+        }
+    }
+    Some(reading)
 }
 
 /// The year a written range end of two digits names after the year `start`
@@ -1721,6 +1767,7 @@ fn ordinal_start(start: &[Token<'_>], end: &[Candidate], lang: &Lang) -> Option<
                 notes,
                 reading: _,
                 order: _,
+                symbol_scopes: _,
             },
         ],
     ) = (start, end)
@@ -1827,6 +1874,7 @@ fn endpoint_pair(
                 reading: _,
                 notes: _,
                 order: _,
+                symbol_scopes: _,
             },
         ] = start_reading.as_slice()
         else {

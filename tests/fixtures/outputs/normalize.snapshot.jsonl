@@ -1,3 +1,4 @@
+{"lang":"en","input":"%1914-21","out":[{"edtf":"1914%-21","level":2,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1914%/1921","level":1,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
 {"lang":"en","input":"-0500 June","out":[{"edtf":"-0500-06","level":1,"notes":[]}]}
 {"lang":"en","input":"-1985-04-1","out":[{"edtf":"-1985-04-01","level":1,"notes":[{"name":"numericUnambiguous","decision":"N5"}]}]}
 {"lang":"en","input":"-1985-4 BC","out":[{"edtf":"-1985/-0003","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
@@ -169,6 +170,8 @@
 {"lang":"en","input":"80's","out":[{"edtf":"188X","level":1,"reading":"the 1880s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"198X","level":1,"reading":"the 1980s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
 {"lang":"en","input":"80s 19th century","out":[{"edtf":"188X","level":1,"notes":[{"name":"decadeOfCentury","decision":"N6"}]}]}
 {"lang":"en","input":"80s","out":[{"edtf":"188X","level":1,"reading":"the 1880s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"198X","level":1,"reading":"the 1980s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
+{"lang":"en","input":"?1914-21 or 1930","out":[{"edtf":"[1914?-21,1930]","level":2,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"},{"name":"orAlternatives","decision":"N14"}]},{"edtf":"[1914?/1921,1930]","level":2,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"},{"name":"orAlternatives","decision":"N14"}]}]}
+{"lang":"en","input":"?1914-21","out":[{"edtf":"1914?-21","level":2,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1914?/1921","level":1,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
 {"lang":"en","input":"Autumn 1872","out":[{"edtf":"1872-23","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
 {"lang":"en","input":"Circa 1840s","out":[{"edtf":"184X~","level":1,"notes":[]}]}
 {"lang":"en","input":"Fall 1872","out":[{"edtf":"1872-23","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
@@ -326,6 +329,7 @@
 {"lang":"en","input":"ninth century","out":[{"edtf":"08XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"no earlier than 1985","out":[{"edtf":"[1985..]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"no later than 1985","out":[{"edtf":"[..1985]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"no later than ~1914-21","out":[{"edtf":"[..1914~-21]","level":2,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"},{"name":"beforeAfter","decision":"N8"}]},{"edtf":"[..1921~]","level":2,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"},{"name":"qualifierDistributed","decision":"N10"},{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"not after 1985","out":[{"edtf":"[..1985]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"not before 1985","out":[{"edtf":"[1985..]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"not earlier than 1985","out":[{"edtf":"[1985..]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
@@ -385,6 +389,9 @@
 {"lang":"en","input":"year in the 1860s","out":[{"edtf":"186X","level":1,"notes":[]}]}
 {"lang":"en","input":"~ 1985","out":[{"edtf":"1985~","level":1,"notes":[]}]}
 {"lang":"en","input":"~ Feb 1812","out":[{"edtf":"1812-02~","level":1,"notes":[]}]}
+{"lang":"en","input":"~1914-21 at the earliest","out":[{"edtf":"[1914~-21..]","level":2,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"},{"name":"beforeAfter","decision":"N8"}]},{"edtf":"[1914~..]","level":2,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"},{"name":"qualifierDistributed","decision":"N10"},{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"~1914-21 or 1930","out":[{"edtf":"[1914~-21,1930]","level":2,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"},{"name":"orAlternatives","decision":"N14"}]},{"edtf":"[1914~/1921~,1930~]","level":2,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"},{"name":"qualifierDistributed","decision":"N10"},{"name":"orAlternatives","decision":"N14"}]}]}
+{"lang":"en","input":"~1914-21","out":[{"edtf":"1914~-21","level":2,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1914~/1921~","level":1,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"},{"name":"qualifierDistributed","decision":"N10"}]}]}
 {"lang":"en","input":"~1980's","out":[{"edtf":"198X~","level":1,"notes":[]}]}
 {"lang":"en","input":"~1985","out":[{"edtf":"1985~","level":1,"notes":[{"name":"alreadyValidEdtf","decision":null}]}]}
 {"lang":"en","input":"~19c","out":[{"edtf":"18XX~","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
@@ -533,6 +540,7 @@
 {"lang":"ru","input":"80-е годы","options":{"defaultCentury":1900},"out":[{"edtf":"198X","level":1,"notes":[{"name":"defaultCenturyApplied","decision":"N6"}]}]}
 {"lang":"ru","input":"80-е","out":[{"edtf":"188X","level":1,"reading":"the 1880s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"198X","level":1,"reading":"the 1980s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
 {"lang":"ru","input":"80-х","out":[{"edtf":"188X","level":1,"reading":"the 1880s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"198X","level":1,"reading":"the 1980s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
+{"lang":"ru","input":"?1914-21","out":[{"edtf":"1914?-21","level":2,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1914?/1921","level":1,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
 {"lang":"ru","input":"I век до н. э.","out":[{"edtf":"[-0099..0000]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"bcCentury","decision":"N2"},{"name":"romanCentury","decision":"N15"}]}]}
 {"lang":"ru","input":"II век до н. э.","out":[{"edtf":"-01XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"astronomicalYear","decision":"N3"},{"name":"romanCentury","decision":"N15"}]}]}
 {"lang":"ru","input":"V–IV вв. до н. э.","out":[{"edtf":"-04XX/-03XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"astronomicalYear","decision":"N3"},{"name":"romanCentury","decision":"N15"},{"name":"eraDistributed","decision":"N20"},{"name":"centuryMask","decision":"N2"},{"name":"astronomicalYear","decision":"N3"},{"name":"romanCentury","decision":"N15"}]}]}
@@ -541,6 +549,7 @@
 {"lang":"ru","input":"Y17Е7","out":[{"edtf":"Y17E7","level":2,"notes":[{"name":"edtfLettersNormalized","decision":"N18"}]}]}
 {"lang":"ru","input":"Y17е7","out":[{"edtf":"Y17E7","level":2,"notes":[{"name":"edtfLettersNormalized","decision":"N18"}]}]}
 {"lang":"ru","input":"~ 1985","out":[{"edtf":"1985~","level":1,"notes":[]}]}
+{"lang":"ru","input":"~1914-21","out":[{"edtf":"1914~-21","level":2,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1914~/1921~","level":1,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"},{"name":"qualifierDistributed","decision":"N10"}]}]}
 {"lang":"ru","input":"~1980-е","out":[{"edtf":"198X~","level":1,"notes":[]}]}
 {"lang":"ru","input":"~1985","out":[{"edtf":"1985~","level":1,"notes":[{"name":"alreadyValidEdtf","decision":null}]}]}
 {"lang":"ru","input":"У17E7","out":[{"edtf":"Y17E7","level":2,"notes":[{"name":"edtfLettersNormalized","decision":"N18"}]}]}

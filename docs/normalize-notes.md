@@ -523,10 +523,17 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   form (N7, N8) and a reading with no form refuses the input (N14). Where
   no elided reading exists the token is simply the sub-year date ("no
   later than 1985-21" → `[..1985-21]`). As a range endpoint a colliding
-  token is refused. One qualification symbol written after the code changes
-  nothing: "1914-21?" is `1914-21?` or `1914?/1921?`, as "1914-21 ?" is. A
-  symbol inside the text ("1914?-21") is EDTF's own, and the text passes
-  through (N10).
+  token is refused, with a symbol on either side of it too ("from ~1914-21 to
+  1930"). One qualification symbol written before or after the code hides
+  neither reading. After it, "1914-21?" is `1914-21?` or `1914?/1921?`, as
+  "1914-21 ?" is. Before it, the season has the symbol on its year (ISO 8601-2
+  8.2.3) and the range has it as any short range does: "~1914-21" is
+  `1914~-21` or `1914~/1921~` (as "~1914-18" is `1914~/1918~`), and "?1914-21"
+  is `1914?-21` or `1914?/1921`. A phrase, a list and noise take each reading
+  so: "~1914-21 at the earliest" is `[1914~-21..]` or `[1914~..]`, and
+  "~1914-21 or 1930" is `[1914~-21,1930]` or `[1914~/1921~,1930~]`, since only
+  the range's symbol is the whole expression's (N10). A symbol inside the text
+  ("1914?-21") is EDTF's own, and the text passes through (N10).
 
 - **N14 — alternatives are one set, and dead readings poison:** "1863 or 1864"
   ("1863 или 1864") → `[1863,1864]`, ISO's one-of set (ISO 8601-2 6.2), which

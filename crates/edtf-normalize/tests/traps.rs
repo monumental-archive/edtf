@@ -784,6 +784,84 @@ fn a_marked_colliding_code_reads_as_the_spaced_one() {
 }
 
 #[test]
+fn a_mark_before_the_code_keeps_both_readings() {
+    // N13: one symbol written straight before the code hides no reading. The
+    // season has it on its year, and the range as "~1914-18" has it.
+    for (input, expected) in [
+        ("~1914-21", ["1914~-21", "1914~/1921~"]),
+        ("?1914-21", ["1914?-21", "1914?/1921"]),
+        ("%1914-21", ["1914%-21", "1914%/1921"]),
+        ("~1914-21?", ["1914~-21?", "1914%/1921%"]),
+        ("the ~1914-21", ["1914~-21", "1914~/1921~"]),
+        ("no earlier than ~1914-21", ["[1914~-21..]", "[1914~..]"]),
+        ("~1914-21 at the earliest", ["[1914~-21..]", "[1914~..]"]),
+        ("~1914-21 or later", ["[1914~-21..]", "[1914~..]"]),
+        ("no later than ~1914-21", ["[..1914~-21]", "[..1921~]"]),
+        ("~1914-21 at the latest", ["[..1914~-21]", "[..1921~]"]),
+        ("~1914-21 or earlier", ["[..1914~-21]", "[..1921~]"]),
+        ("until ~1914-21", ["../1914~-21", "../1921~"]),
+        ("since ~1914-21", ["1914~-21/..", "1914~/.."]),
+        ("?1914-21 at the earliest", ["[1914?-21..]", "[1914?..]"]),
+        ("%1914-21 at the earliest", ["[1914%-21..]", "[1914%..]"]),
+        ("?1914-21 at the latest", ["[..1914?-21]", "[..1921]"]),
+        // Only the range's mark is the whole list's, and only where it opens
+        // the list (N10).
+        (
+            "~1914-21 or 1930",
+            ["[1914~-21,1930]", "[1914~/1921~,1930~]"],
+        ),
+        (
+            "1930 or ~1914-21",
+            ["[1930,1914~-21]", "[1930,1914~/1921~]"],
+        ),
+        ("?1914-21 or 1930", ["[1914?-21,1930]", "[1914?/1921,1930]"]),
+        (
+            "~1914-21 at the earliest or 1930",
+            ["[1914~-21..,1930]", "[1914~..,1930~]"],
+        ),
+        (
+            "no earlier than ~1914-21 or 1930",
+            ["[1914~-21..,1930]", "[1914~..,1930]"],
+        ),
+        (
+            "no later than ~1914-21 or 1930",
+            ["[..1914~-21,1930]", "[..1921~,1930]"],
+        ),
+        (
+            "until ~1914-21 or 1930",
+            ["[../1914~-21,1930]", "[../1921~,1930]"],
+        ),
+        (
+            "since ~1914-21 or 1930",
+            ["[1914~-21/..,1930]", "[1914~/..,1930]"],
+        ),
+    ] {
+        ambiguous(input, &expected);
+    }
+    // Strictly before or after a season has no form, and the code is no
+    // range endpoint, with a symbol as without one.
+    for input in [
+        "before ~1914-21",
+        "after ~1914-21",
+        "from ~1914-21 to 1930",
+        "1910 to ?1914-21",
+        "1910-~1914-21",
+        "?1914-21-1930",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+    for (input, edtf, level) in [
+        ("~1985-21", "1985~-21", 2),
+        ("1914?-21", "1914?-21", 2),
+        ("~1914-21/1930", "1914~-21/1930", 2),
+        // An era makes the second number a year, so there is no code (N20).
+        ("~1914-21 BC", "-1913~/-0020~", 1),
+    ] {
+        ok(input, edtf, level);
+    }
+}
+
+#[test]
 fn or_alternatives() {
     // N14: python-edtf silently keeps the first; ISO's one-of set (6.2)
     // says exactly what was written.
