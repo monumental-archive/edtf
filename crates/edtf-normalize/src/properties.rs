@@ -3364,6 +3364,23 @@ mod planted {
     }
 
     #[test]
+    fn a_phrase_around_a_date_is_a_row_of_its_words() {
+        let rows = table_inputs(Language::English);
+        for (row, input) in [
+            ("every year up to", "every year up to 1670"),
+            ("every year from onwards", "every year from 1670 onwards"),
+            ("from end unknown", "from 1985 end unknown"),
+            ("to start unknown", "to 1985 start unknown"),
+        ] {
+            let expected = RowInputs {
+                row: String::from(row),
+                inputs: vec![String::from(input)],
+            };
+            assert!(rows.contains(&expected), "{row}");
+        }
+    }
+
+    #[test]
     fn a_phrase_is_observed_with_its_value() {
         let observation = observe_phrase("1914 and 1920", &parsed("{1914,1920}"), en());
         assert_eq!(

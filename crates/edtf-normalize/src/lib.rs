@@ -192,8 +192,6 @@ pub enum Note {
     /// all-members set, each alternative reported instead of picking one
     /// (N14).
     OrAlternatives,
-    /// "X and Y": one set of all its members, `{X,Y}` (N14).
-    AndMembers,
     /// `NNNN-NN` collides between an EDTF sub-year code and an elided year
     /// range; both readings reported (N13).
     SeasonRangeCollision,
@@ -217,6 +215,8 @@ pub enum Note {
     /// once for all ("500-400 BC" → `-0499/-0399`, "500 or 490 BC" →
     /// `[-0499,-0489]`) (N20).
     EraDistributed,
+    /// "X and Y": one set of all its members, `{X,Y}` (N14).
+    AndMembers,
 }
 
 impl Note {
