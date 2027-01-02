@@ -110,10 +110,12 @@ fn atom(options: Options) -> BoxedStrategy<String> {
         (months.clone(), YEARS)
             .prop_map(|((month, _), y)| format!("{month} -{y}"))
             .boxed(),
-        (months.clone(), YEARS)
+        (months, YEARS)
             .prop_map(|((month, _), y)| format!("-{y} {month}"))
             .boxed(),
-        months.prop_map(|(month, _)| String::from(month)).boxed(),
+        select([lang.months, lang.seasons].concat())
+            .prop_map(|(name, _)| String::from(name))
+            .boxed(),
         (select(lang.seasons.to_vec()), YEARS)
             .prop_map(|((season, _), y)| format!("{season} {y}"))
             .boxed(),
@@ -268,14 +270,15 @@ fn lists() -> impl Strategy<Value = (Options, String, String)> {
     (any_options(), YEARS, YEARS).prop_flat_map(|(options, one, other)| {
         let lang: &'static Lang = lang_for(options.language);
         let months = || select(lang.months.to_vec()).prop_map(|(month, _)| month);
+        let names = || select([lang.months, lang.seasons].concat()).prop_map(|(name, _)| name);
         let years = || prop_oneof![3 => Just(one), 1 => Just(other)];
         let date = prop_oneof![
-            3 => months().prop_map(String::from),
+            3 => names().prop_map(String::from),
             3 => (1_u8..=31, months()).prop_map(|(day, month)| format!("{day} {month}")),
             1 => (1_u8..=12).prop_map(|month| format!("XXXX-{month:02}")),
             3 => years().prop_map(|year| format!("{year}")),
             1 => (years(), 1_u8..=4).prop_map(|(year, digits)| format!("{year}S{digits}")),
-            3 => (months(), years()).prop_map(|(month, year)| format!("{month} {year}")),
+            3 => (names(), years()).prop_map(|(name, year)| format!("{name} {year}")),
             1 => atom_or_edtf(options),
         ];
         let list = || {

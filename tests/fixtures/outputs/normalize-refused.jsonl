@@ -48,7 +48,6 @@
 {"lang":"en","input":"n.d.","reason":"explicitNoDate"}
 {"lang":"en","input":"no date","reason":"explicitNoDate"}
 {"lang":"en","input":"notcirca 1860","reason":"outOfGrammar"}
-{"lang":"en","input":"spring-0500","reason":"outOfGrammar"}
 {"lang":"en","input":"this isn't a date","reason":"outOfGrammar"}
 {"lang":"en","input":"undated","reason":"explicitNoDate"}
 {"lang":"en","input":"unknown","reason":"explicitNoDate"}

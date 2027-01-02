@@ -207,7 +207,8 @@ const fn year_less(date: &Date) -> bool {
     )
 }
 
-/// Whether a date is N9's year-less date: a month under an `XXXX` year.
+/// Whether a date is N9's year-less date: a month or season under an `XXXX`
+/// year.
 const fn month_without_year(date: &Date) -> bool {
     year_less(date) && date.month().is_some()
 }
@@ -491,7 +492,9 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
         row_inputs(months.iter().map(|row| row.0), |month| {
             vec![format!("{month} 1985"), format!("12 {month} 1985")]
         }),
-        row_inputs(seasons.iter().map(|row| row.0), leading),
+        row_inputs(seasons.iter().map(|row| row.0), |season| {
+            vec![format!("{season} 1985"), season.into()]
+        }),
         row_inputs(ordinal_words.iter().map(|row| row.0), ordinal),
         row_inputs(ordinal_suffixes.iter().copied(), suffixed_centuries),
         row_inputs(
@@ -790,7 +793,7 @@ fn elements(value: Edtf) -> Option<Vec<SetElement>> {
 }
 
 /// Whether a reading of `alternative` alone holds N9's year-less date, a
-/// month under `XXXX`.
+/// month or season under `XXXX`.
 fn leaves_year_out(alternative: &str, options: Options) -> bool {
     readings(&normalize_with(alternative, options))
         .into_iter()
@@ -1480,8 +1483,8 @@ pub fn observe_values(input: &str, options: Options) -> Vec<Edtf> {
 /// Rule 8: no reading is an interval with a year-less date at one end and a
 /// stated year at the other.
 ///
-/// A year-less date is N9's: a month under an `XXXX` year. A bare `XXXX`
-/// says "year unknown", so `XXXX/1985` is honest.
+/// A year-less date is N9's: a month or season under an `XXXX` year. A bare
+/// `XXXX` says "year unknown", so `XXXX/1985` is honest.
 ///
 /// # Panics
 ///
@@ -3026,7 +3029,8 @@ mod planted {
         check_shared_year(&shared_year(read(&["[1000,1000-06,0957]"])));
     }
 
-    /// What a month gives (`separator` is its range), or a season (none).
+    /// What a form gives whose hyphen separates a range too (`separator`), or
+    /// has no range reading (none).
     fn signed_year(separator: Option<&str>) -> SignedYearObservation {
         let refused = Answer::Refused(NoMatchReason::OutOfGrammar);
         let form = |input: &str, answer: Answer| vec![(String::from(input), answer)];
