@@ -933,7 +933,7 @@ fn year_at(before: Option<&Token<'_>>, tokens: &[Token<'_>], lang: &Lang) -> Opt
     }
     first.fields()?;
     loop {
-        let (word, after_word) = next_word(rest)?;
+        let (word, after_word) = after_blanks(rest).split_first()?;
         if let Some(era) = era_of(word, lang).filter(|_| ends_word(after_word)) {
             if led_year(era, after_word).is_some() {
                 return None;
@@ -954,7 +954,7 @@ fn led_year<'list, 'text>(
     era: Era,
     rest: &'list [Token<'text>],
 ) -> Option<(Kind, &'list [Token<'text>])> {
-    let (year, after_year) = next_word(rest).filter(|_| era.leads)?;
+    let (year, after_year) = after_blanks(rest).split_first().filter(|_| era.leads)?;
     let kind = year.number().and_then(|_| year.in_era(era.bc))?;
     Some((kind, after_year))
 }
@@ -965,15 +965,6 @@ fn era_of(token: &Token<'_>, lang: &Lang) -> Option<Era> {
         .iter()
         .find(|(row, _)| token.is_row(row, Stops::Ignored))
         .map(|&(_, era)| era)
-}
-
-/// The first token after the blanks that `tokens` start with, and what
-/// follows it; nothing where no blank is there.
-fn next_word<'list, 'text>(
-    tokens: &'list [Token<'text>],
-) -> Option<(&'list Token<'text>, &'list [Token<'text>])> {
-    tokens.first().filter(|token| token.is_blank())?;
-    after_blanks(tokens).split_first()
 }
 
 /// Whether a word ends where `rest` follows it: at a cut, at a mark or at the

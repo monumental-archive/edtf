@@ -243,7 +243,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   it can be the end year of a range (N4): "0001-04-0012" is
   `0001-04/0012`, and "1985-04-0012", a reversed range, is refused as
   "1985-04 - 0012" is. Bare two-digit years
-  ("12/04/85", "90") are not adopted: the century is unknowable. A month
+  ("12/04/85", "90") are not adopted without an era (N3): the century is
+  unknowable. A month
   number and a four-digit year joined by a hyphen read as they do with a
   solidus, in either order: "9-1989", "09-1989" and "1989-9" are
   `1989-09`, as "9/1989" is. ISO 8601 writes the year first with a
