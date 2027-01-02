@@ -53,6 +53,8 @@
 //!     turn of the year, or that season of the first year through the second;
 //!     a spring or an autumn is the second alone ([`check_cross_year_season`],
 //!     N17).
+//! 15. An era written after the end of a range is the era of both ends
+//!     ([`check_shared_era`], N20).
 
 use core::iter;
 
@@ -728,8 +730,15 @@ fn one_date(input: &str, options: Options) -> Option<Date> {
     }
 }
 
+/// Whether a hyphen makes `text` one word that is a date in digits: a month
+/// number and a year of four digits ("1985-4 BC", N5), and no range.
+fn is_joined_date(text: &str, options: Options) -> bool {
+    let tokens = lex(text, lang_for(options.language));
+    words(&tokens).nth(1).is_none() && one_date(text, options).is_some()
+}
+
 /// Every range form of `left` and `right` that is the same text as its
-/// parts ([`keeps_tokens`]), read.
+/// parts ([`keeps_tokens`]) and no one date ([`is_joined_date`]), read.
 ///
 /// `None` unless each side reads alone as one unqualified date and holds no
 /// range candidate or looser word.
@@ -744,6 +753,7 @@ pub fn observe_range_forms(left: &str, right: &str, options: Options) -> Option<
                 .into_iter()
                 .filter(|[before, between]| keeps_tokens(&[before, left, between, right], lang))
                 .map(|[before, between]| format!("{before}{left}{between}{right}"))
+                .filter(|text| !is_joined_date(text, options))
                 .collect();
             observe_all(forms, options)
         })
@@ -1957,6 +1967,71 @@ pub fn check_cross_year_season(observation: &CrossYearObservation) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 15. An era after the end of a range scopes both ends (N20)
+
+/// A range with an era after its end, beside the range with that era on both
+/// ends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SharedEraObservation {
+    /// "500 bc-400 bc", read.
+    pub stated: Answer,
+    /// "500-400 bc", and what it reads as.
+    pub shared: (String, Answer),
+}
+
+/// Every range form of `start` and `end`, which have no era, with each era of
+/// the language's table after the end, and with it on both ends.
+///
+/// `whole` is the start as it is written beside an era of its own: an ordinal
+/// that leaves its century word to the end ("3rd" of "3rd-2nd century") takes
+/// the word then. A form that is another text than its parts ([`keeps_tokens`])
+/// or one date ([`is_joined_date`]) is left out.
+#[must_use = "an observation asserts nothing until `check_shared_era` is given it"]
+pub fn observe_shared_era(
+    start: &str,
+    whole: &str,
+    end: &str,
+    options: Options,
+) -> Vec<SharedEraObservation> {
+    let lang = lang_for(options.language);
+    let read = |input: &str| Answer::of(&normalize_with(input, options));
+    let mut observed = Vec::new();
+    for (row, _) in lang.eras {
+        let era = row.join(" ");
+        let last = format!("{end} {era}");
+        for [before, between] in range_templates(lang.range_pairs) {
+            let shared = format!("{before}{start}{between}{last}");
+            if keeps_tokens(&[&before, start, &between, &last], lang)
+                && !is_joined_date(&shared, options)
+            {
+                observed.push(SharedEraObservation {
+                    stated: read(&format!("{before}{whole} {era}{between}{last}")),
+                    shared: (shared.clone(), read(&shared)),
+                });
+            }
+        }
+    }
+    observed
+}
+
+/// Rule 15: a range with an era after its end is the range with that era on
+/// both ends, or is refused as that one is.
+///
+/// # Panics
+///
+/// When the two differ.
+pub fn check_shared_era(observations: &[SharedEraObservation]) {
+    for SharedEraObservation {
+        stated,
+        shared: (input, answer),
+    } in observations
+    {
+        assert_eq!(answer, stated, "the era is not both ends': {input:?}");
+    }
+}
+
 #[cfg(test)]
 mod planted {
     //! Each check's assertions, pinned: one fabricated bad observation per
@@ -2325,6 +2400,11 @@ mod planted {
             )),
             "a typographic dash is never inside a date (#407)"
         );
+    }
+
+    #[test]
+    fn a_join_that_writes_a_month_and_a_year_is_not_compared() {
+        assert_only_hyphen_joins_left_out("1985", "4 bc", en());
     }
 
     #[test]
@@ -3019,6 +3099,46 @@ mod planted {
         check_era(&[EraObservation {
             expected: read(&["-0499-06"]),
             forms: vec![(String::from("june 500 bc"), read(&["0500-06"]))],
+        }]);
+    }
+
+    #[test]
+    fn a_range_with_an_era_after_it_is_observed_beside_both_ends() {
+        let observed = observe_shared_era("1985", "1985", "4", en());
+        let input = String::from("1985 to 4 bc");
+        let answer = read(&["-1984/-0003"]);
+        assert!(observed.contains(&SharedEraObservation {
+            stated: answer.clone(),
+            shared: (input, answer),
+        }));
+        // Joined by a hyphen alone they are a month and its year (N5).
+        let holds = |text: &str| observed.iter().any(|one| one.shared.0 == text);
+        assert!(holds("1985 - 4 bc") && !holds("1985-4 bc"));
+        // Two numbers that are no month and year are a range there too.
+        let joined = (String::from("500-400 bc"), read(&["-0499/-0399"]));
+        assert!(
+            observe_shared_era("500", "500", "400", en())
+                .iter()
+                .any(|one| one.shared == joined)
+        );
+        // An ordinal leaves its century word to the end.
+        let centuries = observe_shared_era("1st", "1st century", "2nd century", en());
+        let common = SharedEraObservation {
+            stated: read(&["00XX/01XX"]),
+            shared: (String::from("1st-2nd century ad"), read(&["00XX/01XX"])),
+        };
+        assert!(centuries.contains(&common));
+    }
+
+    #[test]
+    #[should_panic(expected = "the era is not both ends': \"500-400 bc\"")]
+    fn a_range_whose_start_leaves_its_era_out_fails() {
+        check_shared_era(&[SharedEraObservation {
+            stated: read(&["-0499/-0399"]),
+            shared: (
+                String::from("500-400 bc"),
+                Answer::Refused(NoMatchReason::ImpossibleDate),
+            ),
         }]);
     }
 

@@ -176,6 +176,21 @@ fn an_era_belongs_to_the_year_of_any_date() {
     no_match("до н. э. 500");
 }
 
+/// N20: an era after the end of a range is the start's too.
+#[test]
+fn an_era_after_a_range_scopes_both_ends() {
+    ok("500–400 гг. до н. э.", "-0499/-0399", 1);
+    ok("с 500 по 400 г. до н. э.", "-0499/-0399", 1);
+    ok("V–IV вв. до н. э.", "-04XX/-03XX", 1);
+    // A numeral of two letters reads alone as a century after year zero.
+    ok("VII–VI вв. до н. э.", "-06XX/-05XX", 1);
+    // A decade has no reading before year one, so "10-е" is an ordinal.
+    ok("10-е–5 вв. до н. э.", "-09XX/-04XX", 1);
+    // "хххх" is EDTF's masked year, and no numeral 40 (N18).
+    no_match("хххх - 500 до н. э.");
+    no_match("хххх - 5 век до н. э.");
+}
+
 #[test]
 fn year_marker_before_era() {
     // "44 г. до н. э." — the standard textbook form (N3).

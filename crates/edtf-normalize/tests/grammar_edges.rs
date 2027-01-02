@@ -1253,6 +1253,78 @@ fn a_range_end_reads_as_it_reads_alone() {
 }
 
 #[test]
+fn an_era_after_a_range_is_on_the_year_of_any_start() {
+    ok("June 500 - 400 BC", "-0499-06/-0399");
+    ok("500 June - 400 BC", "-0499-06/-0399");
+    ok("15/03/50 - 14/03/44 BC", "-0049-03-15/-0043-03-14");
+    ok("1985-04 to 1984-03 BC", "-1984-04/-1983-03");
+    ok("3rd century - 100 BC", "-02XX/-0099");
+    ok("150 - 3rd century AD", "0150/02XX");
+    // A mark on the start is the start's, though "1500?" is EDTF alone.
+    ok("1500?-1400 BC", "-1499?/-1399");
+    ok("500-ca. 400 BC", "-0499/-0399~");
+    // Before and after take the range (N8).
+    ok("before 500-400 BC", "[..-0500]");
+    // A sign states the start's era, wherever its year stands.
+    ok("June -0500 - 400 BC", "-0500-06/-0399");
+    ok("-1985/4 - 400 BC", "-1985-04/-0399");
+}
+
+#[test]
+fn an_era_after_a_range_is_on_no_start_that_states_no_year() {
+    // The end lends these its year, its era with it (N16).
+    ok("January 12 - 5 BC", "-0004-01-12/-0004");
+    ok("January 12 to March 15, 44 BC", "-0043-01-12/-0043-03-15");
+    // Before a month a bare number may be a day; 50 is none.
+    for input in ["12-15 January 5 BC", "12-15 January 50 AD"] {
+        no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
+    }
+    ok("50-15 January 44 BC", "-0049/-0043-01-15");
+    // An era that leads the end's year is not after the range.
+    no_match_because(
+        "10 - AD 50",
+        Options::default(),
+        NoMatchReason::OutOfGrammar,
+    );
+}
+
+#[test]
+fn an_end_opening_with_zero_is_a_shortened_year() {
+    for input in [
+        "100-08 BC",
+        "510-08 BC",
+        "from 510 to 08 BC",
+        "June 510 - 08 BC",
+        "15/03/510 - 08 BC",
+        "12000-08 BC",
+    ] {
+        no_match_because(input, Options::default(), NoMatchReason::ImpossibleDate);
+    }
+    ok("510-8 BC", "-0509/-0007");
+    ok("106-43 BC", "-0105/-0042");
+    ok("510-10 BC", "-0509/-0009");
+    ok("510-008 BC", "-0509/-0007");
+    ok("99-08 BC", "-0098/-0007");
+    ok("10-08 BC", "-0009/-0007");
+    // A century is not one year, so nothing is shortened after it.
+    ok("3rd century - 08 BC", "-02XX/-0007");
+    ok("510 BC - 08 BC", "-0509/-0007");
+}
+
+#[test]
+fn two_numbers_with_an_era_are_a_range_where_they_are_no_month_and_year() {
+    ok("1985-4 BC", "-1984-04");
+    ok("1985-04 BC", "-1984-04");
+    // A sub-year code is EDTF's, so with an era it is a year, whether or not
+    // it could be a shortened one (N13).
+    ok("1914-21 BC", "-1913/-0020");
+    ok("1985-30 BC", "-1984/-0029");
+    ok("June 1985-30 BC", "-1984-06/-0029");
+    ok("-1985-30 BC", "-1985/-0029");
+    ok("1985-30", "1985-30");
+}
+
+#[test]
 fn a_bc_century_that_is_a_mask_is_a_range_endpoint() {
     // A mask is one date, as an endpoint has to be (N1, N2).
     ok("5th century BC to 3rd century BC", "-04XX/-02XX");

@@ -268,7 +268,12 @@ pub(crate) fn day_num(t: &Token<'_>) -> Option<u8> {
 
 /// Year token: a number with its era, or else one of 3–4 digits, nonzero.
 fn year_num(t: &Token<'_>) -> Option<i64> {
-    if let Kind::InEra { fields, bc } = &t.kind {
+    if let Kind::InEra {
+        fields,
+        bc,
+        leads: _,
+    } = &t.kind
+    {
         let [year] = *fields.as_slice() else {
             return None;
         };
@@ -516,7 +521,7 @@ where
 /// whether it is BC, and what precedes it.
 ///
 /// It is a century's ("2nd century BC"), or that of a date that ends with a
-/// name ([`year_opens`]). The era beside a year is part of the year's token.
+/// name ([`with_era`]). The era beside a year is part of the year's token.
 fn split_era<'list, 'text>(
     tokens: &'list [Token<'text>],
     lang: &Lang,
@@ -524,16 +529,35 @@ fn split_era<'list, 'text>(
     trailing_row(tokens, lang.eras, Stops::Ignored).map(|(era, rest)| (era.bc, rest))
 }
 
-/// `tokens`, a date with an era after it, with the era on the year that opens
-/// it ("500 June BC"); nothing where no year does.
+/// `tokens`, a date with an era after it, with the era on its year: the
+/// number that ends it ("June 500"), or else the year that opens it ("500
+/// June"). Nothing where neither is one, or where a sign states the year's
+/// era already (N3).
 ///
-/// The year has more digits than a day: in "12 January BC" the number is one.
-fn year_opens<'text>(tokens: &[Token<'text>], bc: bool) -> Option<Vec<Token<'text>>> {
+/// A year that opens a date has more digits than a day: in "12 January BC"
+/// the number is one.
+fn with_era<'text>(tokens: &[Token<'text>], bc: bool) -> Option<Vec<Token<'text>>> {
+    if tokens.iter().any(|token| token.sign().is_some()) {
+        return None;
+    }
     let mut dated = tokens.to_vec();
+    if let Some((last, kind)) = dated
+        .last_mut()
+        .and_then(|last| last.in_era(bc).map(|kind| (last, kind)))
+    {
+        last.kind = kind;
+        return Some(dated);
+    }
     let first = dated.first_mut()?;
     plain(first).filter(|digits| digits.width > 2)?;
     first.kind = first.in_era(bc)?;
     Some(dated)
+}
+
+/// The era written after `tokens`, the end of a range: whether it is BC.
+fn era_after(tokens: &[Token<'_>], lang: &Lang) -> Option<bool> {
+    let of_year = tokens.last().and_then(Token::era_after);
+    of_year.or_else(|| split_era(tokens, lang).map(|(bc, _)| bc))
 }
 
 // ---------------------------------------------------------------------------
@@ -739,7 +763,12 @@ fn numeric_fields(word: &[Token<'_>]) -> Option<(Vec<Digits>, Beside)> {
         if let Kind::Numeric { fields } = &t.kind {
             return Some((fields.clone(), beside));
         }
-        if let Kind::InEra { fields, bc } = &t.kind {
+        if let Kind::InEra {
+            fields,
+            bc,
+            leads: _,
+        } = &t.kind
+        {
             return Some((fields.clone(), Beside::Era(*bc)));
         }
     }
@@ -751,7 +780,12 @@ fn numeric_fields(word: &[Token<'_>]) -> Option<(Vec<Digits>, Beside)> {
         }
         if let Kind::Date { fields, signed: _ } = &t.kind {
             all.extend_from_slice(fields.as_ref()?);
-        } else if let Kind::InEra { fields, bc } = &t.kind {
+        } else if let Kind::InEra {
+            fields,
+            bc,
+            leads: _,
+        } = &t.kind
+        {
             let ([number], Beside::Nothing) = (fields.as_slice(), beside) else {
                 return None;
             };
@@ -861,11 +895,23 @@ fn parse_single(
         return Some(one(Expr::from(written.value.clone()), vec![note]));
     }
 
-    // An era phrase after what is no year ("xix век до н. э."). Trailing
-    // noise is stripped again now that the era is off.
+    // An era phrase after what is no year ("xix век до н. э.").
     let (era, before_era) =
         split_era(tokens, lang).map_or((None, tokens), |(bc, rest)| (Some(bc), rest));
-    let core = trim_trailing(before_era, lang.noise_trailing);
+    parse_in_era(before_era, era, opts, lang, in_range)
+}
+
+/// Match one date-ish expression in prose, in the era written after it or
+/// shared with it (`era`: whether it is BC), or in none.
+fn parse_in_era(
+    tokens: &[Token<'_>],
+    era: Option<bool>,
+    opts: Options,
+    lang: &Lang,
+    in_range: bool,
+) -> Option<Reading> {
+    // The noise between an expression and its era ("xix века н. э.").
+    let core = trim_trailing(tokens, lang.noise_trailing);
     let core_words = few_words(core);
     let bc = era == Some(true);
 
@@ -905,11 +951,11 @@ fn parse_single(
     }
 
     // Any other era is a date's (N3).
-    let opened;
+    let dated;
     let date = match era {
         Some(after) => {
-            opened = year_opens(core, after)?;
-            opened.as_slice()
+            dated = with_era(core, after)?;
+            dated.as_slice()
         }
         None => core,
     };
@@ -919,7 +965,8 @@ fn parse_single(
             t.kind,
             Kind::InEra {
                 bc: true,
-                fields: _
+                fields: _,
+                leads: _
             }
         )
     };
@@ -1530,7 +1577,143 @@ fn join_readings(left: &str, right: &str) -> String {
     named.join(" to ")
 }
 
+/// Whether the start of a range takes the era `bc` written after its end
+/// (N20): `alone` is what `start` reads as without it, `end` what the end
+/// does.
+///
+/// The common era says nothing of a start that reads without it. Before year
+/// one, a start without a year has the end's year lent to it (N16).
+///
+/// A bare number beside an end with a month may be a day ("12-15 January 5
+/// BC"), so it is no year.
+fn takes_era(
+    start: &[Token<'_>],
+    alone: Option<&[Candidate]>,
+    end: &[Candidate],
+    bc: bool,
+) -> bool {
+    if let Some(readings) = alone {
+        let without_year = |c: &Candidate| matches!(&c.expr, Expr::Date(d) if year_less(d));
+        return bc && !readings.iter().any(without_year);
+    }
+    let day = matches!(start, [number] if day_num(number).is_some());
+    let with_month = |c: &Candidate| matches!(&c.expr, Expr::Date(d) if d.month().is_some());
+    !(day && end.iter().any(with_month))
+}
+
+/// The start of a range in the era written after its end, and the qualifiers
+/// around it (N20); nothing where it has no place for an era.
+fn start_in_era(
+    start: &[Token<'_>],
+    bc: bool,
+    opts: Options,
+    lang: &Lang,
+) -> Option<(Reading, Qualifier)> {
+    let mut tokens = start.to_vec();
+    for token in &mut tokens {
+        // A year with an era is no EDTF, so a mark after it ("1500?") is the
+        // prose's.
+        if token.in_era(bc).is_some() {
+            token.written.clear();
+        }
+    }
+    let (core, q) = strip_qualifiers(&tokens, lang, EdgeMark::Expression);
+    if edtf(core).is_some() {
+        return None;
+    }
+    let reading = parse_in_era(core, Some(bc), opts, lang, true)?;
+    Some((with_note(reading, Note::EraDistributed), q))
+}
+
+/// A bare ordinal at the start of a range that ends with a century: it takes
+/// the century word of the end, and its era ("17-19th centuries", "XVII-XIX
+/// вв.", "3rd-2nd century BC").
+fn ordinal_start(start: &[Token<'_>], end: &[Candidate], lang: &Lang) -> Option<Reading> {
+    let (
+        [ordinal],
+        [
+            Candidate {
+                expr: Expr::Date(century),
+                notes,
+                reading: _,
+            },
+        ],
+    ) = (start, end)
+    else {
+        return None;
+    };
+    // "xxxx" is EDTF's year before it is the numeral 40 (N18).
+    if !notes.contains(&Note::CenturyMask) || edtf(start).is_some() {
+        return None;
+    }
+    let (hundreds, roman) = century_ordinal(ordinal, lang)?;
+    let bc = matches!(
+        century.year().kind(),
+        YearKind::Standard {
+            negative: true,
+            digits: _
+        }
+    );
+    let (expr, mut said) = century_expr(hundreds, bc)?;
+    if roman {
+        said.push(Note::RomanCentury);
+    }
+    if bc {
+        said.push(Note::EraDistributed);
+    }
+    Some(one(expr, said))
+}
+
+/// Make impossible each start before year one that a shortened end follows
+/// ("510-08 BC", N4): one whose year has more digits than the end's two.
+fn refuse_elision(starts: &mut [Candidate]) {
+    for start in starts {
+        // 100 BC is -99, the first year of three digits.
+        let longer = |date: &Date| date.year().exact().is_some_and(|year| year <= -99);
+        if matches!(&start.expr, Expr::Date(date) if longer(date)) {
+            start.expr = Expr::Impossible;
+        }
+    }
+}
+
+/// The start of a range, and the qualifiers around it, read beside the end
+/// that `end_tokens` are and `end_reading` gives.
+///
+/// It is what it reads as alone, or an ordinal of the end's century
+/// ([`ordinal_start`]), or a date in the end's era (N20). Before year one the
+/// reading alone comes last: a start after year zero would follow its end.
+fn range_start(
+    start: &[Token<'_>],
+    end_tokens: &[Token<'_>],
+    end_reading: Option<&[Candidate]>,
+    opts: Options,
+    lang: &Lang,
+) -> Option<(Reading, Qualifier)> {
+    let (bare, q) = strip_qualifiers(start, lang, EdgeMark::Expression);
+    let alone = parse_single(bare, opts, lang, true).map(|reading| (reading, q));
+    let Some(end) = end_reading else {
+        return alone;
+    };
+    let without_era = alone.as_ref().map(|(reading, _)| reading.as_slice());
+    let era = era_after(end_tokens, lang).filter(|&bc| takes_era(bare, without_era, end, bc));
+    let ordinal = ordinal_start(bare, end, lang).map(|reading| (reading, q));
+    let mut shared = era.and_then(|bc| start_in_era(start, bc, opts, lang));
+    if let (Some((reading, _)), [year]) = (&mut shared, end_tokens) {
+        if year.is_shortened() {
+            refuse_elision(reading);
+        }
+    }
+    if era == Some(true) {
+        ordinal.or(shared).or(alone)
+    } else {
+        alone.or(ordinal).or(shared)
+    }
+}
+
 /// Parse both endpoints of a range.
+///
+/// An era written after the end is the start's too, where the start has none
+/// ("500-400 BC" → `-0499/-0399`, N20).
 ///
 /// Per-endpoint qualifiers ("1856-ca. 1865" → `1856/1865~`), elided end
 /// years ("1914-18", N4), and bare-ordinal left centuries ("17-19th
@@ -1545,84 +1728,50 @@ fn endpoint_pair(
     lang: &Lang,
 ) -> Option<Result<Reading, TooManyReadings>> {
     // An endpoint is one date, so a mark on it is never an interval's.
-    let (ls, lq) = strip_qualifiers(left, lang, EdgeMark::Expression);
     let (rs, rq) = strip_qualifiers(right, lang, EdgeMark::Expression);
-    let lres = parse_single(ls, opts, lang, true);
     let rres = parse_single(rs, opts, lang, true);
+    let (start_reading, lq) = range_start(left, rs, rres.as_deref(), opts, lang)?;
 
-    let pair: [Reading; 2] = match (lres, rres) {
-        (Some(l), Some(r)) => [l, r],
-        // "17-19th centuries", "XVII-XIX вв.": a bare ordinal on the left
-        // inherits century-ness from the right endpoint.
-        (None, Some(r)) => {
-            let [
-                Candidate {
-                    expr: Expr::Date(rd),
-                    notes: rnotes,
-                    reading: _,
-                },
-            ] = r.as_slice()
-            else {
-                return None;
-            };
-            let [ordinal] = ls else { return None };
-            if !rnotes.contains(&Note::CenturyMask) {
-                return None;
-            }
-            let (hundreds, roman) = century_ordinal(ordinal, lang)?;
-            let bc = matches!(
-                rd.year().kind(),
-                YearKind::Standard {
-                    negative: true,
-                    digits: _
-                }
-            );
-            let (expr, mut ns) = century_expr(hundreds, bc)?;
-            if roman {
-                ns.push(Note::RomanCentury);
-            }
-            [one(expr, ns), r]
-        }
+    let pair: [Reading; 2] = if let Some(r) = rres {
+        [start_reading, r]
+    } else {
         // "1914 - 18": the right side elides the left year's century (N4).
-        (Some(l), None) => {
-            let [
+        let [
+            Candidate {
+                expr: Expr::Date(ld),
+                reading: _,
+                notes: _,
+            },
+        ] = start_reading.as_slice()
+        else {
+            return None;
+        };
+        let [last] = rs else { return None };
+        let end = plain(last)?;
+        let start = ld.year().exact()?;
+        let elided = elided_end(start, end)?;
+        let digits = u8::try_from(end.value).ok()?;
+        // No grammar arm builds a day without a month, so a month-less
+        // left endpoint is a bare year — no day check needed.
+        if (21..=41).contains(&digits) && ld.month().is_none() {
+            let code = DateField::from_value(digits).ok()?;
+            let season = Date::new(ld.year(), Some(code), None).map(|d| d.qualified(lq));
+            let (a, b) = (ld.qualified(lq), date_y(elided)?.qualified(rq));
+            return Some(Ok(vec![
                 Candidate {
-                    expr: Expr::Date(ld),
-                    reading: _,
-                    notes: _,
+                    expr: checked(season),
+                    reading: format!("sub-year code {digits} ({})", season_name(digits)),
+                    notes: vec![Note::SeasonRangeCollision],
                 },
-            ] = l.as_slice()
-            else {
-                return None;
-            };
-            let [last] = rs else { return None };
-            let end = plain(last)?;
-            let start = ld.year().exact()?;
-            let elided = elided_end(start, end)?;
-            let digits = u8::try_from(end.value).ok()?;
-            // No grammar arm builds a day without a month, so a month-less
-            // left endpoint is a bare year — no day check needed.
-            if (21..=41).contains(&digits) && ld.month().is_none() {
-                let code = DateField::from_value(digits).ok()?;
-                let season = Date::new(ld.year(), Some(code), None).map(|d| d.qualified(lq));
-                let (a, b) = (ld.qualified(lq), date_y(elided)?.qualified(rq));
-                return Some(Ok(vec![
-                    Candidate {
-                        expr: checked(season),
-                        reading: format!("sub-year code {digits} ({})", season_name(digits)),
-                        notes: vec![Note::SeasonRangeCollision],
-                    },
-                    Candidate {
-                        expr: interval(a, b),
-                        reading: format!("year range {start}/{elided}"),
-                        notes: vec![Note::ElidedEndYear, Note::SeasonRangeCollision],
-                    },
-                ]));
-            }
-            let r = one(Expr::Date(date_y(elided)?), vec![Note::ElidedEndYear]);
-            [l, r]
+                Candidate {
+                    expr: interval(a, b),
+                    reading: format!("year range {start}/{elided}"),
+                    notes: vec![Note::ElidedEndYear, Note::SeasonRangeCollision],
+                },
+            ]));
         }
-        (None, None) => return None,
+        let r = one(Expr::Date(date_y(elided)?), vec![Note::ElidedEndYear]);
+        [start_reading, r]
     };
 
     // "June-July 1940": an endpoint without a year inherits the other

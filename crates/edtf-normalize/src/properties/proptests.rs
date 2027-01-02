@@ -361,6 +361,54 @@ fn lists() -> impl Strategy<Value = (Options, String, String)> {
     })
 }
 
+/// Options and the ends of a range without an era: the start, the start as it
+/// is written beside an era of its own, and the end.
+///
+/// Each end is a year or a century, by a number, a suffixed number or, where
+/// the language writes one, a Roman numeral. The start may leave its century
+/// word to the end.
+fn era_range() -> impl Strategy<Value = (Options, [String; 3])> {
+    any_options().prop_flat_map(|options| {
+        let lang: &'static Lang = lang_for(options.language);
+        let year = || {
+            prop_oneof![1_i64..=99, 1_i64..=9999, 10_000..=LAST_BC]
+                .prop_map(|year| format!("{year}"))
+        };
+        let ordinal = || {
+            let suffixes: Vec<Option<&str>> = lang
+                .ordinal_suffixes
+                .iter()
+                .map(|suffix| Some(*suffix))
+                .chain([Some("")])
+                .chain(lang.roman_centuries.then_some(None))
+                .collect();
+            (1_u32..=21, select(suffixes)).prop_map(|(n, written)| {
+                written.map_or_else(|| roman(n), |suffix| format!("{n}{suffix}"))
+            })
+        };
+        let century = || (ordinal(), select(lang.century_words.to_vec()));
+        let ends = prop_oneof![
+            2 => (year(), year()).prop_map(|(start, end)| [start.clone(), start, end]),
+            2 => (ordinal(), century()).prop_map(|(start, (end, word))| {
+                let whole = format!("{start} {word}");
+                [start, whole, format!("{end} {word}")]
+            }),
+            1 => (century(), century()).prop_map(|((start, word), (end, other))| {
+                let whole = format!("{start} {word}");
+                [whole.clone(), whole, format!("{end} {other}")]
+            }),
+            1 => (century(), year()).prop_map(|((start, word), end)| {
+                let whole = format!("{start} {word}");
+                [whole.clone(), whole, end]
+            }),
+            1 => (prop_oneof![100_i64..=9999, 10_000..=LAST_BC], century()).prop_map(|(start, (end, word))| {
+                [format!("{start}"), format!("{start}"), format!("{end} {word}")]
+            }),
+        ];
+        (Just(options), ends)
+    })
+}
+
 /// Options and letters of their language's Roman numerals: a numeral, or any one to
 /// ten of the letters, each in either case and in Latin or a lookalike.
 fn roman_letters() -> impl Strategy<Value = (Options, String)> {
@@ -504,6 +552,17 @@ proptest! {
         if let Some(observation) = observe_shared_year(&left, &right, options) {
             check_shared_year(&observation);
         }
+    }
+}
+
+// A case reads every range form with every era phrase of a language, so fewer
+// are drawn.
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn an_era_after_a_range_scopes_both_ends((options, [start, whole, end]) in era_range()) {
+        check_shared_era(&observe_shared_era(&start, &whole, &end, options));
     }
 }
 

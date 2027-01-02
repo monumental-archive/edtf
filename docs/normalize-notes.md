@@ -159,7 +159,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   "1985/03/15 BC" → `-1984-03-15`, but the last of three fields is a year of
   any width: "15/03/44 BC" → `-0043-03-15`. **Two numbers joined by a solidus
   or a hyphen keep N5's rule, with an era or without: the year has four
-  digits.**
+  digits.** Two that N5 does not read are a range where a hyphen joins them
+  ("44-3 BC"), and an era after the end of a range is the start's too (N20).
   **An era may stand before the year where the language writes it so**; each
   row of the table says whether its phrase may. In English the rows for AD
   (`ad`, `a d`, `anno domini`) may: "AD 500" and "A.D. 500" are `0500`, and
@@ -210,7 +211,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   "1985-04-12–1986" → `1985-04-12/1986`. The unit is the longest such
   run from a token start or from just after a candidate hyphen, ending
   at a hyphen, a space or the end; core is the authority on what one
-  date is, so the normaliser keeps no copy of the date grammar. A bare
+  date is, so the normaliser keeps no copy of the date grammar. An era after
+  a sub-year code is the one exception ("1985-30 BC", N20). A bare
   year is not a unit, and a colliding sub-year token (N13) is not one
   either, since its hyphen is the very question N13 answers. Nor does a
   unit end at a hyphen that opens one of the language's number suffixes
@@ -576,8 +578,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   endpoint lacks a year and the other states one, the year scopes both: the
   year-less endpoint inherits it (`EndpointYearDistributed`), symmetric to
   N4's century inheritance and direction-aware ("from January 1940 to June"
-  fills rightward). Emitting `XXXX` there would assert the year is unknown
-  when the prose gives it. Reversed month ranges ("July-June 1940") fail
+  fills rightward). The year brings its era ("June-July 500 BC" →
+  `-0499-06/-0499-07`), and N20 says how two years share one. Emitting
+  `XXXX` there would assert the year is unknown when the prose gives it.
+  Reversed month ranges ("July-June 1940") fail
   closed at the calendar check. Both-endpoints-year-less ranges
   ("May-June") keep their masks: no year exists anywhere in the input. The
   same holds between alternatives: "June or July 1940" is
@@ -691,6 +695,47 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   sets gives one input two answers; and the first 64 alone would drop readings
   without saying so.
 
+- **N20 — an era after a range scopes both ends:** an era phrase written
+  after the end of a range is the start's too when the start has none:
+  "500-400 BC", "from 500 to 400 BC", "500–400 гг. до н. э." and "с 500 по
+  400 г. до н. э." are `-0499/-0399`, N3's arithmetic on both ends, in every
+  range form and for a date of any precision ("June 500 - 400 BC" →
+  `-0499-06/-0399`). A number of any width is a year with an era (N3), so
+  "10-5 BC" is `-0009/-0004`, "44-3 BC" is `-0043/-0002` and "20000-10000
+  BC" is `Y-19999/-9999`. The start is
+  noted `EraDistributed`, except where it reads the same without the era:
+  "100-200 AD" is `0100/0200` with no note, and "10-50 AD", whose start is no
+  year alone, is `0010/0050` with one. **No other reading is reported**: a
+  start after year zero with an end before it ends before it starts, so the
+  shared era is the one reading that can hold. Where it too is out of order
+  ("400-500 BC") the input is an impossible date (N14).
+  **What states its own era has nothing shared with it**: a start with a
+  minus sign ("-1985-4 BC" → `-1985/-0003`), and a range with its era on the
+  start alone ("500 BC to 400" → `-0499/0400`). An era that leads the year of
+  the end ("10 - AD 50") is not after the range, and is that year's alone. Nor
+  is an era shared with a start that states no year: the year N16 lends it has
+  the era already ("January 12 - 5 BC" → `-0004-01-12/-0004`), and a bare
+  number before an end with a month may be a day, so "12-15 January 5 BC" is
+  refused, as "12-15 January 1940" is.
+  **Centuries share it too**, with the century word: "3rd-2nd century BC" and
+  "VII–VI вв. до н. э." are `-02XX/-01XX` and `-06XX/-05XX`, each end the mask
+  N2 gives it. The 1st century BC is a set, which is no interval's end, so a
+  range with it on either side has no form and is refused (N2, N14):
+  "2nd-1st century BC", "1st century BC - 1st century AD".
+  What N4, N5 and N10 say holds once the era is shared. An end of two digits
+  that opens with 0, after a start of more than two, is a shortened year,
+  which no BC start takes: "510-08 BC" is an impossible date, while "510-8 BC"
+  is `-0509/-0007` and "106-43 BC" is `-0105/-0042`. "1985-4 BC" is a month
+  (`-1984-04`); a sub-year code is EDTF's notation and no prose, so in
+  "1985-30 BC" the second number is a year, `-1984/-0029`. A qualifier over
+  the range goes to both ends ("circa 500-400 BC" → `-0499~/-0399~`).
+  Recorded so it is not re-proposed: an era on the start alone can mean a span
+  across year zero, and nothing in the prose says it does not; the reversed
+  reading cannot hold for any input, so it is not reported beside this one;
+  and a form for a range that ends in the 1st century BC (`-01XX/0000`, or a
+  year with significant digits) would state a year or an estimate the prose
+  does not give.
+
 ## 4. Test ceremony
 
 - `tests/traps.rs` / `tests/traps_ru.rs` — the acceptance trap lists; every
@@ -717,7 +762,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   negative year and the range, each where N4 says it reads; and every
   season word with two adjacent years has the readings of N17. The rules
   of an era and of a hyphen run over every form of `year_forms`, the one
-  list of the date forms that hold a year. The proptest engine
+  list of the date forms that hold a year. A range with an era after its end
+  is the range with that era on both ends, for every era phrase and every
+  range form (N20). The proptest engine
   (`src/properties/proptests.rs`) builds its atoms from every row of every
   language's tables and its compositions from every range pair, "or" word
   and before/after phrase, so a new row or language is covered without a

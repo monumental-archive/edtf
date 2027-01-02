@@ -207,6 +207,9 @@ pub enum Note {
     /// EDTF letters are read in either case or script and written as
     /// upper-case Latin ("198х" → `198X`) (N18).
     EdtfLettersNormalized,
+    /// The start of a range without an era took the one written after the
+    /// end ("500-400 BC" → `-0499/-0399`) (N20).
+    EraDistributed,
 }
 
 impl Note {
@@ -237,6 +240,7 @@ impl Note {
             Self::EndpointYearDistributed => Some("N16"),
             Self::CrossYearSeason => Some("N17"),
             Self::EdtfLettersNormalized => Some("N18"),
+            Self::EraDistributed => Some("N20"),
         }
     }
 
@@ -270,6 +274,7 @@ impl Note {
             Self::EndpointYearDistributed => "endpointYearDistributed",
             Self::CrossYearSeason => "crossYearSeason",
             Self::EdtfLettersNormalized => "edtfLettersNormalized",
+            Self::EraDistributed => "eraDistributed",
         }
     }
 
@@ -321,6 +326,7 @@ impl Note {
             Self::EdtfLettersNormalized => {
                 "EDTF letters read in either case or script; written as upper-case Latin"
             }
+            Self::EraDistributed => "era written after the end of a range applied to its start too",
         }
     }
 }
@@ -478,6 +484,7 @@ mod tests {
         Note::EndpointYearDistributed,
         Note::CrossYearSeason,
         Note::EdtfLettersNormalized,
+        Note::EraDistributed,
     ];
 
     const fn _every_note_is_listed(note: Note) {
@@ -506,7 +513,8 @@ mod tests {
             | Note::DecadeOfCentury
             | Note::EndpointYearDistributed
             | Note::CrossYearSeason
-            | Note::EdtfLettersNormalized => {}
+            | Note::EdtfLettersNormalized
+            | Note::EraDistributed => {}
         }
     }
 

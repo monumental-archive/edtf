@@ -370,6 +370,7 @@ fn every_note_is_in_the_record() {
         EndpointYearDistributed,
         CrossYearSeason,
         EdtfLettersNormalized,
+        EraDistributed,
     );
     assert_eq!(recorded, every.map(Note::name).into());
 }
