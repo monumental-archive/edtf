@@ -29,7 +29,8 @@ use edtf_core::{
 };
 
 use crate::{
-    Ambiguous, Interpretation, NoMatchReason, Normalized, Note, NumericOrder, Options, Outcome,
+    Ambiguous, Century, Interpretation, NoMatchReason, Normalized, Note, NumericOrder, Options,
+    Outcome,
     lexer::{
         Digits, Kind, Sign, Stops, Token, edtf, first_word, last_word, lex, sides, trimmed, words,
     },
@@ -79,6 +80,22 @@ struct Candidate {
     reading: String,
     /// Why this reading exists.
     notes: Vec<Note>,
+    /// The one order its all-numeric dates are read in, where nothing settles
+    /// the text's ([`Settled`]) and another order reads otherwise (N5). Only
+    /// [`numeric_date`] gives one, and [`combine`] keeps it.
+    order: Option<NumericOrder>,
+}
+
+impl Candidate {
+    /// A reading that is the same in either numeric order.
+    const fn new(expr: Expr, reading: String, notes: Vec<Note>) -> Self {
+        Self {
+            expr,
+            reading,
+            notes,
+            order: None,
+        }
+    }
 }
 
 /// Every reading a phrase, or a part of one, admits: never empty. One
@@ -99,11 +116,33 @@ struct TooManyReadings;
 
 /// A reading with one candidate.
 fn one(expr: Expr, notes: Vec<Note>) -> Reading {
-    vec![Candidate {
-        expr,
-        reading: String::new(),
-        notes,
-    }]
+    vec![Candidate::new(expr, String::new(), notes)]
+}
+
+/// What holds for the whole text, settled before any arm reads a part of it.
+#[derive(Debug, Clone, Copy)]
+struct Settled {
+    /// The order of every all-numeric date, and the note that says what
+    /// settles it; `None` where nothing does, and each order is a reading
+    /// (N5).
+    order: Option<(NumericOrder, Note)>,
+    /// [`Options::default_century`].
+    default_century: Option<Century>,
+}
+
+impl Settled {
+    /// What `tokens`, a whole text, and its options settle. The text's own
+    /// proof of its order comes before the caller's option, and that before
+    /// the language's convention (N5).
+    fn of(tokens: &[Token<'_>], opts: Options, lang: &Lang) -> Self {
+        let proved = proved_order(tokens, lang).map(|order| (order, Note::NumericUnambiguous));
+        let chosen = || Some((opts.numeric_order?, Note::NumericResolvedByOption));
+        let implied = || Some((lang.implied_numeric_order?, Note::NumericResolvedByLocale));
+        Self {
+            order: proved.or_else(chosen).or_else(implied),
+            default_century: opts.default_century,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -602,12 +641,9 @@ fn decade_tok(t: &Token<'_>) -> Option<DecadeParse> {
 }
 
 /// Turn a decade reading into a candidate set, honouring the options.
-fn decade_single(parse: DecadeParse, opts: Options) -> Option<Reading> {
-    let ambiguous = |expr: Expr, reading: String| Candidate {
-        expr,
-        reading,
-        notes: vec![Note::DecadeAmbiguity],
-    };
+fn decade_single(parse: DecadeParse, settled: Settled) -> Option<Reading> {
+    let ambiguous =
+        |expr: Expr, reading: String| Candidate::new(expr, reading, vec![Note::DecadeAmbiguity]);
     Some(match parse {
         DecadeParse::Exact { hundreds, tens } => one(decade_date(hundreds, tens), Vec::new()),
         DecadeParse::CenturyAmbig(hundreds) => {
@@ -620,7 +656,7 @@ fn decade_single(parse: DecadeParse, opts: Options) -> Option<Reading> {
                 ),
             ]
         }
-        DecadeParse::Bare(tens) => match opts.default_century {
+        DecadeParse::Bare(tens) => match settled.default_century {
             None => [18, 19]
                 .map(|hundreds| {
                     ambiguous(
@@ -798,12 +834,63 @@ fn numeric_fields(word: &[Token<'_>]) -> Option<(Vec<Digits>, Beside)> {
     Some((all, beside))
 }
 
-/// Read an all-numeric date, reporting every ordering it admits.
+/// The day and the month of an all-numeric date as written, and its year
+/// after them, where its layout leaves their order open (N5).
 ///
-/// Its year is the field of four digits. With an era after it, the last of
-/// three fields is a year of any width. Of two fields the year has four
-/// digits, with an era or without (N3).
-fn numeric_date(word: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Reading> {
+/// The year is the field of four digits, or, in an era, the last field
+/// whatever its width (N3). A year first leaves no order open.
+fn order_open(fields: &[Digits], in_era: bool) -> Option<[Digits; 3]> {
+    let &[first, second, year] = fields else {
+        return None;
+    };
+    let year_last = first.width != 4 && (year.width == 4 || in_era);
+    year_last.then_some([first, second, year])
+}
+
+/// The order of day and month that an all-numeric date in `tokens` proves: it
+/// has a month and a day in that order alone (N5), as where a field is over
+/// 12. The last that proves one speaks for the text, so a date that reads
+/// only in the other order is impossible in it.
+///
+/// Such a date is one token, or three numbers and the hyphens between them.
+/// One that begins its word may be the start of a range, in the era written
+/// after the end ("13/4/44 - 5/6/43 BC", N20).
+pub(crate) fn proved_order(tokens: &[Token<'_>], lang: &Lang) -> Option<NumericOrder> {
+    let is_era = |t: &Token<'_>| {
+        t.era_after().is_some()
+            || lang
+                .eras
+                .iter()
+                .any(|(row, _)| t.is_row(row, Stops::Ignored))
+    };
+    let mut era_from_here = false;
+    for (at, token) in tokens.iter().enumerate().rev() {
+        era_from_here |= is_era(token);
+        let (before, from) = tokens.split_at_checked(at)?;
+        let shares_era = era_from_here && !before.last().is_some_and(Token::is_hyphen);
+        let proved = [1, 5].into_iter().find_map(|len| {
+            let (fields, beside) = numeric_fields(from.get(..len)?)?;
+            let has_era = shares_era || matches!(beside, Beside::Era(_));
+            let [first, second, _] = order_open(&fields, has_era)?;
+            let reads = |day, month| day_of(day).is_some() && month_of(month).is_some();
+            match (reads(first, second), reads(second, first)) {
+                (true, false) => Some(NumericOrder::DayFirst),
+                (false, true) => Some(NumericOrder::MonthFirst),
+                (true, true) | (false, false) => None,
+            }
+        });
+        if proved.is_some() {
+            return proved;
+        }
+    }
+    None
+}
+
+/// Read an all-numeric date in the text's one order, or in each where nothing
+/// settles it (N5).
+///
+/// Of two fields the year has four digits, with an era or without (N3).
+fn numeric_date(word: &[Token<'_>], settled: Settled) -> Option<Reading> {
     let (fields, beside) = numeric_fields(word)?;
     let year_of_fields = |year: Digits| match beside {
         Beside::Nothing => Some(year.value),
@@ -814,51 +901,36 @@ fn numeric_date(word: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Readin
     let dmy = |day: Digits, month: Digits, year: Digits| {
         date_ymd(year_of_fields(year)?, month_of(month)?, day_of(day)?)
     };
+    if let Some([first, second, year]) = order_open(&fields, matches!(beside, Beside::Era(_))) {
+        let day_first = dmy(first, second, year);
+        let month_first = dmy(second, first, year);
+        if first.value == second.value {
+            return Some(one(day_first?, vec![Note::NumericOrderIrrelevant]));
+        }
+        if let Some((order, note)) = settled.order {
+            let (read, other) = match order {
+                NumericOrder::DayFirst => (day_first, month_first),
+                NumericOrder::MonthFirst => (month_first, day_first),
+            };
+            // A date in the other order alone contradicts the text.
+            let expr = read.or_else(|| other.map(|_| Expr::Impossible))?;
+            return Some(one(expr, vec![note]));
+        }
+        let in_order = |expr, reading, order| Candidate {
+            expr,
+            reading: String::from(reading),
+            notes: vec![Note::NumericOrderAmbiguous],
+            order: Some(order),
+        };
+        return Some(vec![
+            in_order(day_first?, "day-month-year", NumericOrder::DayFirst),
+            in_order(month_first?, "month-day-year", NumericOrder::MonthFirst),
+        ]);
+    }
     match *fields.as_slice() {
         // Year first is order-unambiguous: 1985/04/12.
         [year, month, day] if year.width == 4 => {
             Some(one(dmy(day, month, year)?, vec![Note::NumericUnambiguous]))
-        }
-        // Two fields then a 4-digit year: the DMY/MDY minefield (N5).
-        [first, second, year] if year.width == 4 || matches!(beside, Beside::Era(_)) => {
-            let day_first = dmy(first, second, year);
-            let month_first = dmy(second, first, year);
-            match (first.value > 12, second.value > 12) {
-                (true, false) => Some(one(day_first?, vec![Note::NumericUnambiguous])),
-                (false, true) => Some(one(month_first?, vec![Note::NumericUnambiguous])),
-                (true, true) => None,
-                (false, false) if first.value == second.value => {
-                    Some(one(day_first?, vec![Note::NumericOrderIrrelevant]))
-                }
-                (false, false) => {
-                    let (order, note) = match (opts.numeric_order, lang.implied_numeric_order) {
-                        (Some(o), _) => (Some(o), Note::NumericResolvedByOption),
-                        (None, Some(o)) => (Some(o), Note::NumericResolvedByLocale),
-                        (None, None) => (None, Note::NumericOrderAmbiguous),
-                    };
-                    match order {
-                        Some(NumericOrder::DayFirst) => Some(one(day_first?, vec![note])),
-                        Some(NumericOrder::MonthFirst) => Some(one(month_first?, vec![note])),
-                        None => {
-                            let cand = |e: Option<Expr>, reading: &str| {
-                                e.map(|expr| Candidate {
-                                    expr,
-                                    reading: String::from(reading),
-                                    notes: vec![Note::NumericOrderAmbiguous],
-                                })
-                            };
-                            let readings: Vec<Candidate> = [
-                                cand(day_first, "day-month-year"),
-                                cand(month_first, "month-day-year"),
-                            ]
-                            .into_iter()
-                            .flatten()
-                            .collect();
-                            (!readings.is_empty()).then_some(readings)
-                        }
-                    }
-                }
-            }
         }
         // Month and year, either way round: 7/2008, 04.1985, 1985/4, 1985-4
         // (a full "1985-04" is an EDTF token, read before the prose arms).
@@ -878,7 +950,7 @@ fn numeric_date(word: &[Token<'_>], opts: Options, lang: &Lang) -> Option<Readin
 /// parts) so range endpoints stay dates (N1 scope).
 fn parse_single(
     tokens: &[Token<'_>],
-    opts: Options,
+    settled: Settled,
     lang: &Lang,
     in_range: bool,
 ) -> Option<Reading> {
@@ -898,7 +970,7 @@ fn parse_single(
     // An era phrase after what is no year ("xix век до н. э.").
     let (era, before_era) =
         split_era(tokens, lang).map_or((None, tokens), |(bc, rest)| (Some(bc), rest));
-    parse_in_era(before_era, era, opts, lang, in_range)
+    parse_in_era(before_era, era, settled, lang, in_range)
 }
 
 /// Match one date-ish expression in prose, in the era written after it or
@@ -906,7 +978,7 @@ fn parse_single(
 fn parse_in_era(
     tokens: &[Token<'_>],
     era: Option<bool>,
-    opts: Options,
+    settled: Settled,
     lang: &Lang,
     in_range: bool,
 ) -> Option<Reading> {
@@ -922,7 +994,7 @@ fn parse_in_era(
                 if let Some(d) = decade_tok(t) {
                     // Sub-decade parts would be false precision: the modifier
                     // is dropped and recorded (N1).
-                    return Some(with_note(decade_single(d, opts)?, Note::ModifierDropped));
+                    return Some(with_note(decade_single(d, settled)?, Note::ModifierDropped));
                 }
             }
         }
@@ -959,7 +1031,7 @@ fn parse_in_era(
         }
         None => core,
     };
-    let reading = parse_date(date, opts, lang, in_range)?;
+    let reading = parse_date(date, settled, lang, in_range)?;
     let counted_back = |t: &Token<'_>| {
         matches!(
             t.kind,
@@ -979,7 +1051,12 @@ fn parse_in_era(
 
 /// Match a decade, a month, a season or a date, its year in the era it has: no
 /// arm here knows of eras (N3).
-fn parse_date(core: &[Token<'_>], opts: Options, lang: &Lang, in_range: bool) -> Option<Reading> {
+fn parse_date(
+    core: &[Token<'_>],
+    settled: Settled,
+    lang: &Lang,
+    in_range: bool,
+) -> Option<Reading> {
     let year_of_word = |word| year_word(word, in_range);
     // Decade of an explicit century: "60-е годы XIX века" → 186X (N6).
     if let Some((decade, rest)) = first_word(core) {
@@ -1001,7 +1078,7 @@ fn parse_date(core: &[Token<'_>], opts: Options, lang: &Lang, in_range: bool) ->
                 return Some(one(Expr::Date(date_y(y)?), Vec::new()));
             }
             if let Some(d) = decade_tok(t) {
-                return decade_single(d, opts);
+                return decade_single(d, settled);
             }
             // "January" → XXXX-01 (N9), "spring" → XXXX-21 (N7, N9).
             let named = table_u8(t, lang.months)
@@ -1013,9 +1090,9 @@ fn parse_date(core: &[Token<'_>], opts: Options, lang: &Lang, in_range: bool) ->
             if let Some((month, notes)) = named {
                 return Some(one(dated(masked_year()?, month, None)?, notes));
             }
-            numeric_date(core, opts, lang)
+            numeric_date(core, settled)
         }
-        [word] => numeric_date(word, opts, lang),
+        [word] => numeric_date(word, settled),
         [a, b] => {
             // "spring 2001" / "весной 2001" / "2001 spring" (N7).
             for (st, yt) in [(a, b), (b, a)] {
@@ -1098,13 +1175,13 @@ fn with_note(mut reading: Reading, note: Note) -> Reading {
 /// A before/after phrase, or anything such a phrase opens.
 fn parse_reading(
     tokens: &[Token<'_>],
-    opts: Options,
+    settled: Settled,
     lang: &Lang,
 ) -> Result<Option<Reading>, TooManyReadings> {
-    if let Some(reading) = parse_open(tokens, opts, lang)? {
+    if let Some(reading) = parse_open(tokens, settled, lang)? {
         return Ok(Some(reading));
     }
-    parse_operand(tokens, opts, lang)
+    parse_operand(tokens, settled, lang)
 }
 
 /// What a before/after phrase opens: a date or a two-sided range (N8).
@@ -1118,17 +1195,17 @@ fn parse_reading(
 /// endpoint, so the single-expression grammar may read a span here.
 fn parse_operand(
     tokens: &[Token<'_>],
-    opts: Options,
+    settled: Settled,
     lang: &Lang,
 ) -> Result<Option<Reading>, TooManyReadings> {
-    let Some(signed) = parse_single(tokens, opts, lang, false) else {
-        return parse_range(tokens, opts, lang);
+    let Some(signed) = parse_single(tokens, settled, lang, false) else {
+        return parse_range(tokens, settled, lang);
     };
     // A sign with nothing before it separates nothing ("-0500 June").
     if tokens.iter().skip(1).all(|token| token.sign().is_none()) {
         return Ok(Some(signed));
     }
-    let ranged = parse_range(tokens, opts, lang)?;
+    let ranged = parse_range(tokens, settled, lang)?;
     Ok(ranged.map(|range| {
         let mut all = Vec::new();
         for (reading, role) in [(signed, "the year's sign"), (range, "a range separator")] {
@@ -1150,8 +1227,13 @@ fn parse_operand(
 /// is never the whole input, so an as-typed EDTF token inside a construct
 /// carries no note (N18).
 ///
+/// One text has one numeric order, so no combination holds a part read day
+/// first and another read month first (N5).
+///
 /// The combinations are counted before any is built, since their number
-/// doubles with each two-way part.
+/// doubles with each two-way part. A part is read in both orders or in
+/// neither, so each part keeps every combination of those before it, and the
+/// count never falls.
 ///
 /// # Errors
 ///
@@ -1160,14 +1242,8 @@ fn combine(
     parts: impl IntoIterator<Item = Reading>,
     build: impl Fn(Vec<Candidate>) -> Option<Reading>,
 ) -> Result<Option<Reading>, TooManyReadings> {
-    let distinct_parts: Vec<Reading> = parts.into_iter().map(distinct).collect();
-    distinct_parts
-        .iter()
-        .try_fold(1_usize, |count, part| count.checked_mul(part.len()))
-        .filter(|&count| count <= MAX_COMBINATIONS)
-        .ok_or(TooManyReadings)?;
-    let mut combos: Vec<Vec<Candidate>> = vec![Vec::new()];
-    for mut part in distinct_parts {
+    let mut combos: Vec<(Option<NumericOrder>, Vec<Candidate>)> = vec![(None, Vec::new())];
+    for mut part in parts.into_iter().map(distinct) {
         for c in &mut part {
             c.notes.retain(|n| *n != Note::AlreadyValidEdtf);
         }
@@ -1175,18 +1251,24 @@ fn combine(
         // plain alternatives is not copied once per alternative.
         let Some(last) = part.pop() else { continue };
         let mut next = Vec::new();
-        for mut combo in combos {
-            for c in &part {
+        for (order, mut combo) in combos {
+            let agrees = |c: &Candidate| order.is_none() || c.order.is_none() || c.order == order;
+            for c in part.iter().filter(|c| agrees(c)) {
                 let mut with_c = combo.clone();
                 with_c.push(c.clone());
-                next.push(with_c);
+                next.push((order.or(c.order), with_c));
             }
-            combo.push(last.clone());
-            next.push(combo);
+            if agrees(&last) {
+                combo.push(last.clone());
+                next.push((order.or(last.order), combo));
+            }
+        }
+        if next.len() > MAX_COMBINATIONS {
+            return Err(TooManyReadings);
         }
         combos = next;
     }
-    let read = |mut combo: Vec<Candidate>| {
+    let read = |(order, mut combo): (Option<NumericOrder>, Vec<Candidate>)| {
         // An interval or other EDTF value neither gives nor takes a year.
         let mut dates: Vec<(&mut Expr, &mut Vec<Note>)> = combo
             .iter_mut()
@@ -1194,7 +1276,11 @@ fn combine(
             .map(|c| (&mut c.expr, &mut c.notes))
             .collect();
         distribute_year(&mut dates)?;
-        build(combo)
+        let mut reading = build(combo)?;
+        for c in &mut reading {
+            c.order = order;
+        }
+        Some(reading)
     };
     let readings: Option<Vec<Reading>> = combos.into_iter().map(read).collect();
     Ok(readings.map(|each| each.concat()))
@@ -1217,7 +1303,7 @@ fn combine(
 /// several, or a datetime gives nothing (N8, N18).
 fn parse_open(
     tokens: &[Token<'_>],
-    opts: Options,
+    settled: Settled,
     lang: &Lang,
 ) -> Result<Option<Reading>, TooManyReadings> {
     let phrases = [
@@ -1226,7 +1312,7 @@ fn parse_open(
     ];
     let under = |(open, rest)| {
         read_expression(rest, lang, |inner, q| {
-            let Some(operand) = parse_operand(inner, opts, lang)? else {
+            let Some(operand) = parse_operand(inner, settled, lang)? else {
                 return Ok(None);
             };
             combine([operand], |parts| {
@@ -1419,12 +1505,12 @@ fn or_texts<'list, 'text>(
 /// each read as a whole input would be. Qualifiers, the whole input's
 /// `outer` included, and a stated year scoping the year-less ones (N16)
 /// apply before the set is built. An alternative with several readings
-/// gives one set per combination, and more combinations than can be listed
+/// gives one set per combination ([`combine`]), and more than can be listed
 /// refuse the input (N19). When an alternative is an all-members set, each
 /// alternative is reported as a reading.
 fn parse_or(
     tokens: &[Token<'_>],
-    opts: Options,
+    settled: Settled,
     lang: &Lang,
     outer: Qualifier,
 ) -> Result<Option<Reading>, TooManyReadings> {
@@ -1434,10 +1520,12 @@ fn parse_or(
     }
     let mut parts = Vec::with_capacity(texts.len());
     for text in texts {
-        let part = read_expression(text, lang, |inner, mut q| {
-            merge(&mut q, outer);
-            Ok(parse_reading(inner, opts, lang)?.and_then(|reading| qualify_reading(reading, q)))
-        })?;
+        let part =
+            read_expression(text, lang, |inner, mut q| {
+                merge(&mut q, outer);
+                Ok(parse_reading(inner, settled, lang)?
+                    .and_then(|reading| qualify_reading(reading, q)))
+            })?;
         let Some(reading) = part else {
             return Ok(None);
         };
@@ -1457,11 +1545,7 @@ fn parse_or(
                 .map(|c| c.reading.as_str())
                 .filter(|r| !r.is_empty())
                 .collect();
-            return Some(vec![Candidate {
-                expr: set,
-                reading: named.join(" or "),
-                notes,
-            }]);
+            return Some(vec![Candidate::new(set, named.join(" or "), notes)]);
         }
         Some(
             alternatives
@@ -1526,7 +1610,7 @@ fn one_of(alternatives: &[Candidate]) -> Option<Expr> {
 /// every split's readings, left to right (N14).
 fn parse_range(
     tokens: &[Token<'_>],
-    opts: Options,
+    settled: Settled,
     lang: &Lang,
 ) -> Result<Option<Reading>, TooManyReadings> {
     for &(lead, sep) in lang.range_pairs {
@@ -1536,7 +1620,7 @@ fn parse_range(
             (Some(_), _) => continue,
         };
         let found = sides(inner, |t| t.is(sep, Stops::Kept))
-            .find_map(|[left, right]| endpoint_pair(left, right, opts, lang));
+            .find_map(|[left, right]| endpoint_pair(left, right, settled, lang));
         if found.is_some() {
             return found.transpose();
         }
@@ -1549,7 +1633,7 @@ fn parse_range(
             let (left, [_, right @ ..]) = tokens.split_at_checked(at)? else {
                 return None;
             };
-            endpoint_pair(left, right, opts, lang)
+            endpoint_pair(left, right, settled, lang)
         })
         .collect::<Result<_, _>>()?;
     Ok((!splits.is_empty()).then(|| splits.concat()))
@@ -1606,7 +1690,7 @@ fn takes_era(
 fn start_in_era(
     start: &[Token<'_>],
     bc: bool,
-    opts: Options,
+    settled: Settled,
     lang: &Lang,
 ) -> Option<(Reading, Qualifier)> {
     let mut tokens = start.to_vec();
@@ -1621,7 +1705,7 @@ fn start_in_era(
     if edtf(core).is_some() {
         return None;
     }
-    let reading = parse_in_era(core, Some(bc), opts, lang, true)?;
+    let reading = parse_in_era(core, Some(bc), settled, lang, true)?;
     Some((with_note(reading, Note::EraDistributed), q))
 }
 
@@ -1636,6 +1720,7 @@ fn ordinal_start(start: &[Token<'_>], end: &[Candidate], lang: &Lang) -> Option<
                 expr: Expr::Date(century),
                 notes,
                 reading: _,
+                order: _,
             },
         ],
     ) = (start, end)
@@ -1686,18 +1771,18 @@ fn range_start(
     start: &[Token<'_>],
     end_tokens: &[Token<'_>],
     end_reading: Option<&[Candidate]>,
-    opts: Options,
+    settled: Settled,
     lang: &Lang,
 ) -> Option<(Reading, Qualifier)> {
     let (bare, q) = strip_qualifiers(start, lang, EdgeMark::Expression);
-    let alone = parse_single(bare, opts, lang, true).map(|reading| (reading, q));
+    let alone = parse_single(bare, settled, lang, true).map(|reading| (reading, q));
     let Some(end) = end_reading else {
         return alone;
     };
     let without_era = alone.as_ref().map(|(reading, _)| reading.as_slice());
     let era = era_after(end_tokens, lang).filter(|&bc| takes_era(bare, without_era, end, bc));
     let ordinal = ordinal_start(bare, end, lang).map(|reading| (reading, q));
-    let mut shared = era.and_then(|bc| start_in_era(start, bc, opts, lang));
+    let mut shared = era.and_then(|bc| start_in_era(start, bc, settled, lang));
     if let (Some((reading, _)), [year]) = (&mut shared, end_tokens) {
         if year.is_shortened() {
             refuse_elision(reading);
@@ -1719,18 +1804,18 @@ fn range_start(
 /// years ("1914-18", N4), and bare-ordinal left centuries ("17-19th
 /// centuries" → `16XX/18XX`). An endpoint with several readings pairs each
 /// with the other side's; a range ambiguous on both sides reports every
-/// combination. `None` is a pair of texts that is no range, so another
-/// split of the input may still be one.
+/// combination in one numeric order (N5). `None` is a pair of texts that is
+/// no range, so another split of the input may still be one.
 fn endpoint_pair(
     left: &[Token<'_>],
     right: &[Token<'_>],
-    opts: Options,
+    settled: Settled,
     lang: &Lang,
 ) -> Option<Result<Reading, TooManyReadings>> {
     // An endpoint is one date, so a mark on it is never an interval's.
     let (rs, rq) = strip_qualifiers(right, lang, EdgeMark::Expression);
-    let rres = parse_single(rs, opts, lang, true);
-    let (start_reading, lq) = range_start(left, rs, rres.as_deref(), opts, lang)?;
+    let rres = parse_single(rs, settled, lang, true);
+    let (start_reading, lq) = range_start(left, rs, rres.as_deref(), settled, lang)?;
 
     let pair: [Reading; 2] = if let Some(r) = rres {
         [start_reading, r]
@@ -1741,6 +1826,7 @@ fn endpoint_pair(
                 expr: Expr::Date(ld),
                 reading: _,
                 notes: _,
+                order: _,
             },
         ] = start_reading.as_slice()
         else {
@@ -1758,16 +1844,16 @@ fn endpoint_pair(
             let season = Date::new(ld.year(), Some(code), None).map(|d| d.qualified(lq));
             let (a, b) = (ld.qualified(lq), date_y(elided)?.qualified(rq));
             return Some(Ok(vec![
-                Candidate {
-                    expr: checked(season),
-                    reading: format!("sub-year code {digits} ({})", season_name(digits)),
-                    notes: vec![Note::SeasonRangeCollision],
-                },
-                Candidate {
-                    expr: interval(a, b),
-                    reading: format!("year range {start}/{elided}"),
-                    notes: vec![Note::ElidedEndYear, Note::SeasonRangeCollision],
-                },
+                Candidate::new(
+                    checked(season),
+                    format!("sub-year code {digits} ({})", season_name(digits)),
+                    vec![Note::SeasonRangeCollision],
+                ),
+                Candidate::new(
+                    interval(a, b),
+                    format!("year range {start}/{elided}"),
+                    vec![Note::ElidedEndYear, Note::SeasonRangeCollision],
+                ),
             ]));
         }
         let r = one(Expr::Date(date_y(elided)?), vec![Note::ElidedEndYear]);
@@ -1798,11 +1884,7 @@ fn endpoint_pair(
             return Some(both);
         }
         let reading = join_readings(&l.reading, &r.reading);
-        Some(vec![Candidate {
-            expr: interval(start, end),
-            reading,
-            notes,
-        }])
+        Some(vec![Candidate::new(interval(start, end), reading, notes)])
     })
     .transpose()
 }
@@ -1907,16 +1989,16 @@ fn cross_year_season(start: Date, end: Date, notes: &[Note]) -> Option<Reading> 
     let end_season = Date::new(end.year(), Some(season), None).ok()?;
     let all_notes = [notes, &[Note::CrossYearSeason]].concat();
     Some(vec![
-        Candidate {
-            expr: interval(start, end_season),
-            reading: format!("one {name} across the turn of the year"),
-            notes: all_notes.clone(),
-        },
-        Candidate {
-            expr: interval(start, end),
-            reading: format!("{name} {a} through the whole of {b}"),
-            notes: all_notes,
-        },
+        Candidate::new(
+            interval(start, end_season),
+            format!("one {name} across the turn of the year"),
+            all_notes.clone(),
+        ),
+        Candidate::new(
+            interval(start, end),
+            format!("{name} {a} through the whole of {b}"),
+            all_notes,
+        ),
     ])
 }
 
@@ -2022,18 +2104,22 @@ fn value_of(expr: Expr) -> Option<Edtf> {
 /// The reading with each value once, its first candidate kept.
 ///
 /// Two candidates of one value are one reading: both of N17's readings of
-/// "no earlier than winter 1941-42" start in one winter.
-fn distinct(mut reading: Reading) -> Reading {
-    let mut seen: Vec<Option<Edtf>> = Vec::new();
-    reading.retain(|c| {
+/// "no earlier than winter 1941-42" start in one winter. A value that both
+/// numeric orders give belongs to neither alone, so a part beside it is still
+/// read in each (N5): "after 1/2/1985 to 5/5/1985".
+fn distinct(reading: Reading) -> Reading {
+    let mut kept: Vec<(Option<Edtf>, Candidate)> = Vec::new();
+    for c in reading {
         let value = value_of(c.expr.clone());
-        let fresh = !seen.contains(&value);
-        if fresh {
-            seen.push(value);
+        if let Some((_, first)) = kept.iter_mut().find(|(seen, _)| *seen == value) {
+            if first.order != c.order {
+                first.order = None;
+            }
+        } else {
+            kept.push((value, c));
         }
-        fresh
-    });
-    reading
+    }
+    kept.into_iter().map(|(_, c)| c).collect()
 }
 
 /// An outcome that matched nothing, with the reason.
@@ -2088,6 +2174,7 @@ pub(crate) fn run(input: &str, opts: Options) -> Outcome {
     let lang = lang_for(opts.language);
     let tokens = lex(input, lang);
     let all = trimmed(&tokens);
+    let settled = Settled::of(all, opts, lang);
     let found = read_expression(all, lang, |rest, q| {
         if let [t] = rest {
             let undated = lang.explicit_no_date;
@@ -2099,9 +2186,9 @@ pub(crate) fn run(input: &str, opts: Options) -> Outcome {
         }
         // An "or" list takes the whole input's qualifier on each alternative,
         // before its set is built; any other reading takes it here.
-        let read = match parse_reading(rest, opts, lang) {
+        let read = match parse_reading(rest, settled, lang) {
             Ok(Some(reading)) => Ok(qualify_reading(reading, q)),
-            Ok(None) => parse_or(rest, opts, lang, q),
+            Ok(None) => parse_or(rest, settled, lang, q),
             Err(TooManyReadings) => Err(TooManyReadings),
         };
         let Some(mut reading) = read.map_err(|TooManyReadings| NoMatchReason::TooManyReadings)?

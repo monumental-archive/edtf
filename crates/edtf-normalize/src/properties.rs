@@ -55,6 +55,9 @@
 //!     N17).
 //! 15. An era written after the end of a range is the era of both ends
 //!     ([`check_shared_era`], N20).
+//! 16. One text has one numeric order: two all-numeric dates joined by a
+//!     range sign or "or" are both read day first or both month first, in
+//!     every reading ([`check_one_order`], N5).
 
 use core::iter;
 
@@ -66,13 +69,13 @@ use alloc::{
 };
 
 use edtf_core::{
-    Date, Edtf, Interval, IntervalEndpoint, RangeItem, RangeOperand, Set, SetElement, SetKind,
-    Year, YearKind,
+    Date, DateField, Edtf, Interval, IntervalEndpoint, RangeItem, RangeOperand, Set, SetElement,
+    SetKind, Year, YearKind,
 };
 
 use crate::{
     Century, Language, NoMatchReason, Note, NumericOrder, Options, Outcome,
-    engine::MAX_COMBINATIONS,
+    engine::{MAX_COMBINATIONS, proved_order},
     lexer::{DASHES, HYPHENS, Kind, Stops, Token, edtf, lex, words},
     normalize_with,
     tables::{Era, Lang, Open, lang_for},
@@ -737,6 +740,52 @@ fn is_joined_date(text: &str, options: Options) -> bool {
     words(&tokens).nth(1).is_none() && one_date(text, options).is_some()
 }
 
+/// `options` as they stand for each of `parts` once they are one text: one
+/// for each numeric order the text may be in, and the same one twice where
+/// something settles it (N5).
+///
+/// A part read alone under them is read as it is in the text. `None` where two
+/// parts prove opposite orders, which no text has.
+fn in_one_text(parts: &[&str], options: Options) -> Option<[Options; 2]> {
+    let lang = lang_for(options.language);
+    let proofs: Vec<NumericOrder> = parts
+        .iter()
+        .filter_map(|part| proved_order(&lex(part, lang), lang))
+        .collect();
+    let proved = proofs.first().copied();
+    if proofs.iter().any(|&order| Some(order) != proved) {
+        return None;
+    }
+    let only = proved
+        .or(options.numeric_order)
+        .or(lang.implied_numeric_order);
+    Some(
+        [NumericOrder::DayFirst, NumericOrder::MonthFirst].map(|order| Options {
+            numeric_order: Some(only.unwrap_or(order)),
+            ..options
+        }),
+    )
+}
+
+/// What `read` gives under each of `orders`, where that is the same.
+fn in_either_order<T>(orders: [Options; 2], read: impl Fn(Options) -> Option<T>) -> Option<T>
+where
+    T: PartialEq,
+{
+    let [one, other] = orders.map(read);
+    one.filter(|read_in_one| other.as_ref() == Some(read_in_one))
+}
+
+/// Every range form of `left` and `right` that is the same text as its parts:
+/// an unspaced hyphen before "06-02-1972" can write "1972-06-02" (N4).
+fn whole_range_forms(left: &str, right: &str, lang: &Lang) -> Vec<String> {
+    range_templates(lang.range_pairs)
+        .into_iter()
+        .filter(|[before, between]| keeps_tokens(&[before, left, between, right], lang))
+        .map(|[before, between]| format!("{before}{left}{between}{right}"))
+        .collect()
+}
+
 /// Every range form of `left` and `right` that is the same text as its
 /// parts ([`keeps_tokens`]) and no one date ([`is_joined_date`]), read.
 ///
@@ -749,12 +798,8 @@ pub fn observe_range_forms(left: &str, right: &str, options: Options) -> Option<
         .into_iter()
         .all(|side| binds_within(side, Level::Range, lang) && one_date(side, options).is_some())
         .then(|| {
-            let forms = range_templates(lang.range_pairs)
-                .into_iter()
-                .filter(|[before, between]| keeps_tokens(&[before, left, between, right], lang))
-                .map(|[before, between]| format!("{before}{left}{between}{right}"))
-                .filter(|text| !is_joined_date(text, options))
-                .collect();
+            let mut forms = whole_range_forms(left, right, lang);
+            forms.retain(|text| !is_joined_date(text, options));
             observe_all(forms, options)
         })
 }
@@ -864,21 +909,29 @@ fn alternatives(text: &str, language: Language) -> Vec<String> {
         .collect()
 }
 
-/// How many ways the alternatives of `left` and `right` combine: the
-/// product of the readings each gives alone (N14).
-fn combinations(left: &str, right: &str, options: Options) -> usize {
-    [left, right]
-        .into_iter()
-        .flat_map(|side| alternatives(side, options.language))
-        .map(|alone| Answer::of(&normalize_with(&alone, options)).strings().len())
-        .fold(1, usize::saturating_mul)
+/// How many ways the readings of `listed` combine in one text: the product of
+/// the readings each gives alone (N14), in each numeric order the text may be
+/// in (N5). A combination that is the same in both orders counts once.
+fn combinations(listed: &[String], orders: [Options; 2]) -> usize {
+    let each: Vec<[Vec<String>; 2]> = listed
+        .iter()
+        .map(|alone| orders.map(|options| Answer::of(&normalize_with(alone, options)).strings()))
+        .collect();
+    let product = |count: fn(&[Vec<String>; 2]) -> usize| {
+        each.iter().map(count).fold(1, usize::saturating_mul)
+    };
+    let shared = product(|[one, other]| one.iter().filter(|edtf| other.contains(edtf)).count());
+    product(|[one, _]| one.len())
+        .saturating_add(product(|[_, other]| other.len()))
+        .saturating_sub(shared)
 }
 
 /// Every "or" form of `left` and `right`, read, with the set they should
 /// give.
 ///
-/// `None` unless each reads alone as one reading a one-of set can hold, and
-/// every alternative of both, as written, states its year.
+/// `None` unless each reads alone, in the numeric order the two settle
+/// together (N5), as one reading a one-of set can hold, and every alternative
+/// of both, as written, states its year.
 ///
 /// A side can read as a set of dated dates and still hold an alternative
 /// without a year: "12 January or 0957" is `[0957-01-12,0957]`. What such an
@@ -886,20 +939,27 @@ fn combinations(left: &str, right: &str, options: Options) -> usize {
 #[must_use = "an observation asserts nothing until `check_or_composes` is given it"]
 pub fn observe_or(left: &str, right: &str, options: Options) -> Option<OrObservation> {
     let sides = [left, right];
-    if sides
+    let listed: Vec<String> = sides
         .into_iter()
         .flat_map(|side| alternatives(side, options.language))
-        .any(|alternative| leaves_year_out(&alternative, options))
+        .collect();
+    if listed
+        .iter()
+        .any(|alternative| leaves_year_out(alternative, options))
     {
         return None;
     }
-    let listed: Option<Vec<Vec<SetElement>>> = sides
-        .into_iter()
-        .map(|side| elements(one_reading(side, options)?))
-        .collect();
+    let orders = in_one_text(&sides, options)?;
+    let expected = in_either_order(orders, |under| {
+        let held: Option<Vec<Vec<SetElement>>> = sides
+            .into_iter()
+            .map(|side| elements(one_reading(side, under)?))
+            .collect();
+        one_of(held?.concat())
+    })?;
     Some(OrObservation {
-        expected: one_of(listed?.concat())?,
-        combinations: combinations(left, right, options),
+        expected,
+        combinations: combinations(&listed, orders),
         forms: observe_all(or_forms(left, right, options.language), options),
     })
 }
@@ -1657,20 +1717,27 @@ fn with_year(dates: &[Date], year: i64) -> Answer {
 /// Every "or" form of `left` and `right`, read, with what N16 says the list
 /// gives.
 ///
-/// `None` unless every alternative of both sides reads alone as one date,
-/// some without a year and some not. The dates are unqualified: a qualifier
-/// at the edge of a list scopes all of it (N14), not the one alternative.
+/// `None` unless every alternative of both sides reads alone as one date, in
+/// the numeric order the list settles (N5), some without a year and some not.
+/// The dates are unqualified: a qualifier at the edge of a list scopes all of
+/// it (N14), not the one alternative.
 #[must_use = "an observation asserts nothing until `check_shared_year` is given it"]
 pub fn observe_shared_year(
     left: &str,
     right: &str,
     options: Options,
 ) -> Option<SharedYearObservation> {
-    let dates: Vec<Date> = [left, right]
+    let listed: Vec<String> = [left, right]
         .into_iter()
         .flat_map(|side| alternatives(side, options.language))
-        .map(|alternative| one_date(&alternative, options))
-        .collect::<Option<_>>()?;
+        .collect();
+    let orders = in_one_text(&[left, right], options)?;
+    let dates: Vec<Date> = in_either_order(orders, |under| {
+        listed
+            .iter()
+            .map(|alternative| one_date(alternative, under))
+            .collect()
+    })?;
     let stated: Vec<Option<i64>> = dates
         .iter()
         .filter(|date| !month_without_year(date))
@@ -2029,6 +2096,144 @@ pub fn check_shared_era(observations: &[SharedEraObservation]) {
     } in observations
     {
         assert_eq!(answer, stated, "the era is not both ends': {input:?}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 16. One text has one numeric order (N5)
+
+/// An all-numeric date with its year last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NumericDate {
+    /// Its first number.
+    pub first: u8,
+    /// Its second number.
+    pub second: u8,
+    /// Its year, of four digits.
+    pub year: u16,
+    /// What stands between its numbers: `/`, `.` or `-`.
+    pub separator: char,
+}
+
+impl NumericDate {
+    /// It as written.
+    fn text(self) -> String {
+        let Self {
+            first,
+            second,
+            year,
+            separator,
+        } = self;
+        format!("{first}{separator}{second}{separator}{year}")
+    }
+
+    /// The date it is in `order`; `None` where that makes a number over 12 a
+    /// month.
+    fn read_in(self, order: NumericOrder) -> Option<Date> {
+        let (day, month) = match order {
+            NumericOrder::DayFirst => (self.first, self.second),
+            NumericOrder::MonthFirst => (self.second, self.first),
+        };
+        let year = Year::from_value(i64::from(self.year)).ok()?;
+        let field = |number| DateField::from_value(number).ok();
+        Date::new(year, Some(field(month)?), Some(field(day)?)).ok()
+    }
+}
+
+/// Two all-numeric dates in one text, joined in one way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct OneOrderObservation {
+    /// What each form is to give: the two dates in one order, once for each
+    /// order the text may be in.
+    pub expected: Answer,
+    /// Each form, read.
+    pub forms: Forms,
+}
+
+/// The pairs `left` and `right` are in one text, one for each order that
+/// reads both; where both orders do, the option or the language's convention
+/// leaves one (N5).
+fn pairs_in_one_order(left: NumericDate, right: NumericDate, options: Options) -> Vec<[Date; 2]> {
+    let pair = |order| Some([left.read_in(order)?, right.read_in(order)?]);
+    let day_first = pair(NumericOrder::DayFirst);
+    let month_first = pair(NumericOrder::MonthFirst);
+    let chosen = options
+        .numeric_order
+        .or_else(|| lang_for(options.language).implied_numeric_order);
+    match (day_first, month_first, chosen) {
+        (Some(both), Some(_), Some(NumericOrder::DayFirst))
+        | (Some(_), Some(both), Some(NumericOrder::MonthFirst)) => vec![both],
+        _ => day_first.into_iter().chain(month_first).collect(),
+    }
+}
+
+/// The answer that gives each of `pairs` as `write` writes it, each string
+/// once. A pair with no form, such as a reversed range, makes the text an
+/// impossible date (N14), and so does a text with no pair.
+fn written_pairs(pairs: &[[Date; 2]], write: impl Fn([Date; 2]) -> Option<String>) -> Answer {
+    let mut strings: Vec<String> = Vec::new();
+    for &pair in pairs {
+        let Some(edtf) = write(pair) else {
+            return Answer::Refused(NoMatchReason::ImpossibleDate);
+        };
+        if !strings.contains(&edtf) {
+            strings.push(edtf);
+        }
+    }
+    if strings.is_empty() {
+        Answer::Refused(NoMatchReason::ImpossibleDate)
+    } else {
+        Answer::Read(strings)
+    }
+}
+
+/// `left` and `right` joined by every range form that is the same text as its
+/// parts, and by every "or" word, of the language.
+#[must_use = "an observation asserts nothing until `check_one_order` is given it"]
+pub fn observe_one_order(
+    left: NumericDate,
+    right: NumericDate,
+    options: Options,
+) -> [OneOrderObservation; 2] {
+    let pairs = pairs_in_one_order(left, right, options);
+    let range = |[start, end]: [Date; 2]| {
+        let interval =
+            Interval::new(IntervalEndpoint::Date(start), IntervalEndpoint::Date(end)).ok()?;
+        Some(Edtf::Interval(interval).to_string())
+    };
+    let list = |pair: [Date; 2]| one_of(pair.map(SetElement::Date).into());
+    let [before, after] = [left, right].map(NumericDate::text);
+    [
+        OneOrderObservation {
+            expected: written_pairs(&pairs, range),
+            forms: observe_all(
+                whole_range_forms(&before, &after, lang_for(options.language)),
+                options,
+            ),
+        },
+        OneOrderObservation {
+            expected: written_pairs(&pairs, list),
+            forms: observe_all(or_forms(&before, &after, options.language), options),
+        },
+    ]
+}
+
+/// Rule 16: each reading of a text reads all its all-numeric dates in one
+/// order, and the text is refused where they prove two (N5).
+///
+/// # Panics
+///
+/// When a form gives anything else.
+pub fn check_one_order(observations: &[OneOrderObservation]) {
+    for observation in observations {
+        for (input, answer) in &observation.forms {
+            assert_eq!(
+                *answer, observation.expected,
+                "the dates are not read in one order: {input:?}"
+            );
+        }
     }
 }
 
@@ -3102,6 +3307,94 @@ mod planted {
         }]);
     }
 
+    /// `first/second/year`.
+    fn numeric(first: u8, second: u8, year: u16) -> NumericDate {
+        NumericDate {
+            first,
+            second,
+            year,
+            separator: '/',
+        }
+    }
+
+    #[test]
+    fn two_numeric_dates_are_observed_in_each_order_their_text_may_have() {
+        let impossible = || Answer::Refused(NoMatchReason::ImpossibleDate);
+        let under = |order| Options {
+            numeric_order: Some(order),
+            ..en()
+        };
+        let may = numeric(5, 1, 1972);
+        let june = numeric(6, 2, 1972);
+        let day_proved = numeric(13, 4, 1972);
+        let month_proved = numeric(4, 13, 1972);
+        for (left, right, options, range, list) in [
+            (
+                may,
+                june,
+                en(),
+                read(&["1972-01-05/1972-02-06", "1972-05-01/1972-06-02"]),
+                read(&["[1972-01-05,1972-02-06]", "[1972-05-01,1972-06-02]"]),
+            ),
+            (
+                may,
+                june,
+                under(NumericOrder::DayFirst),
+                read(&["1972-01-05/1972-02-06"]),
+                read(&["[1972-01-05,1972-02-06]"]),
+            ),
+            (
+                may,
+                june,
+                under(NumericOrder::MonthFirst),
+                read(&["1972-05-01/1972-06-02"]),
+                read(&["[1972-05-01,1972-06-02]"]),
+            ),
+            (
+                may,
+                june,
+                ru(),
+                read(&["1972-01-05/1972-02-06"]),
+                read(&["[1972-01-05,1972-02-06]"]),
+            ),
+            // A proof comes before the option.
+            (
+                may,
+                day_proved,
+                under(NumericOrder::MonthFirst),
+                read(&["1972-01-05/1972-04-13"]),
+                read(&["[1972-01-05,1972-04-13]"]),
+            ),
+            (day_proved, month_proved, en(), impossible(), impossible()),
+            // Reversed in one order, and refused for it (N14).
+            (
+                numeric(12, 4, 1985),
+                numeric(10, 5, 1985),
+                en(),
+                impossible(),
+                read(&["[1985-04-12,1985-05-10]", "[1985-12-04,1985-10-05]"]),
+            ),
+        ] {
+            let observed = observe_one_order(left, right, options);
+            check_one_order(&observed);
+            let [ranges, lists] = observed;
+            assert!(!ranges.forms.is_empty() && !lists.forms.is_empty());
+            assert_eq!([ranges.expected, lists.expected], [range, list]);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "the dates are not read in one order: \"5/1/1972 or 6/2/1980\"")]
+    fn two_dates_read_in_two_orders_fail() {
+        check_one_order(&[OneOrderObservation {
+            expected: read(&["[1972-01-05,1980-02-06]", "[1972-05-01,1980-06-02]"]),
+            forms: vec![(
+                String::from("5/1/1972 or 6/2/1980"),
+                read(&["[1972-01-05,1980-06-02]"]),
+            )],
+        }]);
+    }
+
     #[test]
     fn a_range_with_an_era_after_it_is_observed_beside_both_ends() {
         let observed = observe_shared_era("1985", "1985", "4", en());
@@ -3345,16 +3638,16 @@ mod planted {
 
     #[test]
     fn an_or_of_lists_is_held_to_its_combinations() {
-        // Both dates are listed, so a two-way "1/2/1914" adds no element:
-        // each list has one reading, whatever its combinations (N14, N19).
+        // Both values are listed, so a two-way "1900s" adds no element: each
+        // list has one reading, whatever its combinations (N14, N19).
         let list = |ambiguous: usize| {
-            let mut text = String::from("1914-01-02 OR 1914-02-01");
-            text.push_str(&", or 1/2/1914".repeat(ambiguous));
+            let mut text = String::from("190X OR 19XX");
+            text.push_str(&", or 1900s".repeat(ambiguous));
             text
         };
         assert_eq!(
             alternatives(&list(1), Language::English),
-            ["1914-01-02", "1914-02-01", "1/2/1914"]
+            ["190X", "19XX", "1900s"]
         );
         assert_eq!(
             alternatives("[1667,1668] or 1914", Language::English),
@@ -3365,13 +3658,8 @@ mod planted {
             alternatives("1863 or on or after 1900", Language::English),
             ["1863", "on or after 1900"]
         );
-        assert_eq!(
-            combinations("1863", "1900 or later", en()),
-            1,
-            "two alternatives of one reading each"
-        );
         for (ambiguous, count, answer) in [
-            (3, 64, read(&["[1914-01-02,1914-02-01]"])),
+            (3, 64, read(&["[190X,19XX]"])),
             (4, 128, Answer::Refused(NoMatchReason::TooManyReadings)),
         ] {
             let observation =
@@ -3379,6 +3667,45 @@ mod planted {
             assert_eq!(observation.combinations, count);
             assert!(observation.forms.iter().all(|form| form.1 == answer));
             check_or_composes(&observation);
+        }
+    }
+
+    #[test]
+    fn combinations_are_counted_in_one_numeric_order() {
+        for (listed, count) in [
+            // Two alternatives of one reading each.
+            (&["1863", "1900 or later"][..], 1),
+            (&["1/2/1914", "1/3/1914", "1/4/1914"], 2),
+            // Each order with each of the decade's readings.
+            (&["1/2/1914", "1900s"], 4),
+            // Either order starts after one day, so it is no reading of its own.
+            (&["after 1/2/1985 to 5/5/1985", "1900s"], 2),
+            (&["1/2/1914", "1/3/1914", "13/4/1914"], 1),
+        ] {
+            let orders = in_one_text(listed, en()).expect("no two prove opposite orders");
+            let texts: Vec<String> = listed.iter().copied().map(String::from).collect();
+            assert_eq!(combinations(&texts, orders), count, "{listed:?}");
+        }
+        assert!(in_one_text(&["13/4/1914", "4/13/1914"], en()).is_none());
+    }
+
+    #[test]
+    fn a_side_is_read_in_the_order_the_other_proves() {
+        // N5: "12/04/1985" alone has two readings, or the option's.
+        let month_first = Options {
+            numeric_order: Some(NumericOrder::MonthFirst),
+            ..en()
+        };
+        for options in [en(), month_first] {
+            let listed = observe_or("12/04/1985", "15/04/1985", options)
+                .expect("each side has one reading in the text's order");
+            assert_eq!(listed.expected, "[1985-04-12,1985-04-15]");
+            check_or_composes(&listed);
+            let shared = observe_shared_year("12/04/1985 or June", "15/04/1985", options)
+                .expect("each alternative is one date in the text's order");
+            assert_eq!(shared.expected, read(&["[1985-04-12,1985-06,1985-04-15]"]));
+            check_shared_year(&shared);
+            assert_eq!(observe_or("13/04/1985", "04/13/1985", options), None);
         }
     }
 

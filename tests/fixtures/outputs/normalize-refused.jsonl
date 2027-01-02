@@ -4,6 +4,7 @@
 {"lang":"en","input":"1000000000000000000 AD","reason":"outOfGrammar"}
 {"lang":"en","input":"12 January 85","reason":"outOfGrammar"}
 {"lang":"en","input":"12-15 January 5 BC","reason":"outOfGrammar"}
+{"lang":"en","input":"13/04/1985 - 04/13/1985","reason":"impossibleDate"}
 {"lang":"en","input":"1851-1852; printed 1853-1854","reason":"outOfGrammar"}
 {"lang":"en","input":"1861-67 (later print)","reason":"outOfGrammar"}
 {"lang":"en","input":"1862 (uncertain)","reason":"outOfGrammar"}

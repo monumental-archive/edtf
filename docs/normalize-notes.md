@@ -284,27 +284,44 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
 
 - **N5 — all-numeric dates:** "12/04/1985" is DD/MM or MM/DD; without context
   the order is *unknowable* and the result is `Ambiguous` with both readings
-  — never python-edtf's silent `dayfirst=False` guess. Resolution, in
-  precedence order, each with its own note: a field > 12 proves the order;
-  equal fields make it irrelevant; `Options::numeric_order` (the form's
-  locale) resolves it; the *language's* convention resolves it (Russian
-  `12.04.1985` is day-first by national convention). Year-first
-  (`1985/04/12`) is inherently unambiguous. A month and a day are one or
-  two digits, in every order and beside a month's name: ISO 8601-1 4.3.5
-  writes the day of the month as "a two-digit ordinal number", and one
-  digit is read because prose writes it ("1985-4-1" is `1985-04-01`). A
-  field of three digits or more is neither, whatever its value, so
-  "1985/04/0012" and "1985/0004/12" are refused. After a year and month
-  it can be the end year of a range (N4): "0001-04-0012" is
+  — never python-edtf's silent `dayfirst=False` guess.
+
+  **One text has one numeric order:** one writer writes one order in one
+  line, so every all-numeric date in a text is read day first, or every one
+  month first. Resolution, in precedence order, each with its own note on
+  each date: a field > 12 in any one of them proves the order of all, so
+  "12/04/1985 - 15/04/1985" is `1985-04-12/1985-04-15`;
+  `Options::numeric_order` (the form's locale) resolves it; the *language's*
+  convention resolves it (Russian `12.04.1985` is day-first by national
+  convention). Where nothing does, the readings are the two orders, each
+  applied to every date: "5/1/1972 or 6/2/1980" is
+  `[1972-01-05,1980-02-06]` or `[1972-05-01,1980-06-02]`, and
+  "5/1/1972 - 6/2/1972" is `1972-01-05/1972-02-06` or
+  `1972-05-01/1972-06-02`. Two dates that prove opposite orders
+  ("13/04/1985 - 04/13/1985") refuse the text as an impossible date (N14).
+  Equal fields make a date's own order irrelevant, and year-first
+  (`1985/04/12`) is inherently unambiguous: such a date has no order to
+  settle, and proves none for the others. Recorded so it is not
+  re-proposed: each date with an order of its own multiplies the readings
+  by mixtures nobody writes, and refuses a text whose mixture is reversed;
+  and a proved order used only to drop the mixtures that die leaves two
+  orders in those that live.
+
+  A month and a day are one or two digits, in every order and beside a
+  month's name: ISO 8601-1 4.3.5 writes the day of the month as "a two-digit
+  ordinal number", and one digit is read because prose writes it ("1985-4-1"
+  is `1985-04-01`). A field of three digits or more is neither, whatever its
+  value, so "1985/04/0012" and "1985/0004/12" are refused. After a year and
+  month it can be the end year of a range (N4): "0001-04-0012" is
   `0001-04/0012`, and "1985-04-0012", a reversed range, is refused as
-  "1985-04 - 0012" is. Bare two-digit years
-  ("12/04/85", "90") are not adopted without an era (N3): the century is
-  unknowable. A month number and a four-digit year joined by a hyphen read as
-  they do with a solidus, in either order: "9-1989", "09-1989" and "1989-9"
-  are `1989-09`, as "9/1989" is. ISO 8601 writes the year first with a
-  two-digit month, so these are prose, not ISO. A shortened end year needs two
-  digits (N4), so "1914-9" has no range reading: it is `1914-09`. A first
-  field over 12 ("13-1989") or a two-digit year ("9-89") is refused.
+  "1985-04 - 0012" is. Bare two-digit years ("12/04/85", "90") are not
+  adopted without an era (N3): the century is unknowable. A month number and
+  a four-digit year joined by a hyphen read as they do with a solidus, in
+  either order: "9-1989", "09-1989" and "1989-9" are `1989-09`, as "9/1989"
+  is. ISO 8601 writes the year first with a two-digit month, so these are
+  prose, not ISO. A shortened end year needs two digits (N4), so "1914-9"
+  has no range reading: it is `1914-09`. A first field over 12 ("13-1989")
+  or a two-digit year ("9-89") is refused.
 
 - **N6 — decades:** "1980s"/"1980-е" → `198X`. Two forms are inherently
   ambiguous and reported as such: "**1900s**" is the 1900–1909 decade
@@ -670,19 +687,20 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
 - **N19 — more readings than can be listed are refused:** a construct
   built from ambiguous parts has a reading for each combination of the
   parts' readings (N14), so their number doubles with each two-way part.
-  Readings are for a person or a form to choose among: a range ambiguous
-  on both sides has 4, and three ambiguous dates in a list have 8. The
-  most combined is 64, six independent two-way ambiguities ("01/02/1910
-  or 01/02/1911 or …", six dates). Above it nothing is built and the
-  whole input is refused with `NoMatchReason::TooManyReadings`; no other
-  reading of it is tried. A part's readings of one value count once, so
+  Readings are for a person or a form to choose among: a range ambiguous on
+  both sides ("1800s to 1900s") has 4, and three ambiguous decades in a list
+  have 8. All-numeric dates share one order (N5), so any number of them is
+  one two-way ambiguity. The most combined is 64, six independent two-way
+  ambiguities ("1000s or 1100s or …", six of them). Above it nothing is read
+  and the whole input is refused with `NoMatchReason::TooManyReadings`; no
+  other reading of it is tried. A part's readings of one value count once, so
   "no earlier than winter 1941-42", which starts in one winter under both
   of N17's readings, adds no combination. The count comes before the
-  calendar check and year inheritance: seven ambiguous dates beside
+  calendar check and year inheritance: seven ambiguous decades beside
   "30 February 1985" are too many readings, not an impossible date, while
   a list with an alternative outside the grammar stays out of grammar
   (N11). What is counted is the combinations, not the distinct answers
-  among them: seven copies of "01/02/1985" are refused. A list that holds a
+  among them: seven copies of "1900s" are refused. A list that holds a
   period is counted as any list is: 65 periods, each with one reading, are one
   combination and one set. A list that holds an all-members set, and no other,
   reports each alternative as a reading (N14), so there the readings of each
@@ -691,7 +709,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   ambiguity (N5, N6) leaves one combination, and the input reads. Recorded so
   it is not re-proposed: producing readings lazily still needs every
   combination to know whether one fails (N14); one answer per kind of
-  ambiguity assumes the writer keeps one numeric order; a limit the caller
+  ambiguity, as N5 gives for the numeric order, would assume that a writer
+  who means a century by "1900s" means one by "1800s" too; a limit the caller
   sets gives one input two answers; and the first 64 alone would drop readings
   without saying so.
 
@@ -742,7 +761,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   expected output is re-parsed in core and its level asserted.
 - `src/properties.rs` — the composition rules, each asserted once
   (#368): range forms agree; "A or B", where every alternative states its
-  year, is the one-of set of A and B (N14), or is refused exactly when its
+  year, is the one-of set of A and B (N14), each read in the numeric order
+  the two settle together (N5), or is refused exactly when its
   readings are too many to list (N19);
   before and after compose: a form gives what its meaning gives over the
   operand's readings, each with its qualifiers, and is refused where that
@@ -759,8 +779,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   when those do not state one year (N16); a date with an era is that date
   in the year the era gives, for every era phrase in each place it may
   stand (N3); a hyphen that touches a year gives the date in the
-  negative year and the range, each where N4 says it reads; and every
-  season word with two adjacent years has the readings of N17. The rules
+  negative year and the range, each where N4 says it reads; every
+  season word with two adjacent years has the readings of N17; and two
+  all-numeric dates in one text are read in one order (N5). The rules
   of an era and of a hyphen run over every form of `year_forms`, the one
   list of the date forms that hold a year. A range with an era after its end
   is the range with that era on both ends, for every era phrase and every

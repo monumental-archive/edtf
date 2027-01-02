@@ -12,7 +12,8 @@ pub mod outcome;
 
 use edtf_core::level;
 use edtf_normalize::{
-    Century, NoMatchReason, Note, NumericOrder, Options, Outcome, normalize, normalize_with,
+    Century, Language, NoMatchReason, Note, NumericOrder, Options, Outcome, normalize,
+    normalize_with,
 };
 use english::{ambiguous, no_match};
 use outcome::assert_normalized;
@@ -616,6 +617,106 @@ fn numeric_dates_report_ambiguity() {
     ok("7/2008", "2008-07", 0);
     // Two-digit years are not adopted: unknowable century (N5).
     no_match("12/04/85");
+}
+
+/// The notes of each reading of `input`.
+fn notes(input: &str, opts: Options) -> Vec<Vec<Note>> {
+    match normalize_with(input, opts) {
+        Outcome::Normalized(n) => vec![n.notes],
+        Outcome::Ambiguous(offered) => offered
+            .interpretations
+            .into_iter()
+            .map(|reading| reading.notes)
+            .collect(),
+        Outcome::NoMatch { reason: _ } => Vec::new(),
+    }
+}
+
+/// N5: every all-numeric date of a text is read day first, or every one
+/// month first.
+#[test]
+fn one_text_has_one_numeric_order() {
+    // An order that one date proves is the order of all, before or after it,
+    // in either layout, and over the option and the language's convention.
+    let proved = [Note::NumericUnambiguous; 2];
+    let mut month_first = Options::default();
+    month_first.numeric_order = Some(NumericOrder::MonthFirst);
+    for (input, expected) in [
+        ("12/04/1985 - 15/04/1985", "1985-04-12/1985-04-15"),
+        ("13/04/1985 - 15/04/1985", "1985-04-13/1985-04-15"),
+        ("13/04/1985 - 05/06/1985", "1985-04-13/1985-06-05"),
+        ("12-04-1985-15-04-1985", "1985-04-12/1985-04-15"),
+    ] {
+        ok(input, expected, 0);
+        assert_eq!(notes(input, Options::default()), [proved], "{input}");
+        assert_normalized(input, month_first, expected);
+        assert_eq!(notes(input, month_first), [proved], "{input}");
+    }
+    ok("04/12/1985 - 04/15/1985", "1985-04-12/1985-04-15", 0);
+    let mut russian = Options::default();
+    russian.language = Language::Russian;
+    assert_normalized("04.12.1985 - 04.15.1985", russian, "1985-04-12/1985-04-15");
+    // An era's year has any width (N3).
+    ok("15/03/44 BC - 4/5/43 BC", "-0043-03-15/-0042-05-04", 1);
+    // The start of a range is a date in the era after its end (N20).
+    for (input, expected) in [
+        ("13/4/44 - 5/6/43 BC", "-0043-04-13/-0042-06-05"),
+        ("13-4-44 - 5-6-43 BC", "-0043-04-13/-0042-06-05"),
+        ("13-4-44-5-6-43 BC", "-0043-04-13/-0042-06-05"),
+        ("4/13/44 - 5/6/43 BC", "-0043-04-13/-0042-05-06"),
+        ("5/6/44 - 13/4/43 BC", "-0043-06-05/-0042-04-13"),
+        ("13/4/443 - 442 June BC", "-0442-04-13/-0441-06"),
+    ] {
+        ok(input, expected, 1);
+    }
+    // "15-4-5" is no date of this one, so it proves no order for the end.
+    ambiguous(
+        "1985-1-15-4-5-43 BC",
+        &["-1984-01-15/-0042-05-04", "-1984-01-15/-0042-04-05"],
+    );
+    // However many eras follow it.
+    ok(
+        "13/4/44 - 5/6/43 BC or 5 BC",
+        "[-0043-04-13/-0042-06-05,-0004]",
+        2,
+    );
+    refused("13/4/44 - 4/13/43 BC", NoMatchReason::ImpossibleDate);
+    // Where none proves it, each order is a reading of them all.
+    ambiguous(
+        "5/1/1972 or 6/2/1980",
+        &["[1972-01-05,1980-02-06]", "[1972-05-01,1980-06-02]"],
+    );
+    ambiguous(
+        "5/1/1972 - 6/2/1972",
+        &["1972-01-05/1972-02-06", "1972-05-01/1972-06-02"],
+    );
+    assert_normalized("5/1/1972 - 6/2/1972", month_first, "1972-05-01/1972-06-02");
+    assert_normalized("5.1.1972 - 6.2.1972", russian, "1972-01-05/1972-02-06");
+    // Equal numbers are the same date in both.
+    ambiguous(
+        "5/5/1972 or 6/2/1980",
+        &["[1972-05-05,1980-02-06]", "[1972-05-05,1980-06-02]"],
+    );
+    // Two that prove opposite orders are an impossible date, wherever they
+    // stand.
+    for opposite in [
+        "13/04/1985 - 04/13/1985",
+        "04/13/1985 - 13/04/1985",
+        "13/04/1985 or 04/13/1985",
+        "1863 or 13/04/1985 or before 04/13/1985",
+    ] {
+        refused(opposite, NoMatchReason::ImpossibleDate);
+    }
+    // A date with its year first has no order to settle.
+    ok("1985/04/12 - 15/04/1985", "1985-04-12/1985-04-15", 0);
+    ambiguous(
+        "1972/01/31 or 6/2/1980",
+        &["[1972-01-31,1980-02-06]", "[1972-01-31,1980-06-02]"],
+    );
+    // Only a month and a day prove an order: "10-1902-1999" is no date.
+    ambiguous("1-10-1902-1999", &["1902-10-01/1999", "1902-01-10/1999"]);
+    // A text outside the grammar still is (N11).
+    refused("13/04/1985 04/13/1985", NoMatchReason::OutOfGrammar);
 }
 
 #[test]

@@ -160,7 +160,8 @@ pub enum Note {
     /// "1914-18": the end year inherits the start's century (N4).
     ElidedEndYear,
     /// Numeric date order was provable from the input: a year-first layout,
-    /// or a field whose value exceeds 12 (N5).
+    /// or a field whose value exceeds 12 in this date or in another of the
+    /// same text, which has one order (N5).
     NumericUnambiguous,
     /// Numeric date order resolved by [`Options::numeric_order`] (N5).
     NumericResolvedByOption,
@@ -168,7 +169,8 @@ pub enum Note {
     NumericResolvedByLocale,
     /// Day and month were equal, so the order cannot matter (N5).
     NumericOrderIrrelevant,
-    /// Both numeric readings are plausible; each is reported (N5).
+    /// Both numeric orders are plausible; each is reported, applied to every
+    /// all-numeric date of the text (N5).
     NumericOrderAmbiguous,
     /// A decade form with more than one reading ("1900s", "the 80s") (N6).
     DecadeAmbiguity,
