@@ -49,6 +49,8 @@
     { "language": "en", "input": "1985-04-12t23:20:30z" },
     { "language": "en", "input": "winter 1941-42" },
     { "language": "ru", "input": "зима 1941-42" },
+    { "language": "en", "input": "summer 1941-42" },
+    { "language": "ru", "input": "лето 1941-42" },
     { "language": "en", "input": "June-July 1940" },
     { "language": "en", "input": "January -0500" },
     { "language": "en", "input": "January-0500" },

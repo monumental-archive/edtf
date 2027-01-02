@@ -584,16 +584,31 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   leaving the month year-less (`[XXXX-06,1940]`) would say its year is
   unknown beside a stated one, which this decision exists to prevent.
 
-- **N17 — cross-year winters are ambiguous:** "winter 1941-42" (also
-  "-1942", "зима 1941-1942 гг.") names either ONE winter spanning the year
-  boundary, written with EDTF's code 24 and the year it begins in
-  (`1941-24`), or winter 1941 through the whole of 1942. Both readings are
-  reported (`CrossYearSeason`), N13-style. The one-winter reading needs the
-  end to be the one year after the winter's: a non-adjacent end year
-  ("winter 1941-45"), or one with fewer significant digits than its digits
-  ("winter 1941 - 1942S2" → `1941-24/1942S2`), has only the range reading.
-  Winter is the only season so named; the others compose as plain
-  ranges.
+- **N17 — a winter or a summer across two years is ambiguous** (amended,
+  #637): "winter 1941-42" (also "-1942", "зима 1941-1942 гг.") names either
+  ONE winter across the turn of the year, or winter 1941 through the whole
+  of 1942. A season is a division of one calendar year (D12), so it is never
+  written as reaching outside its year: the one winter is the interval from
+  that season of the first year to that of the second, `1941-24/1942-24`,
+  which begins sometime in the one and ends sometime in the other (A.4.4).
+  The other reading is `1941-24/1942`. Both are reported
+  (`CrossYearSeason`), N13-style.
+  Winter lies across the turn of the year in the northern hemisphere and
+  summer in the southern, and the codes are independent of location (4.8.1),
+  so "summer 1941-42" (also "лето 1941-42 гг.") is `1941-22/1942-22` or
+  `1941-22/1942`. Spring and autumn lie across it in neither, so they have
+  the range alone ("spring 1941-42" → `1941-21/1942`).
+  The one-season reading needs the end to be the one year after the
+  season's: an end year that is not the next ("winter 1941-45"), or one with
+  fewer significant digits than its digits ("winter 1941 - 1942S2" →
+  `1941-24/1942S2`), has only the range reading. A season with one year is
+  that season ("winter 1941" → `1941-24`).
+  Recorded so it is not re-proposed: `1941-24` was the one-winter reading
+  while a season's bounds were northern months, and it names a division of
+  1941 alone; the one-season reading for winter only is one hemisphere's
+  calendar; for all four seasons it would be offered for prose that cannot
+  mean it; and an option that names the hemisphere would ask for what the
+  prose does not state, while both readings are honest without it.
 
 - **N18 — EDTF letters in either case or script:** EDTF notation is read
   in either letter case, as a whole input and as a token inside a phrase
@@ -675,10 +690,11 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   without a year take the one the others state, or the list is refused
   when those do not state one year (N16); a date with an era is that date
   in the year the era gives, for every era phrase in each place it may
-  stand (N3); and a hyphen that touches a year gives the date in the
-  negative year and the range, each where N4 says it reads. The last two
-  run over every form of `year_forms`, the one list of the date forms that
-  hold a year. The proptest engine
+  stand (N3); a hyphen that touches a year gives the date in the
+  negative year and the range, each where N4 says it reads; and every
+  season word with two adjacent years has the readings of N17. The rules
+  of an era and of a hyphen run over every form of `year_forms`, the one
+  list of the date forms that hold a year. The proptest engine
   (`src/properties/proptests.rs`) builds its atoms from every row of every
   language's tables and its compositions from every range pair, "or" word
   and before/after phrase, so a new row or language is covered without a

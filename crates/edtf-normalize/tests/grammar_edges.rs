@@ -425,9 +425,11 @@ fn open_ranges_take_a_span_by_its_near_edge() {
     ok("after late 19th century", "[1900..]");
     ok("before circa 1914-1918", "[..1913~]");
     ok("circa before 1917", "[..1916~]");
-    // N17's one-winter reading has no predecessor (4.8.1), so strictly
-    // before refuses the input (N14).
+    // Both of N17's readings start in a season, which has no predecessor
+    // (4.8.1), so strictly before refuses the input (N14).
     no_match("before winter 1941-42");
+    // They end apart.
+    ambiguous("until winter 1941-42", &["../1942-24", "../1942"]);
     for input in ["before after 1900", "before before 1900"] {
         no_match_because(input, Options::default(), NoMatchReason::OutOfGrammar);
     }
@@ -696,11 +698,32 @@ fn range_endpoints_refuse_interval_readings() {
 }
 
 #[test]
-fn winter_needs_a_bare_successor_year_for_the_cross_year_reading() {
+fn a_season_needs_a_bare_successor_year_for_the_cross_year_reading() {
     // A month or day on the right endpoint forces the plain-range reading:
-    // no one-winter interpretation exists (N17 scope).
+    // no one-season interpretation exists (N17 scope).
     ok("winter 1941 - may 1942", "1941-24/1942-05");
     ok("winter 1941 - 12 may 1942", "1941-24/1942-05-12");
+    // A month is no season.
+    ok("june 1941-42", "1941-06/1942");
+}
+
+/// Each end of N17's one season keeps what its own side says: a mark on the
+/// end year is the whole end's.
+#[test]
+fn each_year_of_a_season_keeps_its_qualifier() {
+    for (input, expected) in [
+        (
+            "winter 1941 - circa 1942",
+            ["1941-24/1942-24~", "1941-24/1942~"],
+        ),
+        ("winter 1941~-42", ["1941-24~/1942-24", "1941-24~/1942"]),
+        (
+            "circa summer 1941-42",
+            ["1941-22~/1942-22~", "1941-22~/1942~"],
+        ),
+    ] {
+        ambiguous(input, &expected);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1038,7 +1061,7 @@ fn alternatives_share_a_stated_year() {
 /// A year with fewer significant digits than its digits names a span of
 /// years, so nothing that needs one year reads it as its estimate: a stated
 /// year (N16), the start of a shortened range (N4) or the year after a
-/// winter's (N17).
+/// season's (N17).
 #[test]
 fn a_year_of_fewer_significant_digits_is_no_one_year() {
     for input in [
@@ -1055,7 +1078,10 @@ fn a_year_of_fewer_significant_digits_is_no_one_year() {
     // With every digit significant it is that year and no other.
     ok("June or 1950S4", "[1950-06,1950S4]");
     ok("1950S4 - 60", "1950S4/1960");
-    ambiguous("winter 1941 - 1942S4", &["1941-24", "1941-24/1942S4"]);
+    ambiguous(
+        "winter 1941 - 1942S4",
+        &["1941-24/1942S4-24", "1941-24/1942S4"],
+    );
     // A season is one of that year's too (N13).
     ambiguous("1915S4 - 21", &["1915S4-21", "1915S4/1921"]);
     // So a month and a day under it are of that year, and under fewer

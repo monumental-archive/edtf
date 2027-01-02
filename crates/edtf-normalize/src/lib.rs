@@ -199,8 +199,9 @@ pub enum Note {
     /// A range endpoint or alternative without a year inherited the stated
     /// year beside it ("June-July 1940" → `1940-06/1940-07`) (N16).
     EndpointYearDistributed,
-    /// "winter 1941-42" may be one boundary-spanning winter or a
-    /// season-to-year range; both readings reported (N17).
+    /// "winter 1941-42" may be one winter across the turn of the year
+    /// (`1941-24/1942-24`) or a season-to-year range (`1941-24/1942`), and a
+    /// summer likewise; both readings reported (N17).
     CrossYearSeason,
     /// EDTF letters are read in either case or script and written as
     /// upper-case Latin ("198х" → `198X`) (N18).

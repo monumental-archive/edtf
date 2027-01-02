@@ -50,6 +50,10 @@
 //!     range separator: after a date's other words it gives the date in the
 //!     negative year and the range, and before them that date alone
 //!     ([`check_signed_year`], N4).
+//! 14. A winter or a summer of two adjacent years is one season across the
+//!     turn of the year, or that season of the first year through the second;
+//!     a spring or an autumn is the second alone ([`check_cross_year_season`],
+//!     N17).
 
 use core::iter;
 
@@ -2001,6 +2005,72 @@ pub fn check_signed_year(observation: &SignedYearObservation) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 14. A season across two years (N17)
+
+/// A season word with two adjacent years.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CrossYearObservation {
+    /// The readings N17 gives the season of the two years, in order.
+    pub expected: Vec<String>,
+    /// The season of the first year to the second year, in each way the second
+    /// is written, read.
+    pub forms: Vec<Honesty>,
+}
+
+/// A row of the language's season table with `year` and the year after it, the
+/// second written whole and, where N4 reads it, by its last two digits. The
+/// other range forms give what these do (rule 1).
+///
+/// `None` where either year is beyond ±9999, which prose does not write.
+#[must_use = "an observation asserts nothing until `check_cross_year_season` is given it"]
+pub fn observe_cross_year_season(
+    &(word, code): &(&str, u8),
+    year: i16,
+    options: Options,
+) -> Option<CrossYearObservation> {
+    let next = year.checked_add(1)?;
+    let written = |value: i16| {
+        let sign = if value < 0 { "-" } else { "" };
+        (value.unsigned_abs() <= 9999).then(|| format!("{sign}{:04}", value.unsigned_abs()))
+    };
+    let (first, second) = (written(year)?, written(next)?);
+    // 00 opens another century, 01 to 12 are months, and a negative remainder
+    // is that of a year before year zero.
+    let short = (next % 100 > 12).then(|| format!("{word} {first}-{}", next % 100));
+    let start = format!("{first}-{code}");
+    let through = format!("{start}/{second}");
+    let across = matches!(code, 22 | 24).then(|| format!("{start}/{second}-{code}"));
+    let forms = iter::once(format!("{word} {first} - {second}"))
+        .chain(short)
+        .map(|input| observe_honest(&input, options))
+        .collect();
+    Some(CrossYearObservation {
+        expected: across.into_iter().chain([through]).collect(),
+        forms,
+    })
+}
+
+/// Rule 14: a season of two adjacent years has the readings N17 gives it, and
+/// each is honest ([`check_honest`]), so it reparses in core.
+///
+/// # Panics
+///
+/// When a form gives anything else.
+pub fn check_cross_year_season(observation: &CrossYearObservation) {
+    for form in &observation.forms {
+        check_honest(form);
+        let strings: Vec<&String> = form.readings.iter().map(|read| &read.edtf).collect();
+        assert_eq!(
+            strings,
+            observation.expected.iter().collect::<Vec<_>>(),
+            "a season across two years: {:?}",
+            form.input
+        );
+    }
+}
+
 #[cfg(test)]
 mod planted {
     //! Each check's assertions, pinned: one fabricated bad observation per
@@ -3132,6 +3202,89 @@ mod planted {
         let mut observation = signed_year(None);
         observation.dashed = vec![(String::from("w\u{2013}y"), read(&["-0500-06"]))];
         check_signed_year(&observation);
+    }
+
+    /// What "winter 1941-42" gives, where its readings are `edtf`.
+    fn winter(edtf: &[&str]) -> CrossYearObservation {
+        let mut form = honesty(edtf.iter().copied().map(emitted).collect());
+        form.input = String::from("winter 1941-42");
+        CrossYearObservation {
+            expected: vec![
+                String::from("1941-24/1942-24"),
+                String::from("1941-24/1942"),
+            ],
+            forms: vec![form],
+        }
+    }
+
+    #[test]
+    fn every_season_word_across_two_years_is_held_to_its_readings() {
+        for options in [en(), ru()] {
+            for season in lang_for(options.language).seasons {
+                let observation = observe_cross_year_season(season, 1941, options)
+                    .expect("prose writes the years");
+                assert_ne!(observation.forms, [], "{season:?}");
+                check_cross_year_season(&observation);
+            }
+        }
+    }
+
+    #[test]
+    fn a_season_across_two_years_is_observed_with_the_readings_it_should_give() {
+        let observe = |season, year| observe_cross_year_season(&season, year, en());
+        for (season, expected) in [
+            (("spring", 21), vec!["1941-21/1942"]),
+            (("summer", 22), vec!["1941-22/1942-22", "1941-22/1942"]),
+            (("autumn", 23), vec!["1941-23/1942"]),
+            (("winter", 24), vec!["1941-24/1942-24", "1941-24/1942"]),
+        ] {
+            let observation = observe(season, 1941).expect("prose writes the years");
+            assert_eq!(observation.expected, expected);
+        }
+        // The last two digits are a year from 13, and of the same century.
+        for (year, inputs) in [
+            (1941, vec!["winter 1941 - 1942", "winter 1941-42"]),
+            (1911, vec!["winter 1911 - 1912"]),
+            (1912, vec!["winter 1912 - 1913", "winter 1912-13"]),
+            (1998, vec!["winter 1998 - 1999", "winter 1998-99"]),
+            (1999, vec!["winter 1999 - 2000"]),
+            (-500, vec!["winter -0500 - -0499"]),
+            (-1, vec!["winter -0001 - 0000"]),
+            (9998, vec!["winter 9998 - 9999", "winter 9998-99"]),
+            (-9999, vec!["winter -9999 - -9998"]),
+        ] {
+            let observation = observe(("winter", 24), year).expect("prose writes the years");
+            let observed: Vec<String> = observation.forms.into_iter().map(|of| of.input).collect();
+            assert_eq!(observed, inputs);
+        }
+        for year in [9999, -10_000, i16::MAX] {
+            assert_eq!(observe(("winter", 24), year), None);
+        }
+    }
+
+    #[test]
+    fn a_season_with_the_readings_of_its_two_years_passes() {
+        check_cross_year_season(&winter(&["1941-24/1942-24", "1941-24/1942"]));
+    }
+
+    #[test]
+    #[should_panic(expected = "a season across two years: \"winter 1941-42\"")]
+    fn a_season_of_the_first_year_alone_fails() {
+        check_cross_year_season(&winter(&["1941-24", "1941-24/1942"]));
+    }
+
+    #[test]
+    #[should_panic(expected = "does not reparse to its value")]
+    fn a_season_reading_that_does_not_reparse_fails() {
+        let mut observation = winter(&["1941-24/1942-24", "1941-24/1942"]);
+        for reading in observation
+            .forms
+            .iter_mut()
+            .flat_map(|form| &mut form.readings)
+        {
+            reading.reparsed = None;
+        }
+        check_cross_year_season(&observation);
     }
 
     #[test]

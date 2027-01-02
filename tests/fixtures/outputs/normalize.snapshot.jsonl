@@ -317,6 +317,7 @@
 {"lang":"en","input":"spring 500 BC","out":[{"edtf":"-0499-21","level":1,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"spring","out":[{"edtf":"XXXX-21","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"en","input":"spring-0500","out":[{"edtf":"-0500-21","level":1,"reading":"hyphen as the year's sign","notes":[{"name":"seasonCode","decision":"N7"}]},{"edtf":"0500-21/0500","level":1,"reading":"hyphen as a range separator","notes":[{"name":"seasonCode","decision":"N7"},{"name":"endpointYearDistributed","decision":"N16"}]}]}
+{"lang":"en","input":"summer 1941-42","out":[{"edtf":"1941-22/1942-22","level":1,"reading":"one summer across the turn of the year","notes":[{"name":"seasonCode","decision":"N7"},{"name":"elidedEndYear","decision":"N4"},{"name":"crossYearSeason","decision":"N17"}]},{"edtf":"1941-22/1942","level":1,"reading":"summer 1941 through the whole of 1942","notes":[{"name":"seasonCode","decision":"N7"},{"name":"elidedEndYear","decision":"N4"},{"name":"crossYearSeason","decision":"N17"}]}]}
 {"lang":"en","input":"summer 1985","out":[{"edtf":"1985-22","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
 {"lang":"en","input":"summer","out":[{"edtf":"XXXX-22","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"en","input":"tenth century","out":[{"edtf":"09XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
@@ -334,7 +335,7 @@
 {"lang":"en","input":"uncertain: Jan 18 1862","out":[{"edtf":"1862-01-18?","level":1,"notes":[]}]}
 {"lang":"en","input":"uncertain: approx 1862","out":[{"edtf":"1862%","level":1,"notes":[]}]}
 {"lang":"en","input":"until 1985","out":[{"edtf":"../1985","level":1,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
-{"lang":"en","input":"winter 1941-42","out":[{"edtf":"1941-24","level":1,"reading":"one winter spanning the year boundary","notes":[{"name":"seasonCode","decision":"N7"},{"name":"crossYearSeason","decision":"N17"}]},{"edtf":"1941-24/1942","level":1,"reading":"winter 1941 through the whole of 1942","notes":[{"name":"seasonCode","decision":"N7"},{"name":"elidedEndYear","decision":"N4"},{"name":"crossYearSeason","decision":"N17"}]}]}
+{"lang":"en","input":"winter 1941-42","out":[{"edtf":"1941-24/1942-24","level":1,"reading":"one winter across the turn of the year","notes":[{"name":"seasonCode","decision":"N7"},{"name":"elidedEndYear","decision":"N4"},{"name":"crossYearSeason","decision":"N17"}]},{"edtf":"1941-24/1942","level":1,"reading":"winter 1941 through the whole of 1942","notes":[{"name":"seasonCode","decision":"N7"},{"name":"elidedEndYear","decision":"N4"},{"name":"crossYearSeason","decision":"N17"}]}]}
 {"lang":"en","input":"winter 1985","out":[{"edtf":"1985-24","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
 {"lang":"en","input":"winter","out":[{"edtf":"XXXX-24","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"en","input":"y17e7","out":[{"edtf":"Y17E7","level":2,"notes":[{"name":"edtfLettersNormalized","decision":"N18"}]}]}
@@ -524,7 +525,7 @@
 {"lang":"ru","input":"декабрь 1985","out":[{"edtf":"1985-12","level":0,"notes":[]}]}
 {"lang":"ru","input":"декабря 1985","out":[{"edtf":"1985-12","level":0,"notes":[]}]}
 {"lang":"ru","input":"до 1985","out":[{"edtf":"[..1984]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
-{"lang":"ru","input":"зима 1941-42","out":[{"edtf":"1941-24","level":1,"reading":"one winter spanning the year boundary","notes":[{"name":"seasonCode","decision":"N7"},{"name":"crossYearSeason","decision":"N17"}]},{"edtf":"1941-24/1942","level":1,"reading":"winter 1941 through the whole of 1942","notes":[{"name":"seasonCode","decision":"N7"},{"name":"elidedEndYear","decision":"N4"},{"name":"crossYearSeason","decision":"N17"}]}]}
+{"lang":"ru","input":"зима 1941-42","out":[{"edtf":"1941-24/1942-24","level":1,"reading":"one winter across the turn of the year","notes":[{"name":"seasonCode","decision":"N7"},{"name":"elidedEndYear","decision":"N4"},{"name":"crossYearSeason","decision":"N17"}]},{"edtf":"1941-24/1942","level":1,"reading":"winter 1941 through the whole of 1942","notes":[{"name":"seasonCode","decision":"N7"},{"name":"elidedEndYear","decision":"N4"},{"name":"crossYearSeason","decision":"N17"}]}]}
 {"lang":"ru","input":"зима 1985","out":[{"edtf":"1985-24","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
 {"lang":"ru","input":"зима","out":[{"edtf":"XXXX-24","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"ru","input":"зимой 1985","out":[{"edtf":"1985-24","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
@@ -546,6 +547,7 @@
 {"lang":"ru","input":"конце 19 век","out":[{"edtf":"[1870..1899]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
 {"lang":"ru","input":"лета 1985","out":[{"edtf":"1985-22","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
 {"lang":"ru","input":"лета","out":[{"edtf":"XXXX-22","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
+{"lang":"ru","input":"лето 1941-42","out":[{"edtf":"1941-22/1942-22","level":1,"reading":"one summer across the turn of the year","notes":[{"name":"seasonCode","decision":"N7"},{"name":"elidedEndYear","decision":"N4"},{"name":"crossYearSeason","decision":"N17"}]},{"edtf":"1941-22/1942","level":1,"reading":"summer 1941 through the whole of 1942","notes":[{"name":"seasonCode","decision":"N7"},{"name":"elidedEndYear","decision":"N4"},{"name":"crossYearSeason","decision":"N17"}]}]}
 {"lang":"ru","input":"лето 1985","out":[{"edtf":"1985-22","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
 {"lang":"ru","input":"лето","out":[{"edtf":"XXXX-22","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"ru","input":"летом 1985","out":[{"edtf":"1985-22","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}

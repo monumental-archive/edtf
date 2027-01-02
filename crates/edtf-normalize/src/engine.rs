@@ -1673,14 +1673,14 @@ fn endpoint_pair(
             }
             _ => return None,
         };
-        // "winter 1941-42": one boundary-spanning winter, or winter 1941
-        // through the whole of 1942? Both readings, honestly (N17).
-        if let Some(both) = cross_year_season(start, &l.notes, end, &r.notes) {
+        let mut notes = l.notes;
+        notes.extend(r.notes);
+        // "winter 1941-42": one winter across the turn of the year, or winter
+        // 1941 through the whole of 1942? Both readings, honestly (N17).
+        if let Some(both) = cross_year_season(start, end, &notes) {
             return Some(both);
         }
         let reading = join_readings(&l.reading, &r.reading);
-        let mut notes = l.notes;
-        notes.extend(r.notes);
         Some(vec![Candidate {
             expr: interval(start, end),
             reading,
@@ -1761,41 +1761,46 @@ fn distribute_year(dates: &mut [(&mut Expr, &mut Vec<Note>)]) -> Option<()> {
     Some(())
 }
 
-/// N17: "winter 1941-42" (and "winter 1941-1942") — prose names a winter by
-/// both years it touches, so it may mean ONE winter, written with the year it
-/// begins in, or a winter-to-year range. Emit both readings. Each side must name one year:
-/// the winter's, and the one after it.
-fn cross_year_season(
-    start: Date,
-    start_notes: &[Note],
-    end: Date,
-    end_notes: &[Note],
-) -> Option<Reading> {
-    const WINTER: u8 = 24;
+/// N17: "winter 1941-42" (and "winter 1941-1942") names one winter by both
+/// years it touches, or the winter of the first through the second.
+///
+/// A season divides one calendar year, so the one winter is an interval from
+/// that season of the first year to that of the second. Winter lies across the
+/// turn of the year in the northern hemisphere and summer in the southern, so
+/// both have the two readings; spring and autumn lie across it in neither.
+/// Each side must name one year, the second the one after the first. `notes`
+/// are those of both sides, which both readings take.
+fn cross_year_season(start: Date, end: Date, notes: &[Note]) -> Option<Reading> {
     // No grammar arm builds a day without a month, so a month-less right
     // endpoint is a bare year — no day check needed.
-    if start.month().and_then(DateField::value) != Some(WINTER) || end.month().is_some() {
+    if end.month().is_some() {
         return None;
     }
+    let code = start.month()?.value()?;
+    let name = match code {
+        22 | 24 => season_name(code),
+        _ => return None,
+    };
     let (a, b) = (start.year().exact()?, end.year().exact()?);
     if a.checked_add(1) != Some(b) {
         return None;
     }
-    let mut season_notes = start_notes.to_vec();
-    season_notes.push(Note::CrossYearSeason);
-    let mut range_notes = start_notes.to_vec();
-    range_notes.extend(end_notes.iter().copied());
-    range_notes.push(Note::CrossYearSeason);
+    // What qualifies the end qualifies all of it.
+    let season = DateField::from_value(code)
+        .ok()?
+        .with_qualifier(end.year().qualifier());
+    let end_season = Date::new(end.year(), Some(season), None).ok()?;
+    let all_notes = [notes, &[Note::CrossYearSeason]].concat();
     Some(vec![
         Candidate {
-            expr: Expr::Date(start),
-            reading: String::from("one winter spanning the year boundary"),
-            notes: season_notes,
+            expr: interval(start, end_season),
+            reading: format!("one {name} across the turn of the year"),
+            notes: all_notes.clone(),
         },
         Candidate {
             expr: interval(start, end),
-            reading: format!("winter {a} through the whole of {b}"),
-            notes: range_notes,
+            reading: format!("{name} {a} through the whole of {b}"),
+            notes: all_notes,
         },
     ])
 }

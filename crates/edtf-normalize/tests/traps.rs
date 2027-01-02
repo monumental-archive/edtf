@@ -780,13 +780,20 @@ fn range_endpoints_inherit_the_stated_year() {
 }
 
 #[test]
-fn cross_year_winter_is_ambiguous() {
-    // N17: one boundary-spanning winter, or winter through the whole end
-    // year? Both readings, honestly.
-    ambiguous("winter 1941-42", &["1941-24", "1941-24/1942"]);
-    ambiguous("winter 1941-1942", &["1941-24", "1941-24/1942"]);
-    // A non-adjacent end year is a plain range.
+fn a_season_across_two_years() {
+    // N17: one season across the turn of the year, or the season through the
+    // whole end year? Both readings, honestly.
+    for input in ["winter 1941-42", "winter 1941-1942"] {
+        ambiguous(input, &["1941-24/1942-24", "1941-24/1942"]);
+    }
+    ambiguous("summer 1941-42", &["1941-22/1942-22", "1941-22/1942"]);
+    // No hemisphere has a spring or an autumn across the turn of the year.
+    ok("spring 1941-42", "1941-21/1942", 1);
+    ok("autumn 1941-42", "1941-23/1942", 1);
+    // An end year that is not the next is a plain range.
     ok("winter 1941-45", "1941-24/1945", 1);
+    ok("summer 1941-45", "1941-22/1945", 1);
+    ok("winter 1941", "1941-24", 1);
 }
 
 #[test]
