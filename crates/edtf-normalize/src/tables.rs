@@ -16,7 +16,7 @@
 
 use alloc::string::String;
 
-use edtf_core::SetKind;
+use edtf_core::{Qualifier, SetKind};
 
 use crate::NumericOrder;
 
@@ -44,10 +44,18 @@ pub(crate) enum Span {
 }
 
 impl Span {
-    /// Whether it is a third, which ISO 8601 has no form for in a period
-    /// shorter than a century, and not a half or a quarter.
-    pub(crate) const fn is_third(self) -> bool {
-        matches!(self, Self::Early | Self::Mid | Self::Late)
+    /// The sub-year code of this part of a year: ISO 8601-2 4.8.1 names a half
+    /// and a quarter of one exactly, and no third (N7).
+    pub(crate) const fn sub_year_code(self) -> Option<u8> {
+        Some(match self {
+            Self::FirstQuarter => 33,
+            Self::SecondQuarter => 34,
+            Self::ThirdQuarter => 35,
+            Self::FourthQuarter => 36,
+            Self::FirstHalf => 40,
+            Self::SecondHalf => 41,
+            Self::Early | Self::Mid | Self::Late => return None,
+        })
     }
 }
 
@@ -139,12 +147,46 @@ pub(crate) enum UnknownEnd {
     End,
 }
 
+/// `?`.
+const UNCERTAIN: Qualifier = Qualifier {
+    uncertain: true,
+    approximate: false,
+};
+
+/// `~`.
+pub(crate) const APPROXIMATE: Qualifier = Qualifier {
+    uncertain: false,
+    approximate: true,
+};
+
+/// `%`.
+const UNCERTAIN_AND_APPROXIMATE: Qualifier = Qualifier {
+    uncertain: true,
+    approximate: true,
+};
+
 /// One language's complete table set.
 pub(crate) struct Lang {
     /// Month names and abbreviations (all grammatical forms), → month 1–12.
     pub months: &'static [(&'static str, u8)],
-    /// Season names (all grammatical forms) → sub-year codes 21–24 (N7).
-    pub seasons: &'static [(&'static str, u8)],
+    /// The names that are a part of a year alone, → sub-year codes 21–39 (N7):
+    /// seasons (all grammatical forms), "Q1" to "Q4" and quadrimesters. A half
+    /// and a quarter in words are rows of `modifiers`.
+    pub groupings: &'static [(&'static [&'static str], u8)],
+    /// Words that may stand between a part of a year and its year, and
+    /// between a day and its month ("the first half OF 1940", N5, N7).
+    pub of_words: &'static [&'static str],
+    /// Words that may stand between a day and its time of day ("at", N21).
+    pub at_words: &'static [&'static str],
+    /// The names of UTC, which a time of day may end with, its shift from
+    /// UTC written onto it ("UTC+04:30", N21).
+    pub utc_words: &'static [&'static str],
+    /// The word before the parts of a date that a clause after it is about
+    /// ("…, THE day approximate", N10).
+    pub articles: &'static [&'static str],
+    /// What such a clause says of the parts it names, and the qualifier each
+    /// makes (N10).
+    pub doubts: &'static [(&'static [&'static str], Qualifier)],
     /// Ordinal words usable in century phrases ("nineteenth").
     pub ordinal_words: &'static [(&'static str, u32)],
     /// Ordinal suffixes strippable from digits ("19th", "19-й").
@@ -173,7 +215,8 @@ pub(crate) struct Lang {
     /// Decade suffixes strippable from digits ("1860s", "1980-е").
     pub decade_suffixes: &'static [&'static str],
     /// Part words, read before a century or a shorter period ("early",
-    /// "первая половина", N1).
+    /// "первая половина", N1). A half and a quarter name a part of a year too
+    /// ([`Span::sub_year_code`], N7).
     pub modifiers: &'static [(&'static [&'static str], Span)],
     /// Before/after phrases read before their operand and what each means,
     /// longest phrase first (N8).
@@ -339,12 +382,41 @@ static EN: Lang = Lang {
         ("december", 12),
         ("dec", 12),
     ],
-    seasons: &[
-        ("spring", 21),
-        ("summer", 22),
-        ("autumn", 23),
-        ("fall", 23),
-        ("winter", 24),
+    groupings: &[
+        (&["spring"], 21),
+        (&["summer"], 22),
+        (&["autumn"], 23),
+        (&["fall"], 23),
+        (&["winter"], 24),
+        (&["northern", "spring"], 25),
+        (&["northern", "summer"], 26),
+        (&["northern", "autumn"], 27),
+        (&["northern", "fall"], 27),
+        (&["northern", "winter"], 28),
+        (&["southern", "spring"], 29),
+        (&["southern", "summer"], 30),
+        (&["southern", "autumn"], 31),
+        (&["southern", "fall"], 31),
+        (&["southern", "winter"], 32),
+        (&["q1"], 33),
+        (&["q2"], 34),
+        (&["q3"], 35),
+        (&["q4"], 36),
+        (&["first", "quadrimester"], 37),
+        (&["second", "quadrimester"], 38),
+        (&["third", "quadrimester"], 39),
+    ],
+    of_words: &["of"],
+    at_words: &["at"],
+    utc_words: &["utc"],
+    articles: &["the"],
+    doubts: &[
+        (
+            &["uncertain", "and", "approximate"],
+            UNCERTAIN_AND_APPROXIMATE,
+        ),
+        (&["approximate"], APPROXIMATE),
+        (&["uncertain"], UNCERTAIN),
     ],
     ordinal_words: &[
         ("first", 1),
@@ -573,20 +645,25 @@ static RU: Lang = Lang {
         ("\u{434}\u{435}\u{43a}\u{430}\u{431}\u{440}\u{435}", 12),
         ("\u{434}\u{435}\u{43a}", 12),
     ],
-    seasons: &[
-        ("\u{432}\u{435}\u{441}\u{43d}\u{430}", 21),
-        ("\u{432}\u{435}\u{441}\u{43d}\u{44b}", 21),
-        ("\u{432}\u{435}\u{441}\u{43d}\u{43e}\u{439}", 21),
-        ("\u{43b}\u{435}\u{442}\u{43e}", 22),
-        ("\u{43b}\u{435}\u{442}\u{430}", 22),
-        ("\u{43b}\u{435}\u{442}\u{43e}\u{43c}", 22),
-        ("\u{43e}\u{441}\u{435}\u{43d}\u{44c}", 23),
-        ("\u{43e}\u{441}\u{435}\u{43d}\u{438}", 23),
-        ("\u{43e}\u{441}\u{435}\u{43d}\u{44c}\u{44e}", 23),
-        ("\u{437}\u{438}\u{43c}\u{430}", 24),
-        ("\u{437}\u{438}\u{43c}\u{44b}", 24),
-        ("\u{437}\u{438}\u{43c}\u{43e}\u{439}", 24),
+    groupings: &[
+        (&["\u{432}\u{435}\u{441}\u{43d}\u{430}"], 21),
+        (&["\u{432}\u{435}\u{441}\u{43d}\u{44b}"], 21),
+        (&["\u{432}\u{435}\u{441}\u{43d}\u{43e}\u{439}"], 21),
+        (&["\u{43b}\u{435}\u{442}\u{43e}"], 22),
+        (&["\u{43b}\u{435}\u{442}\u{430}"], 22),
+        (&["\u{43b}\u{435}\u{442}\u{43e}\u{43c}"], 22),
+        (&["\u{43e}\u{441}\u{435}\u{43d}\u{44c}"], 23),
+        (&["\u{43e}\u{441}\u{435}\u{43d}\u{438}"], 23),
+        (&["\u{43e}\u{441}\u{435}\u{43d}\u{44c}\u{44e}"], 23),
+        (&["\u{437}\u{438}\u{43c}\u{430}"], 24),
+        (&["\u{437}\u{438}\u{43c}\u{44b}"], 24),
+        (&["\u{437}\u{438}\u{43c}\u{43e}\u{439}"], 24),
     ],
+    of_words: &[],
+    at_words: &[],
+    utc_words: &[],
+    articles: &[],
+    doubts: &[],
     ordinal_words: &[],
     ordinal_suffixes: &[
         "-\u{439}",

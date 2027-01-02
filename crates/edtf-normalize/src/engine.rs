@@ -26,8 +26,9 @@ use alloc::{
 };
 
 use edtf_core::{
-    Bound, BoundDate, Date, DateField, Edtf, Interval, IntervalEndpoint, Precision, Qualifier,
-    RangeItem, RangeOperand, RangeSpan, Set, SetElement, SetKind, ValueError, Year, YearKind,
+    Bound, BoundDate, Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Precision,
+    Qualifier, RangeItem, RangeOperand, RangeSpan, Set, SetElement, SetKind, Time, ValueError,
+    Year, YearKind,
 };
 
 use crate::{
@@ -37,7 +38,9 @@ use crate::{
         Digits, Kind, Sign, Stops, Token, before_era, edtf, era_of, first_word, last_word, lex,
         sides, trimmed, words,
     },
-    tables::{Frame, Lang, Open, Span, Unit, UnitOpen, UnknownEnd, lang_for, season_name},
+    tables::{
+        APPROXIMATE, Frame, Lang, Open, Span, Unit, UnitOpen, UnknownEnd, lang_for, season_name,
+    },
 };
 
 // ---------------------------------------------------------------------------
@@ -123,11 +126,11 @@ pub(crate) const MAX_COMBINATIONS: usize = 64;
 #[derive(Debug, Clone, Copy)]
 struct TooManyReadings;
 
-/// What the table's approximate prefix says of what it is written onto.
-const APPROXIMATE: Qualifier = Qualifier {
-    uncertain: false,
-    approximate: true,
-};
+/// Take `c` for a part of an input. Already-valid EDTF is noted only where it
+/// is the whole input (N18).
+fn not_whole(c: &mut Candidate) {
+    c.notes.retain(|n| *n != Note::AlreadyValidEdtf);
+}
 
 /// A reading with one candidate.
 fn one(expr: Expr, notes: Vec<Note>) -> Reading {
@@ -276,6 +279,14 @@ where
         .map(|&(_, value)| value)
 }
 
+/// The sub-year code of the part of a year that a token names (N7).
+pub(crate) fn grouping(t: &Token<'_>, lang: &Lang) -> Option<u8> {
+    t.meaning(lang.groupings, Stops::EndIgnored).or_else(|| {
+        t.meaning(lang.modifiers, Stops::EndIgnored)?
+            .sub_year_code()
+    })
+}
+
 /// "19", "19th", "19-й", or "nineteenth" as a cardinal.
 fn ordinal_num(t: &Token<'_>, lang: &Lang) -> Option<i64> {
     ordinal_digits(t).map(|digits| digits.value).or_else(|| {
@@ -359,10 +370,16 @@ const fn year_in_era(year: Digits, bc: bool) -> Option<i64> {
     }
 }
 
-/// The month or season a word of one token names.
-fn table_word(word: &[Token<'_>], table: &[(&str, u8)]) -> Option<u8> {
+/// The month a word of one token names.
+fn month_word(word: &[Token<'_>], lang: &Lang) -> Option<u8> {
     let [name] = word else { return None };
-    table_value(name, table)
+    table_value(name, lang.months)
+}
+
+/// The part of a year a word of one token names.
+fn grouping_word(word: &[Token<'_>], lang: &Lang) -> Option<u8> {
+    let [name] = word else { return None };
+    grouping(name, lang)
 }
 
 /// The day of a month a word of one token is.
@@ -554,10 +571,7 @@ where
     M: Copy,
 {
     let (first, rest) = first_word(tokens)?;
-    table
-        .iter()
-        .find(|(row, _)| first.is_row(row, Stops::EndIgnored))
-        .map(|&(_, meaning)| (meaning, rest))
+    Some((first.meaning(table, Stops::EndIgnored)?, rest))
 }
 
 /// The table row `tokens` end with: its meaning, and what precedes it.
@@ -570,10 +584,7 @@ where
     M: Copy,
 {
     let (rest, last) = last_word(tokens)?;
-    table
-        .iter()
-        .find(|(row, _)| last.is_row(row, stops))
-        .map(|&(_, meaning)| (meaning, rest))
+    Some((last.meaning(table, stops)?, rest))
 }
 
 // ---------------------------------------------------------------------------
@@ -958,9 +969,123 @@ fn numeric_date(word: &[Token<'_>], settled: Settled) -> Option<Reading> {
 // The single-expression grammar
 
 /// Match one date-ish expression: the atom reader every construct reads its
-/// parts through. `in_range` suppresses span-producing forms (century
-/// parts) so range endpoints stay dates (N1 scope).
+/// parts through: a date, a day with a time of day after it (N21), or a date
+/// with what is said of its parts after it (N10).
+/// `in_range` suppresses span-producing forms (century parts) so range
+/// endpoints stay dates (N1 scope).
 fn parse_single(
+    tokens: &[Token<'_>],
+    settled: Settled,
+    lang: &Lang,
+    in_range: bool,
+) -> Option<Reading> {
+    let (said_of, doubts) = split_doubts(tokens);
+    if !doubts.is_empty() {
+        return doubt_reading(parse_timeless(said_of, settled, lang, in_range)?, &doubts);
+    }
+    match split_time(tokens, lang) {
+        Some((day, time)) => at_time(parse_timeless(day, settled, lang, in_range)?, time),
+        None => parse_timeless(tokens, settled, lang, in_range),
+    }
+}
+
+/// What is said of the parts of one date: each part named, with its
+/// qualifier.
+type Doubts = Vec<(Unit, Qualifier)>;
+
+/// The clauses that end `tokens`, and the date they are about (N10).
+fn split_doubts<'list, 'text>(tokens: &'list [Token<'text>]) -> (&'list [Token<'text>], Doubts) {
+    let mut date = tokens;
+    let mut doubts = Vec::new();
+    while let Some((before, last)) = last_word(date) {
+        let Kind::Doubt { parts, qualifier } = &last.kind else {
+            break;
+        };
+        doubts.extend(parts.iter().map(|&part| (part, *qualifier)));
+        date = before;
+    }
+    (date, doubts)
+}
+
+/// `date` with each of `doubts` on the part it names: that part's own
+/// qualifier (ISO 8601-2 8.4.5). `None` where the date has no such part, or
+/// one is named twice. A season or another part of a year is no month.
+fn doubted(date: Date, doubts: &[(Unit, Qualifier)]) -> Option<Date> {
+    let said = |part| {
+        let mut of_part = doubts.iter().filter(|(named, _)| *named == part);
+        match (of_part.next(), of_part.next()) {
+            (None, _) => Some(Qualifier::default()),
+            (Some(&(_, qualifier)), None) => Some(qualifier),
+            (Some(_), Some(_)) => None,
+        }
+    };
+    let on_field = |field: Option<DateField>, part| {
+        let qualifier = said(part)?;
+        match field {
+            Some(held) if part == Unit::Day || !is_season(&date) => Some(Some(
+                held.with_qualifier(merged(held.qualifier(), qualifier)),
+            )),
+            _ => (!qualifier.is_qualified()).then_some(field),
+        }
+    };
+    let year = date.year();
+    Date::new(
+        year.with_qualifier(merged(year.qualifier(), said(Unit::Year)?)),
+        on_field(date.month(), Unit::Month)?,
+        on_field(date.day(), Unit::Day)?,
+    )
+    .ok()
+}
+
+/// The reading of a date with `doubts` said of it, where each candidate is one
+/// date. An impossible one stays impossible (N14).
+fn doubt_reading(mut reading: Reading, doubts: &[(Unit, Qualifier)]) -> Option<Reading> {
+    for c in &mut reading {
+        match c.expr {
+            Expr::Date(date) => c.expr = Expr::Date(doubted(date, doubts)?),
+            Expr::Impossible => {}
+            Expr::Interval(_) | Expr::Set(..) | Expr::Value(_) => return None,
+        }
+        not_whole(c);
+    }
+    Some(reading)
+}
+
+/// The time of day that ends `tokens`, and what precedes it and its "at"
+/// (N21).
+fn split_time<'list, 'text>(
+    tokens: &'list [Token<'text>],
+    lang: &Lang,
+) -> Option<(&'list [Token<'text>], Option<Time>)> {
+    let (before, last) = last_word(tokens)?;
+    let Kind::Time(time) = last.kind else {
+        return None;
+    };
+    let day = last_word(before)
+        .filter(|(_, at)| lang.at_words.contains(&at.word()))
+        .map_or(before, |(day, _)| day);
+    Some((day, time))
+}
+
+/// The reading of a day at `time`, where each candidate is a complete day
+/// without a qualifier: nothing else has a time of day (A.4.3). A time core
+/// refuses makes it impossible, as a day core refuses does (N14).
+fn at_time(mut reading: Reading, time: Option<Time>) -> Option<Reading> {
+    for c in &mut reading {
+        c.expr = match (&c.expr, time) {
+            (Expr::Date(day), Some(known)) => {
+                Expr::Value(Edtf::DateTime(DateTime::new(*day, known).ok()?))
+            }
+            (Expr::Date(_), None) | (Expr::Impossible, _) => Expr::Impossible,
+            _ => return None,
+        };
+        not_whole(c);
+    }
+    Some(reading)
+}
+
+/// Match one date-ish expression that has no time of day.
+fn parse_timeless(
     tokens: &[Token<'_>],
     settled: Settled,
     lang: &Lang,
@@ -1021,7 +1146,10 @@ fn parse_in_era(
             }
             return Some(one(expr, notes));
         }
-        return parse_part(span, rest, era, settled, lang, in_range);
+        // A half or a quarter of a year is its own code (N7), and any other
+        // part of a shorter period is dropped (N1).
+        return parse_dated(core, era, settled, lang, in_range)
+            .or_else(|| parse_part(span, rest, era, settled, lang, in_range));
     }
 
     if let Some((hundreds, roman)) = century_words(&core_words, lang) {
@@ -1040,7 +1168,7 @@ fn parse_in_era(
 ///
 /// A part of one would be false precision, so the word is dropped and
 /// recorded (N1). A day and a season have no part (N7), and a half or a quarter
-/// of a year is a date of its own in ISO 8601-2 4.8.1, so none is dropped.
+/// of a year is a date of its own ([`grouping`]), so none is dropped.
 fn parse_part(
     span: Span,
     tokens: &[Token<'_>],
@@ -1052,14 +1180,14 @@ fn parse_part(
     let written = parse_edtf(tokens).filter(|_| era.is_none());
     let mut reading = written.or_else(|| parse_dated(tokens, era, settled, lang, in_range))?;
     let of_decade = tokens.iter().any(|token| decade_tok(token).is_some());
-    let drops_in_year = span.is_third() || of_decade;
+    let drops_in_year = span.sub_year_code().is_none() || of_decade;
     for c in &mut reading {
         let Expr::Date(d) = &c.expr else { return None };
         if d.day().is_some() || is_season(d) || (d.month().is_none() && !drops_in_year) {
             return None;
         }
         // The part word is not EDTF, so the text is not valid as typed.
-        c.notes.retain(|n| *n != Note::AlreadyValidEdtf);
+        not_whole(c);
     }
     Some(with_note(reading, Note::ModifierDropped))
 }
@@ -1099,8 +1227,8 @@ fn parse_dated(
     })
 }
 
-/// Match a decade, a month, a season or a date, its year in the era it has: no
-/// arm here knows of eras (N3).
+/// Match a decade, a month, a part of a year or a date, its year in the era it
+/// has: no arm here knows of eras (N3).
 fn parse_date(
     core: &[Token<'_>],
     settled: Settled,
@@ -1122,7 +1250,7 @@ fn parse_date(
         }
     }
 
-    match *few_words(core).as_slice() {
+    match *date_words(core, lang).as_slice() {
         [[t]] => {
             if let Some(y) = year_num(t) {
                 return Some(one(Expr::Date(date_y(y)?), Vec::new()));
@@ -1130,12 +1258,13 @@ fn parse_date(
             if let Some(d) = decade_tok(t) {
                 return decade_single(d, settled);
             }
-            // "January" → XXXX-01 (N9), "spring" → XXXX-21 (N7, N9).
+            // "January" → XXXX-01 (N9), "spring" → XXXX-21, "Q1" → XXXX-33
+            // (N7, N9).
             let named = table_value(t, lang.months)
                 .map(|month| (month, vec![Note::MissingYearMasked]))
                 .or_else(|| {
-                    let season = table_value(t, lang.seasons)?;
-                    Some((season, vec![Note::SeasonCode, Note::MissingYearMasked]))
+                    let part = grouping(t, lang)?;
+                    Some((part, vec![Note::SeasonCode, Note::MissingYearMasked]))
                 });
             if let Some((month, notes)) = named {
                 return Some(one(dated(masked_year()?, month, None)?, notes));
@@ -1144,21 +1273,22 @@ fn parse_date(
         }
         [word] => numeric_date(word, settled),
         [a, b] => {
-            // "spring 2001" / "весной 2001" / "2001 spring" (N7).
-            for (st, yt) in [(a, b), (b, a)] {
-                if let (Some(code), Some(y)) = (table_word(st, lang.seasons), year_of_word(yt)) {
+            // "spring 2001" / "весной 2001" / "2001 spring" / "first half 2001"
+            // (N7).
+            for (gt, yt) in [(a, b), (b, a)] {
+                if let (Some(code), Some(y)) = (grouping_word(gt, lang), year_of_word(yt)) {
                     return Some(one(dated(year_of(y)?, code, None)?, vec![Note::SeasonCode]));
                 }
             }
             // "June 1940" / "1940 June".
             for (mt, yt) in [(a, b), (b, a)] {
-                if let (Some(m), Some(y)) = (table_word(mt, lang.months), year_of_word(yt)) {
+                if let (Some(m), Some(y)) = (month_word(mt, lang), year_of_word(yt)) {
                     return Some(one(date_ym(y, m)?, Vec::new()));
                 }
             }
             // "January 12" / "12 January" → XXXX-01-12 (N9).
             for (mt, dt) in [(a, b), (b, a)] {
-                if let (Some(m), Some(d)) = (table_word(mt, lang.months), day_word(dt)) {
+                if let (Some(m), Some(d)) = (month_word(mt, lang), day_word(dt)) {
                     return Some(one(
                         dated(masked_year()?, m, Some(d))?,
                         vec![Note::MissingYearMasked],
@@ -1182,9 +1312,27 @@ fn parse_date(
     }
 }
 
-/// The words of `tokens`, one more than the longest arm reads at most.
+/// The words of `tokens`, one more than the longest arm reads at most: a
+/// day, "of", a month and a year.
 fn few_words<'list, 'text>(tokens: &'list [Token<'text>]) -> Vec<&'list [Token<'text>]> {
-    words(tokens).take(4).collect()
+    words(tokens).take(5).collect()
+}
+
+/// The words of a date, without the "of" between its first and what that is a
+/// part of: a day before its month ("12th of April 1985", N5), or a part of a
+/// year before its year ("the first half of 1940", N7).
+fn date_words<'list, 'text>(
+    tokens: &'list [Token<'text>],
+    lang: &Lang,
+) -> Vec<&'list [Token<'text>]> {
+    let mut found = few_words(tokens);
+    if let [part, [of], _, ..] = *found.as_slice() {
+        let has_whole = day_word(part).is_some() || grouping_word(part, lang).is_some();
+        if has_whole && lang.of_words.contains(&of.word()) {
+            found.remove(1);
+        }
+    }
+    found
 }
 
 /// Split a leading part word off the token list, then drop any noise between
@@ -1260,22 +1408,28 @@ fn parse_operand(
         return parse_range(tokens, settled, lang);
     };
     // A sign with nothing before it, or a part word alone, separates nothing
-    // ("-0500 June", "early -0500").
-    let dated = split_modifier(tokens, lang).map_or(tokens, |(_, rest)| rest);
-    if dated.iter().skip(1).all(|token| token.sign().is_none()) {
+    // ("-0500 June", "early -0500"). A part of a year is a name as a month is.
+    let named = first_word(tokens).is_some_and(|(first, _)| grouping(first, lang).is_some());
+    let dated = split_modifier(tokens, lang)
+        .filter(|_| !named)
+        .map_or(tokens, |(_, rest)| rest);
+    let mut signs = dated.iter().skip(1).filter_map(Token::sign).peekable();
+    if signs.peek().is_none() {
         return Ok(Some(signed));
     }
-    let ranged = parse_range(tokens, settled, lang)?;
-    Ok(ranged.map(|range| {
-        let mut all = Vec::new();
-        for (reading, role) in [(signed, "the year's sign"), (range, "a range separator")] {
-            for mut c in reading {
-                c.reading = format!("hyphen as {role}");
-                all.push(c);
-            }
+    let Some(range) = parse_range(tokens, settled, lang)? else {
+        // What is written as a sign is one; a joiner that joins nothing is
+        // refused.
+        return Ok(signs.all(|sign| sign == Sign::Apart).then_some(signed));
+    };
+    let mut all = Vec::new();
+    for (reading, role) in [(signed, "the year's sign"), (range, "a range separator")] {
+        for mut c in reading {
+            c.reading = format!("hyphen as {role}");
+            all.push(c);
         }
-        all
-    }))
+    }
+    Ok(Some(all))
 }
 
 /// The one way a construct reads its parts (N14, N16).
@@ -1304,9 +1458,7 @@ fn combine(
 ) -> Result<Option<Reading>, TooManyReadings> {
     let mut combos: Vec<(Option<NumericOrder>, Vec<Candidate>)> = vec![(None, Vec::new())];
     for mut part in parts.into_iter().map(distinct) {
-        for c in &mut part {
-            c.notes.retain(|n| *n != Note::AlreadyValidEdtf);
-        }
+        part.iter_mut().for_each(not_whole);
         // The last candidate takes each combination itself, so a list of
         // plain alternatives is not copied once per alternative.
         let Some(last) = part.pop() else { continue };
@@ -1513,17 +1665,20 @@ impl<'text> Shared<'text> {
         Some(spelled)
     }
 
-    /// Whether `item` and this one each end with a number that has a decade
-    /// suffix: one text reads one form one way, so "10-е" beside "11-е века" is
-    /// no decade.
-    fn has_form_of(&self, item: &[Token<'_>]) -> bool {
+    /// Whether `item` is read with what this one writes once before it is read
+    /// alone: it ends with a number whose decade suffix this one's has too, so
+    /// "10-е" beside "11-е века" is no decade, or with a part word, so "first
+    /// half" beside "second half of the 19th century" is no half of a year (N1,
+    /// N7).
+    fn has_form_of(&self, item: &[Token<'_>], lang: &Lang) -> bool {
+        let Some(last) = item.last() else {
+            return false;
+        };
         let number = self.said.iter().find_map(|said| match &said.head {
             Head::Decade(number) | Head::Ordinal(number) => Some(number),
             Head::Part(_) => None,
         });
-        number
-            .zip(item.last())
-            .is_some_and(|(said, last)| last.in_form_of(said).is_some())
+        number.is_some_and(|said| last.in_form_of(said).is_some()) || part_row(last, lang).is_some()
     }
 
     /// Whether an item takes the era `bc`: `item` is its text, and
@@ -1623,12 +1778,12 @@ fn is_number(token: &Token<'_>, lang: &Lang) -> bool {
     ) || century_ordinal(token, lang).is_some()
 }
 
-/// Whether `token` names a month or a season, or is a date in digits that has
-/// one and an era.
+/// Whether `token` names a month or a part of a year that is no part word, or
+/// is a date in digits that has a month and an era.
 fn has_month(token: &Token<'_>, lang: &Lang) -> bool {
     matches!(&token.kind, Kind::InEra { fields, bc: _, leads: _ } if fields.len() > 1)
         || table_value(token, lang.months).is_some()
-        || table_value(token, lang.seasons).is_some()
+        || token.meaning(lang.groupings, Stops::EndIgnored).is_some()
 }
 
 /// `item` with the era `bc` written after it, and the qualifiers around it
@@ -1654,12 +1809,16 @@ fn with_shared_era<'text>(
         }
     }
     let (core, mut q) = strip_qualifiers(&tokens, lang, EdgeMark::Expression);
-    if edtf(core).is_some() {
+    // The era is the year's, so it stands before what is said of the date's
+    // parts (N10).
+    let (date, _) = split_doubts(core);
+    if edtf(date).is_some() {
         return None;
     }
     // A symbol that a colliding code keeps is a prefix before a year of an era
     // ("~1914-21 BC", N13).
-    let cut = before_era(core, bc, lang);
+    let mut cut = before_era(date, bc, lang);
+    cut.extend_from_slice(core.get(date.len()..)?);
     let (spelled, prefix) = strip_qualifiers(&cut, lang, EdgeMark::Expression);
     merge(&mut q, prefix);
     Some((spelled.to_vec(), q))
@@ -1671,7 +1830,7 @@ fn with_shared_era<'text>(
 /// `read` reads an item without the qualifiers around it, which it is given
 /// too. An item is what it reads as alone, or with what the other writes after
 /// a word it shares, or in the shared era, whose readings are noted. What the
-/// other writes comes first where the item has the form of the number it is
+/// other writes comes first where the item has the form of the word it is
 /// written on. Before year one the era comes first: an item left after year zero
 /// would be a thousand years from what was written.
 fn read_beside<E>(
@@ -1689,7 +1848,7 @@ fn read_beside<E>(
         let spelled = of_period.as_deref();
         spelled.map_or(Ok(None), |text| read(text, q))
     };
-    let mut without_era = if shared.has_form_of(core) {
+    let mut without_era = if shared.has_form_of(core, lang) {
         read_of_period()?
     } else {
         None
@@ -1826,8 +1985,8 @@ fn open_expr(open: Open, operand: &Expr, q: Qualifier) -> Option<Expr> {
     }
 }
 
-/// Whether a date names a season, which has no predecessor or successor
-/// (ISO 8601-2 4.8.1 gives codes 21–24 no dates).
+/// Whether a date names a season or another part of a year, which has no
+/// predecessor or successor (N7).
 fn is_season(d: &Date) -> bool {
     d.month().and_then(DateField::value).is_some_and(|m| m > 12)
 }
@@ -2444,13 +2603,14 @@ fn endpoint_pair(
     let mut start_reading = endpoint(left, &said)?;
     // An endpoint is one date, so a mark on it is never an interval's.
     let (end_tokens, q) = strip_qualifiers(right, lang, EdgeMark::Expression);
-    if matches!(end_tokens, [year] if year.is_shortened()) {
+    let (end_date, doubts) = split_doubts(end_tokens);
+    if matches!(end_date, [year] if year.is_shortened()) {
         refuse_elision(&mut start_reading);
     }
     let end_reading = if let Some(alone) = end_alone {
         alone
-    } else if let Some((start, digits, year)) = elided(&start_reading, end_tokens) {
-        let end_year = date_y(year)?.qualified(q);
+    } else if let Some((start, digits, year)) = elided(&start_reading, end_date) {
+        let end_year = doubted(date_y(year)?, &doubts)?.qualified(q);
         // No grammar arm builds a day without a month, so a month-less
         // left endpoint is a bare year — no day check needed. A part word
         // stands before a year and never before a season (N7), so with one
@@ -2461,11 +2621,12 @@ fn endpoint_pair(
             let code = DateField::from_value(digits).ok()?;
             let (_, around) = strip_qualifiers(left, lang, EdgeMark::Expression);
             let stated = start.year().exact()?;
-            let season =
-                Date::new(start.year(), Some(code), None).map(|date| date.qualified(around));
+            let coded = Date::new(start.year(), Some(code), None).ok()?;
+            // A clause after the code is about the one date it then ends.
+            let season = doubted(coded.qualified(around), &doubts)?;
             return Some(Ok(vec![
                 Candidate::new(
-                    checked(season),
+                    Expr::Date(season),
                     format!("sub-year code {digits} ({})", season_name(digits)),
                     vec![Note::SeasonRangeCollision],
                 ),
@@ -2585,7 +2746,8 @@ fn distribute_year(dates: &mut [(&mut Expr, &mut Vec<Note>)]) -> Option<()> {
 /// A season divides one calendar year, so the one winter is an interval from
 /// that season of the first year to that of the second. Winter lies across the
 /// turn of the year in the northern hemisphere and summer in the southern, so
-/// both have the two readings; spring and autumn lie across it in neither.
+/// both have the two readings, and so have the northern winter and the
+/// southern summer; no other part of a year lies across it.
 /// Each side must name one year, the second the one after the first. `notes`
 /// are those of both sides, which both readings take.
 fn cross_year_season(start: Date, end: Date, notes: &[Note]) -> Option<Reading> {
@@ -2597,6 +2759,8 @@ fn cross_year_season(start: Date, end: Date, notes: &[Note]) -> Option<Reading> 
     let code = start.month()?.value()?;
     let name = match code {
         22 | 24 => season_name(code),
+        28 => "northern winter",
+        30 => "southern summer",
         _ => return None,
     };
     let (a, b) = (start.year().exact()?, end.year().exact()?);
@@ -2625,6 +2789,13 @@ fn cross_year_season(start: Date, end: Date, notes: &[Note]) -> Option<Reading> 
 
 // ---------------------------------------------------------------------------
 // Qualification and rendering
+
+/// What `one` and `other` say together.
+const fn merged(one: Qualifier, other: Qualifier) -> Qualifier {
+    let mut both = one;
+    merge(&mut both, other);
+    both
+}
 
 /// Fold a qualifier into an accumulating one.
 const fn merge(into: &mut Qualifier, q: Qualifier) {
@@ -2815,12 +2986,9 @@ pub(crate) fn run(input: &str, opts: Options) -> Outcome {
         else {
             return Ok(None);
         };
-        // Already-valid EDTF is noted only where the EDTF token is the whole
-        // input, with nothing stripped from around it (N18).
+        // Something was stripped from around it.
         if rest.len() < all.len() {
-            for c in &mut reading {
-                c.notes.retain(|n| *n != Note::AlreadyValidEdtf);
-            }
+            reading.iter_mut().for_each(not_whole);
         }
         Ok(Some(reading))
     });
