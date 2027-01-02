@@ -728,7 +728,7 @@ fn century(tokens: &[Token<'_>], lang: &Lang) -> Option<(u8, bool)> {
 /// The 19th century CE is 1800 to 1899 (ISO 8601-1 3.1.2.23: a century
 /// begins with a year divisible by 100), the 2nd BC is -0199 to -0100 and
 /// the 1st BC is -0099 to 0000 (year 0 exists; N2/N3).
-fn year_of_century(hundreds: u8, bc: bool, first: i64, last: i64) -> Option<Expr> {
+fn year_of_period(hundreds: u8, bc: bool, first: i64, last: i64) -> Option<Expr> {
     let start = if bc {
         i64::from(hundreds).checked_mul(-100)?.checked_sub(99)?
     } else {
@@ -744,7 +744,7 @@ fn year_of_century(hundreds: u8, bc: bool, first: i64, last: i64) -> Option<Expr
 fn century_expr(hundreds: u8, bc: bool) -> Option<(Expr, Vec<Note>)> {
     let Some(mask) = century_date(hundreds, bc) else {
         return Some((
-            year_of_century(hundreds, bc, 0, 99)?,
+            year_of_period(hundreds, bc, 0, 99)?,
             vec![Note::AstronomicalYear, Note::BcCentury],
         ));
     };
@@ -755,7 +755,7 @@ fn century_expr(hundreds: u8, bc: bool) -> Option<(Expr, Vec<Note>)> {
     Some((Expr::Date(mask), notes))
 }
 
-/// Early/mid/late/half of a century as a decade-rounded one-of range (N1).
+/// A part of a century as the one-of range of its years (N1).
 fn century_part_expr(span: Span, hundreds: u8, bc: bool) -> Option<(Expr, Vec<Note>)> {
     let (first, last) = match span {
         Span::Early => (0, 29),
@@ -763,12 +763,16 @@ fn century_part_expr(span: Span, hundreds: u8, bc: bool) -> Option<(Expr, Vec<No
         Span::Late => (70, 99),
         Span::FirstHalf => (0, 49),
         Span::SecondHalf => (50, 99),
+        Span::FirstQuarter => (0, 24),
+        Span::SecondQuarter => (25, 49),
+        Span::ThirdQuarter => (50, 74),
+        Span::FourthQuarter => (75, 99),
     };
     let mut notes = vec![Note::CenturyPart];
     if bc {
         notes.push(Note::AstronomicalYear);
     }
-    Some((year_of_century(hundreds, bc, first, last)?, notes))
+    Some((year_of_period(hundreds, bc, first, last)?, notes))
 }
 
 // ---------------------------------------------------------------------------
@@ -966,19 +970,25 @@ fn parse_single(
     // inside a phrase alike (N18). A colliding sub-year token is no EDTF
     // token: it is the range grammar's question (N13). The as-typed note is
     // kept only where the word is the whole input (`combine`, `run`).
-    if let Some(written) = edtf(tokens) {
-        let note = if written.folded {
-            Note::EdtfLettersNormalized
-        } else {
-            Note::AlreadyValidEdtf
-        };
-        return Some(one(Expr::from(written.value.clone()), vec![note]));
+    if let Some(reading) = parse_edtf(tokens) {
+        return Some(reading);
     }
 
     // An era phrase after what is no year ("xix век до н. э.").
     let (era, before_era) =
         split_era(tokens, lang).map_or((None, tokens), |(bc, rest)| (Some(bc), rest));
     parse_in_era(before_era, era, settled, lang, in_range)
+}
+
+/// The value `tokens` are as EDTF, if they are (N18).
+fn parse_edtf(tokens: &[Token<'_>]) -> Option<Reading> {
+    let written = edtf(tokens)?;
+    let note = if written.folded {
+        Note::EdtfLettersNormalized
+    } else {
+        Note::AlreadyValidEdtf
+    };
+    Some(one(Expr::from(written.value.clone()), vec![note]))
 }
 
 /// Match one date-ish expression in prose, in the era written after it (`era`:
@@ -995,17 +1005,9 @@ fn parse_in_era(
     let core_words = few_words(core);
     let bc = era == Some(true);
 
-    // Part-of-century / decade modifier, spaced or attached ("mid-1930s").
+    // A part of a century or of a shorter period, its word spaced or attached
+    // ("mid-1930s").
     if let Some((span, rest)) = split_modifier(core, lang) {
-        if era.is_none() {
-            if let [t] = rest {
-                if let Some(d) = decade_tok(t) {
-                    // Sub-decade parts would be false precision: the modifier
-                    // is dropped and recorded (N1).
-                    return Some(with_note(decade_single(d, settled)?, Note::ModifierDropped));
-                }
-            }
-        }
         if let Some((hundreds, roman)) = century(rest, lang) {
             let (expr, mut notes) = if in_range {
                 let (e, mut ns) = century_expr(hundreds, bc)?;
@@ -1019,7 +1021,7 @@ fn parse_in_era(
             }
             return Some(one(expr, notes));
         }
-        return None;
+        return parse_part(span, rest, era, settled, lang, in_range);
     }
 
     if let Some((hundreds, roman)) = century_words(&core_words, lang) {
@@ -1030,7 +1032,47 @@ fn parse_in_era(
         return Some(one(expr, notes));
     }
 
-    // Any other era is a date's (N3).
+    parse_dated(core, era, settled, lang, in_range)
+}
+
+/// Match the decade, the year or the month that the part word of `span` stands
+/// before.
+///
+/// A part of one would be false precision, so the word is dropped and
+/// recorded (N1). A day and a season have no part (N7), and a half or a quarter
+/// of a year is a date of its own in ISO 8601-2 4.8.1, so none is dropped.
+fn parse_part(
+    span: Span,
+    tokens: &[Token<'_>],
+    era: Option<bool>,
+    settled: Settled,
+    lang: &Lang,
+    in_range: bool,
+) -> Option<Reading> {
+    let written = parse_edtf(tokens).filter(|_| era.is_none());
+    let mut reading = written.or_else(|| parse_dated(tokens, era, settled, lang, in_range))?;
+    let of_decade = tokens.iter().any(|token| decade_tok(token).is_some());
+    let drops_in_year = span.is_third() || of_decade;
+    for c in &mut reading {
+        let Expr::Date(d) = &c.expr else { return None };
+        if d.day().is_some() || is_season(d) || (d.month().is_none() && !drops_in_year) {
+            return None;
+        }
+        // The part word is not EDTF, so the text is not valid as typed.
+        c.notes.retain(|n| *n != Note::AlreadyValidEdtf);
+    }
+    Some(with_note(reading, Note::ModifierDropped))
+}
+
+/// Match a decade, a month, a season or a date, `era` the era of its year
+/// (N3).
+fn parse_dated(
+    core: &[Token<'_>],
+    era: Option<bool>,
+    settled: Settled,
+    lang: &Lang,
+    in_range: bool,
+) -> Option<Reading> {
     let dated;
     let date = match era {
         Some(after) => {
@@ -1145,8 +1187,8 @@ fn few_words<'list, 'text>(tokens: &'list [Token<'text>]) -> Vec<&'list [Token<'
     words(tokens).take(4).collect()
 }
 
-/// Split a leading part-of-century modifier phrase off the token list, then
-/// drop any noise between it and the rest ("first half OF THE 19th century").
+/// Split a leading part word off the token list, then drop any noise between
+/// it and the rest ("first half OF THE 19th century").
 fn split_modifier<'list, 'text>(
     tokens: &'list [Token<'text>],
     lang: &Lang,
@@ -1217,8 +1259,10 @@ fn parse_operand(
     let Some(signed) = parse_single(tokens, settled, lang, false) else {
         return parse_range(tokens, settled, lang);
     };
-    // A sign with nothing before it separates nothing ("-0500 June").
-    if tokens.iter().skip(1).all(|token| token.sign().is_none()) {
+    // A sign with nothing before it, or a part word alone, separates nothing
+    // ("-0500 June", "early -0500").
+    let dated = split_modifier(tokens, lang).map_or(tokens, |(_, rest)| rest);
+    if dated.iter().skip(1).all(|token| token.sign().is_none()) {
         return Ok(Some(signed));
     }
     let ranged = parse_range(tokens, settled, lang)?;
@@ -1305,63 +1349,135 @@ fn combine(
 // ---------------------------------------------------------------------------
 // What a range or a list writes once
 
+/// A word that the items of a range or a list share, where one alone writes what
+/// follows it.
+enum Head<'text> {
+    /// A part word, by its table row ("second half").
+    Part(&'static [&'static str]),
+    /// A decade that its century follows ("90-е" of "90-е годы XX века", N6).
+    Decade(Token<'text>),
+    /// An ordinal that its century word follows.
+    Ordinal(Token<'text>),
+}
+
+impl<'text> Head<'text> {
+    /// `word`, which ends another item, as it is where what follows this head
+    /// follows it too; nothing where it is no word of that kind.
+    ///
+    /// "first" beside "second half" leaves out "half", and is no ordinal. A
+    /// number with a decade suffix is read as the one beside it is, where that
+    /// has one in any case: "80-х" beside "90-е годы XX века" is a decade of
+    /// that century, and "10-х" beside "11-е века" an ordinal.
+    fn taken_by(&self, word: &Token<'text>, lang: &Lang) -> Option<Token<'text>> {
+        match self {
+            Self::Part(said) => {
+                let mut rows = lang.modifiers.iter().map(|part| part.0);
+                let row = rows.find(|row| {
+                    let shortened = matches!(row, [head, tail @ ..] if !tail.is_empty()
+                        && said.ends_with(tail)
+                        && word.is(head, Stops::EndIgnored));
+                    shortened || word.is_row(row, Stops::EndIgnored)
+                })?;
+                Some(Token::new(Kind::Phrase(row), word.typed))
+            }
+            Self::Decade(decade) => word.in_form_of(decade),
+            Self::Ordinal(ordinal) => {
+                let number = word.in_form_of(ordinal).unwrap_or_else(|| word.clone());
+                century_ordinal(&number, lang).map(|_| number)
+            }
+        }
+    }
+}
+
+/// What an item writes once, for every item that ends with a word like `head`.
+struct Said<'text> {
+    /// The word it is written after.
+    head: Head<'text>,
+    /// What follows that word, up to the last number, name or century word.
+    after: Vec<Token<'text>>,
+}
+
+/// What `item`, which is no range, writes after each word that another item may
+/// share with it (N1, N2, N6), the first of them first: after a part word, its
+/// whole period.
+fn said_by<'text>(item: &[Token<'text>], lang: &Lang) -> Vec<Said<'text>> {
+    let named = |token: &Token<'_>| is_number(token, lang) || has_month(token, lang);
+    let is_century = |token: &Token<'_>| lang.century_words.contains(&token.word());
+    let Some(end) = item
+        .iter()
+        .rposition(|token| named(token) || is_century(token))
+    else {
+        return Vec::new();
+    };
+    let whole = item.get(..=end).unwrap_or_default();
+    let written = |head: Head<'text>, after: &[Token<'text>]| Said {
+        head,
+        after: after.to_vec(),
+    };
+    // A part word after a number or a name does not open the item.
+    let opening = whole.iter().take_while(|token| !named(token));
+    let part = opening.enumerate().find_map(|(at, token)| {
+        let row = part_row(token, lang)?;
+        let after = whole.get(at.checked_add(1)?..)?;
+        let from = after.iter().position(|next| !next.is_hyphen())?;
+        Some(written(Head::Part(row), after.get(from..)?))
+    });
+    let mut said: Vec<Said<'text>> = part.into_iter().collect();
+    let numbers = whole.iter().rposition(|token| is_number(token, lang));
+    let Some((before, [number, rest @ ..])) = numbers.and_then(|at| whole.split_at_checked(at))
+    else {
+        return said;
+    };
+    let follows = rest.iter().find(|token| !token.is_blank());
+    if !follows.is_some_and(is_century) {
+        return said;
+    }
+    let marker = |token: &Token<'_>| lang.noise_trailing.contains(&token.word());
+    let decade = before
+        .iter()
+        .rposition(|token| !token.is_blank() && !marker(token))
+        .and_then(|at| whole.get(at..)?.split_first())
+        .filter(|(token, _)| matches!(decade_tok(token), Some(DecadeParse::Bare(_))));
+    said.extend(decade.map(|(token, after)| written(Head::Decade(token.clone()), after)));
+    said.push(written(Head::Ordinal(number.clone()), rest));
+    said
+}
+
 /// What one end of a range or of a list says for the items beside it
-/// that do not say it themselves (N2, N20).
-#[derive(Clone, Copy, Default)]
-struct Shared<'list, 'text> {
+/// that do not say it themselves (N1, N2, N6, N20).
+#[derive(Default)]
+struct Shared<'text> {
     /// Its era: whether it is BC.
     era: Option<bool>,
-    /// Its ordinal and its century word.
-    century: Option<[&'list Token<'text>; 2]>,
-    /// The decade before that ordinal, and what follows it: " годы XX века" of
-    /// "90-е годы XX века" (N6).
-    decade: Option<(&'list Token<'text>, &'list [Token<'text>])>,
-    /// The part of a century that stands before its ordinal ("second half").
-    part: Option<&'static [&'static str]>,
+    /// What it writes once after a word that the other items share.
+    said: Vec<Said<'text>>,
     /// Whether it has a month, so that a bare number beside it may be a day.
     has_month: bool,
 }
 
-impl<'list, 'text> Shared<'list, 'text> {
+impl<'text> Shared<'text> {
     /// What `last`, the end of a range or the last side of a list, says
     /// for the items before it.
     ///
-    /// That is what is written after its last number, or beside it: in "490 BC
-    /// to 480" the era is that of 490 alone.
-    fn after(last: &'list [Token<'text>], lang: &Lang) -> Self {
-        let mut shared = Self {
-            has_month: last.iter().any(|token| has_month(token, lang)),
-            ..Self::default()
-        };
+    /// Its era is what is written after its last number, or beside it: in "490
+    /// BC to 480" the era is that of 490 alone.
+    fn after(last: &[Token<'text>], lang: &Lang) -> Self {
         let numbers = last.iter().rposition(|token| is_number(token, lang));
-        let Some((before, [number, rest @ ..])) = numbers.and_then(|at| last.split_at_checked(at))
-        else {
-            return shared;
-        };
-        let after_number = || rest.iter().find_map(|token| era_of(token, lang));
-        shared.era = number.era().or_else(after_number).map(|era| era.bc);
-        shared.century = rest
-            .iter()
-            .find(|token| !token.is_blank())
-            .filter(|word| lang.century_words.contains(&word.word()))
-            .map(|word| [number, word]);
-        let marker = |token: &Token<'_>| lang.noise_trailing.contains(&token.word());
-        let decade = before
-            .iter()
-            .rposition(|token| !token.is_blank() && !marker(token))
-            .and_then(|at| last.get(at..)?.split_first())
-            .filter(|(token, _)| matches!(decade_tok(token), Some(DecadeParse::Bare(_))));
-        shared.decade = decade.filter(|_| shared.century.is_some());
-        shared.part = before.iter().rev().find_map(|token| {
-            let mut rows = lang.modifiers.iter().map(|part| part.0);
-            rows.find(|row| token.is_row(row, Stops::EndIgnored))
+        let ending = numbers.and_then(|at| last.get(at..)?.split_first());
+        let stated = ending.and_then(|(number, rest)| {
+            let after_number = || rest.iter().find_map(|token| era_of(token, lang));
+            number.era().or_else(after_number)
         });
-        shared
+        Self {
+            era: stated.map(|era| era.bc),
+            said: said_by(last, lang),
+            has_month: last.iter().any(|token| has_month(token, lang)),
+        }
     }
 
     /// What `first`, the start of a range or the first side of a list,
     /// says for the items after it: the era that opens it ("AD 50 or 60").
-    fn before(first: &'list [Token<'text>], lang: &Lang) -> Self {
+    fn before(first: &[Token<'text>], lang: &Lang) -> Self {
         let opening = first
             .iter()
             .find(|token| is_number(token, lang) || has_month(token, lang));
@@ -1375,49 +1491,24 @@ impl<'list, 'text> Shared<'list, 'text> {
         }
     }
 
-    /// `item` with the century word written on the ordinal that ends it, and
-    /// with the ordinal too where it ends with a part of a century beside
-    /// another part ("early" beside "mid 19th century"): what it says of a
-    /// century, spelled out (N1, N2). Nothing where it ends with neither.
-    ///
-    /// "first" beside "second half" leaves out "half", and is no ordinal. A
-    /// number with a decade suffix is read as the last is, where that has one
-    /// in any case: "80-х" beside "90-е годы XX века" is a decade of that
-    /// century, and "10-х" beside "11-е века" an ordinal.
-    fn with_century(&self, item: &[Token<'text>], lang: &Lang) -> Option<Vec<Token<'text>>> {
-        let [ordinal, word] = self.century?;
+    /// `item` with what is written once after the word it ends with: "early"
+    /// beside "mid 19th century" is "early 19th century", and "18th" beside
+    /// "19th century" is "18th century" (N1, N2, N6). Nothing where it ends with
+    /// no such word.
+    fn with_period(&self, item: &[Token<'text>], lang: &Lang) -> Option<Vec<Token<'text>>> {
         // "xxxx" is EDTF's year before it is the numeral 40 (N18).
         if edtf(item).is_some() {
             return None;
         }
         let before_own_era = split_era(item, lang).map_or(item, |(_, rest)| rest);
         let (last, rest) = before_own_era.split_last()?;
+        let (head, after) = self
+            .said
+            .iter()
+            .find_map(|said| Some((said.head.taken_by(last, lang)?, &said.after)))?;
         let mut spelled = rest.to_vec();
-        if let Some((decade, century)) = self.decade {
-            if let Some(like) = last.in_form_of(decade) {
-                spelled.push(like);
-                spelled.extend_from_slice(century);
-                return Some(spelled);
-            }
-        }
-        let part = self.part.and_then(|said| {
-            lang.modifiers.iter().map(|part| part.0).find(|row| {
-                let shortened = matches!(row, [head, tail @ ..] if !tail.is_empty()
-                    && said.ends_with(tail)
-                    && last.is(head, Stops::EndIgnored));
-                shortened || last.is_row(row, Stops::EndIgnored)
-            })
-        });
-        let blank = Token::new(Kind::Space, "");
-        if let Some(row) = part {
-            let whole = Token::new(Kind::Phrase(row), last.typed);
-            spelled.extend([whole, blank.clone(), ordinal.clone()]);
-        } else {
-            let number = last.in_form_of(ordinal).unwrap_or_else(|| last.clone());
-            century_ordinal(&number, lang)?;
-            spelled.push(number);
-        }
-        spelled.extend([blank, word.clone()]);
+        spelled.extend([head, Token::new(Kind::Space, "")]);
+        spelled.extend_from_slice(after);
         spelled.extend_from_slice(item.get(before_own_era.len()..)?);
         Some(spelled)
     }
@@ -1426,9 +1517,12 @@ impl<'list, 'text> Shared<'list, 'text> {
     /// suffix: one text reads one form one way, so "10-е" beside "11-е века" is
     /// no decade.
     fn has_form_of(&self, item: &[Token<'_>]) -> bool {
-        let decade = self.decade.map(|(decade, _)| decade);
-        let form = decade.or_else(|| self.century.map(|[ordinal, _]| ordinal));
-        form.zip(item.last())
+        let number = self.said.iter().find_map(|said| match &said.head {
+            Head::Decade(number) | Head::Ordinal(number) => Some(number),
+            Head::Part(_) => None,
+        });
+        number
+            .zip(item.last())
             .is_some_and(|(said, last)| last.in_form_of(said).is_some())
     }
 
@@ -1446,6 +1540,63 @@ impl<'list, 'text> Shared<'list, 'text> {
         }
         !(self.has_month && matches!(item, [number] if day_num(number).is_some()))
     }
+}
+
+/// The text whose words the sides before `last`, the last side of a list,
+/// share: `last` itself, or the start of the range it is, spelled out beside its
+/// end. In "early or mid 19th to 20th century" it is "mid 19th century".
+///
+/// Nothing where several hyphens each cut a range, which start with no one text.
+/// A before/after phrase opens a range first, as [`parse_open`] has it.
+fn list_end<'text>(
+    last: &[Token<'text>],
+    settled: Settled,
+    lang: &Lang,
+) -> Option<Vec<Token<'text>>> {
+    let (stated, _) = strip_qualifiers(last, lang, EdgeMark::Expression);
+    let bounded = trailing_row(stated, lang.open_postfixes, Stops::EndIgnored)
+        .map_or(stated, |(_, before)| before);
+    let operand = leading_row(bounded, lang.open_phrases).map(|(_, rest)| rest);
+    for text in operand.into_iter().chain([bounded]) {
+        let (core, _) = strip_qualifiers(text, lang, EdgeMark::Expression);
+        if parse_single(core, settled, lang, false).is_some() {
+            break;
+        }
+        let ends = range_ends(core, settled, lang);
+        if let [[start, end], others @ ..] = ends.as_slice() {
+            let (bare, _) = strip_qualifiers(start, lang, EdgeMark::Expression);
+            let spelled = Shared::after(end, lang).with_period(bare, lang);
+            return others
+                .is_empty()
+                .then(|| spelled.unwrap_or_else(|| bare.to_vec()));
+        }
+    }
+    Some(last.to_vec())
+}
+
+/// The two ends of each range `tokens` are, as [`parse_range`] cuts them: one
+/// at a range word, or one at each hyphen that cuts one.
+fn range_ends<'list, 'text>(
+    tokens: &'list [Token<'text>],
+    settled: Settled,
+    lang: &Lang,
+) -> Vec<[&'list [Token<'text>]; 2]> {
+    let reads =
+        |&[left, right]: &[&[Token<'_>]; 2]| endpoint_pair(left, right, settled, lang).is_some();
+    let in_words = lang
+        .range_pairs
+        .iter()
+        .find_map(|&(lead, sep)| sides_of_word(tokens, lead, sep).find(reads));
+    in_words.map_or_else(
+        || sides_of_hyphens(tokens).filter(reads).collect(),
+        |ends| vec![ends],
+    )
+}
+
+/// The table row of the part word `token` is.
+fn part_row(token: &Token<'_>, lang: &Lang) -> Option<&'static [&'static str]> {
+    let mut rows = lang.modifiers.iter().map(|part| part.0);
+    rows.find(|row| token.is_row(row, Stops::EndIgnored))
 }
 
 /// Whether `token` is an era, or a year with one beside it.
@@ -1518,28 +1669,28 @@ fn with_shared_era<'text>(
 /// they write once for it too is read as if it were written on it (N2, N20).
 ///
 /// `read` reads an item without the qualifiers around it, which it is given
-/// too. An item is what it reads as alone, or with the century word, or in the
-/// shared era, whose readings are noted. The century word comes first where the
-/// item has the form of the one it is written on. Before year one the era comes
-/// first: an item left after year zero would be a thousand years from what was
-/// written.
+/// too. An item is what it reads as alone, or with what the other writes after
+/// a word it shares, or in the shared era, whose readings are noted. What the
+/// other writes comes first where the item has the form of the number it is
+/// written on. Before year one the era comes first: an item left after year zero
+/// would be a thousand years from what was written.
 fn read_beside<E>(
     item: &[Token<'_>],
-    shared: &Shared<'_, '_>,
+    shared: &Shared<'_>,
     lang: &Lang,
     read: impl Fn(&[Token<'_>], Qualifier) -> Result<Option<Reading>, E>,
 ) -> Result<Option<Reading>, E> {
-    if shared.era.is_none() && shared.century.is_none() {
+    if shared.era.is_none() && shared.said.is_empty() {
         return read_expression(item, lang, &read);
     }
     let (core, q) = strip_qualifiers(item, lang, EdgeMark::Expression);
-    let of_century = shared.with_century(core, lang);
-    let read_of_century = || {
-        let spelled = of_century.as_deref();
+    let of_period = shared.with_period(core, lang);
+    let read_of_period = || {
+        let spelled = of_period.as_deref();
         spelled.map_or(Ok(None), |text| read(text, q))
     };
     let mut without_era = if shared.has_form_of(core) {
-        read_of_century()?
+        read_of_period()?
     } else {
         None
     };
@@ -1547,13 +1698,13 @@ fn read_beside<E>(
         without_era = read_expression(item, lang, &read)?;
     }
     if without_era.is_none() {
-        without_era = read_of_century()?;
+        without_era = read_of_period()?;
     }
     let takes = |&bc: &bool| shared.era_is_of(bc, core, without_era.as_deref());
     let Some(bc) = shared.era.filter(takes) else {
         return Ok(without_era);
     };
-    for text in of_century.as_deref().into_iter().chain([item]) {
+    for text in of_period.as_deref().into_iter().chain([item]) {
         let Some((spelled, mut marks)) = with_shared_era(text, bc, lang) else {
             continue;
         };
@@ -1844,7 +1995,10 @@ fn parse_sides(
     outer: Qualifier,
 ) -> Result<Option<Reading>, TooManyReadings> {
     let opened = Shared::before(opening, lang);
-    let closed = Shared::after(closing, lang);
+    let closed = Shared {
+        said: list_end(closing, settled, lang).map_or_else(Vec::new, |text| said_by(&text, lang)),
+        ..Shared::after(closing, lang)
+    };
     // An era after the last side speaks for those before it, and one
     // that opens the list for those it leaves.
     let between = Shared {
@@ -2117,20 +2271,42 @@ fn range_in_words(
     settled: Settled,
     lang: &Lang,
 ) -> Option<Result<Reading, TooManyReadings>> {
-    let inner = if let Some(word) = lead {
-        let (first, rest) = first_word(tokens)?;
-        first.is(word, Stops::Kept).then_some(rest)?
-    } else {
-        tokens
-    };
-    sides(inner, |t| t.is(sep, Stops::Kept))
+    sides_of_word(tokens, lead, sep)
         .find_map(|[left, right]| endpoint_pair(left, right, settled, lang))
+}
+
+/// What stands on each side of every `sep` in `tokens`, after `lead` where a
+/// range has one; nothing where `lead` is missing.
+fn sides_of_word<'list, 'text>(
+    tokens: &'list [Token<'text>],
+    lead: Option<&str>,
+    sep: &str,
+) -> impl Iterator<Item = [&'list [Token<'text>]; 2]> {
+    let inner = lead.map_or(Some(tokens), |word| {
+        let (first, rest) = first_word(tokens)?;
+        first.is(word, Stops::Kept).then_some(rest)
+    });
+    inner
+        .into_iter()
+        .flat_map(move |text| sides(text, move |t| t.is(sep, Stops::Kept)))
+}
+
+/// What stands on each side of every hyphen in `tokens` that is a token of its
+/// own.
+fn sides_of_hyphens<'list, 'text>(
+    tokens: &'list [Token<'text>],
+) -> impl Iterator<Item = [&'list [Token<'text>]; 2]> {
+    (0..tokens.len()).filter_map(|at| {
+        let (left, from) = tokens.split_at_checked(at)?;
+        let (hyphen, right) = from.split_first()?;
+        hyphen.is_hyphen().then_some([left, right])
+    })
 }
 
 /// Two-sided ranges: "from X to Y", "с X по Y", "X to Y", "X-Y".
 ///
-/// The range words are tried first ([`range_in_words`]). Failing that, every hyphen
-/// token is tried: a hyphen inside a date unit or a number's suffix is part
+/// The range words are tried first ([`range_in_words`]). Failing that, every
+/// hyphen token is tried: a hyphen inside a date unit or a number's suffix is part
 /// of that token (N4). One split that reads gives its readings; several give
 /// every split's readings, left to right (N14).
 fn parse_range(
@@ -2145,16 +2321,8 @@ fn parse_range(
     if in_words.is_some() {
         return in_words.transpose();
     }
-    let splits: Vec<Reading> = tokens
-        .iter()
-        .enumerate()
-        .filter(|(_, t)| t.is_hyphen())
-        .filter_map(|(at, _)| {
-            let (left, [_, right @ ..]) = tokens.split_at_checked(at)? else {
-                return None;
-            };
-            endpoint_pair(left, right, settled, lang)
-        })
+    let splits: Vec<Reading> = sides_of_hyphens(tokens)
+        .filter_map(|[left, right]| endpoint_pair(left, right, settled, lang))
         .collect::<Result<_, _>>()?;
     if splits.is_empty() {
         return Ok(None);
@@ -2260,7 +2428,7 @@ fn endpoint_pair(
     settled: Settled,
     lang: &Lang,
 ) -> Option<Result<Reading, TooManyReadings>> {
-    let endpoint = |text, shared: &Shared<'_, '_>| {
+    let endpoint = |text, shared: &Shared<'_>| {
         let Ok(reading) = read_beside(text, shared, lang, |inner, q| {
             let date = parse_single(inner, settled, lang, true);
             Ok::<_, Infallible>(date.and_then(|reading| qualify_reading(reading, q)))
@@ -2284,8 +2452,12 @@ fn endpoint_pair(
     } else if let Some((start, digits, year)) = elided(&start_reading, end_tokens) {
         let end_year = date_y(year)?.qualified(q);
         // No grammar arm builds a day without a month, so a month-less
-        // left endpoint is a bare year — no day check needed.
-        if (21..=41).contains(&digits) && start.month().is_none() {
+        // left endpoint is a bare year — no day check needed. A part word
+        // stands before a year and never before a season (N7), so with one
+        // the number is no sub-year code.
+        let has_part = |c: &Candidate| c.notes.contains(&Note::ModifierDropped);
+        let bare = start.month().is_none() && !start_reading.iter().any(has_part);
+        if (21..=41).contains(&digits) && bare {
             let code = DateField::from_value(digits).ok()?;
             let (_, around) = strip_qualifiers(left, lang, EdgeMark::Expression);
             let stated = start.year().exact()?;

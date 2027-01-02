@@ -77,44 +77,62 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
 
 ## 3. Decisions
 
-- **N1 — early/mid/late and halves of centuries:** ISO 8601-2 is silent on
-  prose; python-edtf silently *discards* these modifiers ("1857-mid 1860s" →
-  `1857/186X` in its own tests). We map standalone part-of-century phrases to
-  decade-rounded spans of years: for the century starting `s` (N2),
+- **N1 — parts of a century:** ISO 8601-2 is silent on prose; python-edtf
+  silently *discards* these modifiers ("1857-mid 1860s" → `1857/186X` in its
+  own tests). We map standalone part-of-century phrases to spans of years:
+  for the century starting `s` (N2),
   **early** = `s..s+29`, **mid** = `s+30..s+69`, **late** = `s+70..s+99`,
-  **first half** = `s..s+49`, **second half** = `s+50..s+99`. The phrase
+  **first half** = `s..s+49`, **second half** = `s+50..s+99`, and the
+  **quarters** = `s..s+24`, `s+25..s+49`, `s+50..s+74` and `s+75..s+99`.
+  The English wordings (#684): "beginning of" and "start of" are early,
+  "middle of" is mid and "end of" is late; a half and a quarter take their
+  ordinal in words or in digits ("1st half of", "3rd quarter of"), and "last
+  quarter" is the fourth. "of" and "the" may be left out. The phrase
   names one year somewhere in the span, so the output is ISO's one-of set
   over a range (ISO 8601-2 6.2, 6.3 c), not a period: "early 19th century"
   → `[1800..1829]` (`CenturyPart`). An interval `1800/1829` would say
   something began sometime in 1800 and ended sometime in 1829 (A.4.4); the
   repository already reads "19th century" as "some year during" (`18XX`,
-  9.2.2), and a part reads the same way. Thirds and halves each partition
-  the century exactly (property-tested). BC centuries take their parts
-  chronologically: "late 2nd century BC" → `[-0129..-0100]`. Scope limits,
-  each recorded with `Note::ModifierDropped`: on **decades** ("early
-  1930s") the modifier is dropped — sub-decade thirds would be false
-  precision; and inside **range endpoints** ("конец XIX - начало XX века") a
+  9.2.2), and a part reads the same way. Thirds, halves and quarters each
+  partition the century exactly (property-tested). BC centuries take their
+  parts chronologically: "late 2nd century BC" → `[-0129..-0100]`. Scope
+  limits, each recorded with `Note::ModifierDropped`: on **decades** ("early
+  1930s") and **months** ("early June 1940", "first half of June 1940" →
+  `1940-06`) the part word is dropped, and on **years** a third is ("early
+  1850", "mid-1850" → `1850`) — a third of a decade in years, of a year in
+  months or any part of a month in days would be a precision the prose does
+  not state. A half or a quarter of a year is not dropped, since ISO 8601-2
+  4.8.1 names each exactly (33 to 36, 40 and 41): "the first half of 1939" and
+  "fourth quarter of 1940" are refused. A day, a season (N7) and a period have
+  no part, so "early 12 June 1940" and "early spring 1940" are refused. And
+  inside **range endpoints** ("конец XIX - начало XX века") a
   century modifier collapses to the whole century, because a range end is
   a "sometime in" date (A.4.4) and a part's edge would state a year the
   prose never gave. **A shortened text reads as its spelled-out form reads**:
   "late 19th to early 20th century" is what "late 19th century to early 20th
   century" is, `18XX/19XX`, and "early to mid 19th century" is `18XX/18XX`
-  (N2 says which word is whose). Recorded so it is not re-proposed: a part
-  kept as an interval's end (`1870/1929`) says that the period began in 1870.
-  A **qualified part keeps its part**: it is the same set
-  with the qualifier on both ends of the range, by N10's rule that a
-  qualifier scoping the whole phrase goes to every dated end. "circa early
-  19th century" → `[1800~..1829~]`, "early 19th century?" →
-  `[1800?..1829?]`, and before year zero "circa early 2nd century BC" →
-  `[-0199~..-0170~]`. The 1st century BC, which N2 writes as a set, takes
-  one the same way: "circa 1st century BC" → `[-0099~..0000~]`. A whole
-  century that has a mask keeps it, qualified or not (`18XX~`).
-  Recorded so it is not re-proposed: the century's mask for a qualified
-  part is true and says less than the prose; an interval (`1800~/1829~`)
-  states a period that began and ended, where the prose names one year in
-  the part; and the qualifier on one end, or after the set, is no form of
-  this, since a set carries no qualifier and a phrase's goes on every
-  dated end (N10).
+  (N2 says which word is whose). Over a shorter period the first part word
+  takes all that follows the second: "mid to late 1850s" is "mid 1850s to late
+  1850s", `185X/185X`, and "early or mid June 1940" is `1940-06`. Where the
+  last item of a list is a range, its start says what the part is of: "early or
+  mid 19th to 20th century" is `[1800..1829,18XX/19XX]`. An ordinal and a decade
+  take their century from that start too. Recorded so it is not re-proposed: a
+  part kept as an interval's end (`1870/1929`) says that the period began in
+  1870. A **qualified part keeps its part**: it is the same set with the
+  qualifier on both ends of the range, by N10's rule that a qualifier scoping
+  the whole phrase goes to every dated end. "circa early 19th century" →
+  `[1800~..1829~]`, "early 19th century?" → `[1800?..1829?]`, and before year
+  zero "circa early 2nd century BC" → `[-0199~..-0170~]`. The 1st century BC,
+  which N2 writes as a set, takes one the same way: "circa 1st century BC" →
+  `[-0099~..0000~]`. A whole century that has a mask keeps it, qualified or not
+  (`18XX~`). Recorded so it is not re-proposed: the century's mask for a
+  qualified part is true and says less than the prose; an interval
+  (`1800~/1829~`) states a period that began and ended, where the prose names
+  one year in the part; and the qualifier on one end, or after the set, is no
+  form of this, since a set carries no qualifier and a phrase's goes on every
+  dated end (N10); a third of a year as four months ("early 1850" as
+  `[1850-01..1850-04]`) is refused as a third of a decade is; and "turn of the
+  20th century" is refused, since no span is written down for it.
 
 - **N2 — century arithmetic:** the *n*th century runs
   `(n-1)·100 ..= (n-1)·100+99`. ISO 8601-1 3.1.2.23 defines a century as
@@ -598,16 +616,18 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   no elided reading exists the token is simply the sub-year date ("no
   later than 1985-21" → `[..1985-21]`). As a range endpoint a colliding
   token is refused, with a symbol on either side of it too ("from ~1914-21 to
-  1930"). One qualification symbol written before or after the code hides
-  neither reading. After it, "1914-21?" is `1914-21?` or `1914?/1921?`, as
-  "1914-21 ?" is. Before it, the season has the symbol on its year (ISO 8601-2
-  8.2.3) and the range has it as any short range does: "~1914-21" is
-  `1914~-21` or `1914~/1921~` (as "~1914-18" is `1914~/1918~`), and "?1914-21"
-  is `1914?-21` or `1914?/1921`. A phrase, a list and noise take each reading
-  so: "~1914-21 at the earliest" is `[1914~-21..]` or `[1914~..]`, and
-  "~1914-21 or 1930" is `[1914~-21,1930]` or `[1914~/1921~,1930~]`, since only
-  the range's symbol is the whole expression's (N10). A symbol inside the text
-  ("1914?-21") is EDTF's own, and the text passes through (N10).
+  1930"). After a part word the code is no reading, since a season has no part
+  (N1, N7): "early 1914-21" is `1914/1921`. One qualification symbol written
+  before or after the code hides neither reading. After it, "1914-21?" is
+  `1914-21?` or `1914?/1921?`, as "1914-21 ?" is. Before it, the season has the
+  symbol on its year (ISO 8601-2 8.2.3) and the range has it as any short range
+  does: "~1914-21" is `1914~-21` or `1914~/1921~` (as "~1914-18" is
+  `1914~/1918~`), and "?1914-21" is `1914?-21` or `1914?/1921`. A phrase, a
+  list and noise take each reading so: "~1914-21 at the earliest" is
+  `[1914~-21..]` or `[1914~..]`, and "~1914-21 or 1930" is `[1914~-21,1930]` or
+  `[1914~/1921~,1930~]`, since only the range's symbol is the whole
+  expression's (N10). A symbol inside the text ("1914?-21") is EDTF's own, and
+  the text passes through (N10).
 
 - **N14 — alternatives are one set, and dead readings poison:** "1863 or 1864"
   ("1863 или 1864") → `[1863,1864]`, ISO's one-of set (ISO 8601-2 6.2), which

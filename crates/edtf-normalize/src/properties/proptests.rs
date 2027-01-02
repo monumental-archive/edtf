@@ -603,16 +603,66 @@ fn bare_year(least: i64) -> impl Strategy<Value = String> {
     prop_oneof![least..=999, 1000_i64..=9999, 10_000..=LAST_BC].prop_map(|year| format!("{year}"))
 }
 
+/// `rest` after the part word `part`, if there is one.
+fn of_part(part: Option<&[&str]>, rest: &str) -> String {
+    part.map_or_else(
+        || String::from(rest),
+        |row| format!("{} {rest}", row.join(" ")),
+    )
+}
+
+/// Every part word of the language beside the part `said` of `period`, which it
+/// leaves to that one: "early" of "early or mid 19th century", and "first" of
+/// "first or second half of the 19th century".
+fn shortened_parts(lang: &Lang, said: &[&str], period: &str) -> Vec<SharedItem> {
+    let of_row = |(row, _): &(&'static [&'static str], _)| {
+        let head = match *row {
+            [head, tail @ ..] if !tail.is_empty() && said.ends_with(tail) => {
+                Some(String::from(*head))
+            }
+            _ => None,
+        };
+        let whole = of_part(Some(row), period);
+        [Some(row.join(" ")), head]
+            .into_iter()
+            .flatten()
+            .map(move |once| SharedItem {
+                once,
+                whole: whole.clone(),
+            })
+    };
+    lang.modifiers.iter().flat_map(of_row).collect()
+}
+
+/// Two to four parts of one decade, year or month, which the last alone names.
+fn parts_of_a_period(lang: &'static Lang) -> impl Strategy<Value = Vec<SharedItem>> {
+    let periods = prop_oneof![
+        (1_u32..=209, select(lang.decade_suffixes.to_vec()))
+            .prop_map(|(decade, suffix)| format!("{decade}0{suffix}")),
+        bare_year(100),
+        (select(lang.months.to_vec()), bare_year(100))
+            .prop_map(|((month, _), year)| format!("{month} {year}")),
+    ];
+    (select(lang.modifiers.to_vec()), periods).prop_flat_map(move |((said, _), period)| {
+        let last = SharedItem::full(of_part(Some(said), &period));
+        vec(select(shortened_parts(lang, said, &period)), 1..=3).prop_map(move |mut items| {
+            items.push(last.clone());
+            items
+        })
+    })
+}
+
 /// Options and two to four items of a range or a list, without an era.
 ///
 /// The last is a year, a decade with its century ([`decades`]) or a century, or
-/// a part of one. Each other is a year, a
-/// century or a part of one, which may leave its century word to the last, and
-/// its ordinal too where it is a part beside a part. A bare year of one or two
-/// digits is drawn beside no century, where it would be an ordinal. An ordinal
-/// that says something else without its century word keeps it: a decade beside a
-/// last item without a decade suffix ("10-е" beside "XIX век", N6), and "first"
-/// beside "second half".
+/// a part of one. Each other is a year, a century or a part of one, which may
+/// leave its century word to the last, and
+/// its ordinal too where it is a part beside a part. Or all are parts of one
+/// shorter period ([`parts_of_a_period`]). A bare year of one or two digits is
+/// drawn beside no century, where it would be an ordinal. An ordinal that says
+/// something else without its century word keeps it: a decade beside a last item
+/// without a decade suffix ("10-е" beside "XIX век", N6), and "first" beside
+/// "second half".
 fn shared_items() -> impl Strategy<Value = (Options, Vec<SharedItem>)> {
     any_options().prop_flat_map(|options| {
         let lang: &'static Lang = lang_for(options.language);
@@ -625,30 +675,26 @@ fn shared_items() -> impl Strategy<Value = (Options, Vec<SharedItem>)> {
             ))
         };
         let century = move || (parts(), ordinal(lang), select(lang.century_words.to_vec()));
-        let spelled = |part: Option<&[&str]>, rest: &str| {
-            part.map_or_else(
-                || String::from(rest),
-                |row| format!("{} {rest}", row.join(" ")),
-            )
-        };
         let full = SharedItem::full;
         let whole = move || {
-            century().prop_map(move |(part, n, word)| full(spelled(part, &format!("{n} {word}"))))
+            century().prop_map(move |(part, n, word)| {
+                SharedItem::full(of_part(part, &format!("{n} {word}")))
+            })
         };
         let years = (
             vec(
-                prop_oneof![3 => bare_year(1).prop_map(full), 1 => whole()],
+                prop_oneof![3 => bare_year(1).prop_map(SharedItem::full), 1 => whole()],
                 1..=3,
             ),
             bare_year(1),
         )
             .prop_map(move |(mut items, last)| {
-                items.push(full(last));
+                items.push(SharedItem::full(last));
                 items
             });
         let centuries = century().prop_flat_map(move |(last_part, last, last_word)| {
             let end = format!("{last} {last_word}");
-            let whole_end = full(spelled(last_part, &end));
+            let whole_end = full(of_part(last_part, &end));
             let last_suffix = decade_form(&last, lang).map(|(_, suffix)| String::from(suffix));
             let is_half = move |n: &str| {
                 lang.modifiers.iter().any(|(row, _)| {
@@ -670,40 +716,22 @@ fn shared_items() -> impl Strategy<Value = (Options, Vec<SharedItem>)> {
                     (Some((digits, _)), None) => (n.clone(), digits.ends_with('0')),
                     (None, _) => (n.clone(), false),
                 };
-                let spelled_out = spelled(part, &format!("{whole_number} {last_word}"));
+                let spelled_out = of_part(part, &format!("{whole_number} {last_word}"));
                 if is_half(&n) || is_decade {
                     return full(spelled_out);
                 }
                 SharedItem {
-                    once: spelled(part, &n),
+                    once: of_part(part, &n),
                     whole: spelled_out,
                 }
             });
             let mut kinds = vec![
                 shortened.boxed(),
                 whole().boxed(),
-                bare_year(100).prop_map(full).boxed(),
+                bare_year(100).prop_map(SharedItem::full).boxed(),
             ];
             if let Some(said) = last_part {
-                // "early" of "early or mid 19th century", and "first" of
-                // "first or second half of the 19th century".
-                let shortened_parts = lang.modifiers.iter().flat_map(|(row, _)| {
-                    let head = match row {
-                        [head, tail @ ..] if !tail.is_empty() && said.ends_with(tail) => {
-                            Some(*head)
-                        }
-                        _ => None,
-                    };
-                    let spelled_out = spelled(Some(row), &end);
-                    [Some(row.join(" ")), head.map(String::from)]
-                        .into_iter()
-                        .flatten()
-                        .map(move |once| SharedItem {
-                            once,
-                            whole: spelled_out.clone(),
-                        })
-                });
-                kinds.push(select(shortened_parts.collect::<Vec<SharedItem>>()).boxed());
+                kinds.push(select(shortened_parts(lang, said, &end)).boxed());
             }
             (vec(Union::new(kinds), 1..=3), Just(whole_end)).prop_map(|(mut items, end_item)| {
                 items.push(end_item);
@@ -712,7 +740,79 @@ fn shared_items() -> impl Strategy<Value = (Options, Vec<SharedItem>)> {
         });
         (
             Just(options),
-            prop_oneof![1 => years, 2 => centuries, 1 => decades(lang)],
+            prop_oneof![1 => years, 2 => centuries, 1 => decades(lang), 1 => parts_of_a_period(lang)],
+        )
+    })
+}
+
+/// Options, one to three parts of a period, and after them a range that starts
+/// with a part of that period, which alone names it.
+///
+/// The period is a century, a decade, a year or a month, and the range ends
+/// with another of its kind. A range of centuries may leave the century word to
+/// its end, or the whole period where that end is a part of it too.
+fn parts_before_a_range() -> impl Strategy<Value = (Options, Vec<SharedItem>)> {
+    any_options().prop_flat_map(|options| {
+        let lang: &'static Lang = lang_for(options.language);
+        let unshortened = |start: String, end: String| (start.clone(), start, end);
+        // A decade (N6) and "first" of "first half" are no ordinal alone.
+        let is_ordinal = |number: &String| {
+            decade_form(number, lang).is_none()
+                && !lang
+                    .modifiers
+                    .iter()
+                    .any(|(row, _)| row.len() > 1 && row.starts_with(&[number.as_str()]))
+        };
+        let centuries = (
+            ordinal(lang).prop_filter("an ordinal", is_ordinal),
+            ordinal(lang),
+            select(lang.century_words.to_vec()),
+        )
+            .prop_map(|(from, to, word)| {
+                (
+                    from.clone(),
+                    format!("{from} {word}"),
+                    format!("{to} {word}"),
+                )
+            });
+        let decades = (
+            100_u32..=209,
+            100_u32..=209,
+            select(lang.decade_suffixes.to_vec()),
+        )
+            .prop_map(move |(from, to, suffix)| {
+                unshortened(format!("{from}0{suffix}"), format!("{to}0{suffix}"))
+            });
+        let years = (YEARS, YEARS)
+            .prop_map(move |(from, to)| unshortened(format!("{from}"), format!("{to}")));
+        let months =
+            (select(lang.months.to_vec()), YEARS, YEARS).prop_map(move |((month, _), from, to)| {
+                unshortened(format!("{month} {from}"), format!("{month} {to}"))
+            });
+        let periods = prop_oneof![3 => centuries, 1 => decades, 1 => years, 1 => months];
+        let part = || select(lang.modifiers.to_vec()).prop_map(|(row, _)| row);
+        let ranges = select(range_templates(lang.range_pairs));
+        (part(), option::of(part()), periods, ranges, any::<bool>()).prop_flat_map(
+            move |(said, last_part, (short, period, end), [before, between], within)| {
+                let start = of_part(Some(said), &period);
+                // "mid to late 19th century", or ends of two periods.
+                let of_one = within && last_part.is_some();
+                let last = of_part(last_part, if of_one { &period } else { &end });
+                let once = if of_one {
+                    said.join(" ")
+                } else {
+                    of_part(Some(said), &short)
+                };
+                let range = SharedItem {
+                    once: format!("{before}{once}{between}{last}"),
+                    whole: format!("{before}{start}{between}{last}"),
+                };
+                let parts = vec(select(shortened_parts(lang, said, &period)), 1..=3);
+                (Just(options), parts, Just(range)).prop_map(|(drawn, mut items, closing)| {
+                    items.push(closing);
+                    (drawn, items)
+                })
+            },
         )
     })
 }
@@ -923,6 +1023,13 @@ proptest! {
     fn what_is_written_once_is_every_items((options, items) in shared_items()) {
         check_written_once(&observe_written_once(&items, options));
         check_written_once(&observe_shared_era(&items, options));
+    }
+
+    #[test]
+    fn what_the_start_of_a_last_range_says_is_every_items(
+        (options, items) in parts_before_a_range()
+    ) {
+        check_written_once(&once_in_lists(&items, options));
     }
 }
 
@@ -1187,7 +1294,7 @@ proptest! {
     /// N1 over N2: every century's parts partition ISO's century.
     ///
     /// For every century 1 to 99 on the side of year zero that is drawn,
-    /// early, mid and late, and first half and second half, each cover the
+    /// early, mid and late, the two halves, and the four quarters each cover the
     /// century's hundred years (ISO 8601-1 3.1.2.23, 8601-2 4.4.1.8), exactly
     /// and without overlap, as one-of ranges (ISO 8601-2 6.2, 6.3 c). A
     /// qualified part is that range with the qualifier on both ends (N10).
@@ -1212,6 +1319,12 @@ proptest! {
             for parts in [
                 &["early", "mid", "late"][..],
                 &["first half of the", "second half of the"],
+                &[
+                    "first quarter of the",
+                    "second quarter of the",
+                    "third quarter of the",
+                    "last quarter of the",
+                ],
             ] {
                 let mut years = Vec::new();
                 for part in parts {

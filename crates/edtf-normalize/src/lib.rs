@@ -142,11 +142,12 @@ impl Century {
 pub enum Note {
     /// The input was already valid EDTF; only canonicalized.
     AlreadyValidEdtf,
-    /// early/mid/late or half-of-century mapped to a one-of set over a
-    /// decade-rounded range of years, `[1800..1829]` (N1).
+    /// A part of a century (early, mid, late, a half or a quarter) mapped to
+    /// the one-of set over the range of its years, `[1800..1829]` (N1).
     CenturyPart,
-    /// An early/mid/late modifier was dropped as false precision and recorded
-    /// (N1).
+    /// A part word ("early", "end of", "first half") before a decade or a
+    /// month, a third ("early") before a year, or a part of a century at the
+    /// end of a range was dropped as false precision and recorded (N1).
     ModifierDropped,
     /// "19th century" → `18XX`: centuries run 1800–1899, and before year zero
     /// "2nd century BC" → `-01XX`, -0199 to -0100 (N2).
@@ -292,9 +293,9 @@ impl Note {
     pub const fn message(self) -> &'static str {
         match self {
             Self::AlreadyValidEdtf => "input was already valid EDTF; canonicalized",
-            Self::CenturyPart => "part-of-century phrase mapped to a set of decade-rounded years",
+            Self::CenturyPart => "part-of-century phrase mapped to the set of its years",
             Self::ModifierDropped => {
-                "early/mid/late modifier dropped (sub-decade precision would be false)"
+                "part word (early, mid, late, a half or a quarter) dropped: its precision would be false"
             }
             Self::CenturyMask => "Nth century runs (N-1)00 to (N-1)99, so it masks as (N-1)XX",
             Self::BcCentury => {

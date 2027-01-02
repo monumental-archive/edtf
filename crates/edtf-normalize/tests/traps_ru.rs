@@ -247,7 +247,7 @@ fn decade_of_century() {
 
 #[test]
 fn century_parts() {
-    // N1: начало/середина/конец are decade-rounded thirds; halves are
+    // N1: начало/середина/конец are thirds, rounded to decades; halves are
     // halves; each is one year of its span (ISO 8601-2 6.2).
     ok("начало XIX века", "[1800..1829]", 2);
     ok("в начале XIX века", "[1800..1829]", 2);
@@ -258,6 +258,30 @@ fn century_parts() {
     // A qualified part keeps its part, and the 1st century BC its set (N1).
     ok("около начала XIX века", "[1800~..1829~]", 2);
     ok("около I века до н. э.", "[-0099~..0000~]", 2);
+}
+
+/// N1: a part word before a year, a month or a decade is dropped.
+#[test]
+fn a_part_of_a_shorter_period_is_dropped() {
+    ok("начало 1850 г.", "1850", 0);
+    ok("конец 1850 года", "1850", 0);
+    ok("в начале июня 1940 года", "1940-06", 0);
+    ok("конец 60-х годов XIX века", "186X", 1);
+    // Two parts of one period (N1), all that follows the second.
+    ok("начало или конец 60-х годов XIX века", "186X", 1);
+    // A decade's century is its range's start's too (N6).
+    ok(
+        "80-е или 90-е годы XX века - 10-е годы XXI века",
+        "[198X,199X/201X]",
+        2,
+    );
+    ok("начало 80-х или конец 90-х годов XX века", "[198X,199X]", 2);
+    // "с" opens a range here, and is no "since".
+    ok(
+        "начало или с середины XIX по начало XX века",
+        "[1800..1829,18XX/19XX]",
+        2,
+    );
 }
 
 #[test]

@@ -199,6 +199,122 @@ fn modifier_over_an_ambiguous_decade_keeps_both_readings() {
     ambiguous("early 1900s", &["190X", "19XX"]);
 }
 
+/// N1: a part word before a year or a month is dropped wherever a date
+/// stands, in an era, with a sign and as EDTF.
+#[test]
+fn a_part_word_is_dropped_before_any_year_or_month() {
+    for (input, expected) in [
+        ("early June", "XXXX-06"),
+        ("early 6/1940", "1940-06"),
+        ("early 500 BC", "-0499"),
+        ("late June 500 BC", "-0499-06"),
+        ("late 1850 - early 1860", "1850/1860"),
+        ("early 500-400 BC", "-0499/-0399"),
+        ("early June or July 1940", "[1940-06,1940-07]"),
+        ("by the end of 1850", "[..1850]"),
+        ("circa early 1850", "1850~"),
+        ("early 1985-04", "1985-04"),
+        ("early 198x", "198X"),
+        ("early -0500", "-0500"),
+        ("early -0500 June", "-0500-06"),
+    ] {
+        ok(input, expected);
+        let notes = notes_of(input).expect("one reading");
+        assert!(notes.contains(&Note::ModifierDropped), "{input:?}");
+        assert!(!notes.contains(&Note::AlreadyValidEdtf), "{input:?}");
+    }
+    // The letter case is noted as it is without the word (N18).
+    assert_eq!(
+        notes_of("early 198x"),
+        Ok(vec![Note::EdtfLettersNormalized, Note::ModifierDropped])
+    );
+    // The hyphen after a month is still a sign or a separator (N4).
+    ambiguous("early June -0500", &["-0500-06", "0500-06/0500"]);
+}
+
+/// N1, N7: a day, a season and a period have no part, and a part has none.
+#[test]
+fn a_part_word_before_anything_else_is_refused() {
+    for input in [
+        "early 12 June 1940",
+        "early 12/04/1985",
+        "early 1985-04-12",
+        "early spring",
+        "early spring 1940",
+        "early 1914/1918",
+        "early late 1850",
+        "early 1930s BC",
+        "early -0500 BC",
+        // A half of a year is no third of one, however the year is written.
+        "first half of 500 BC",
+        "first half of -0500",
+        "first half of 19XX",
+        "first half of 1914-21",
+        "first half of 1914-18",
+    ] {
+        no_match(input);
+    }
+}
+
+/// N1: a part word alone takes the whole period of the part beside it, and
+/// nothing where that is no part of one.
+#[test]
+fn a_part_word_alone_takes_the_period_beside_it() {
+    for (input, expected) in [
+        ("early or mid June", "XXXX-06"),
+        ("early or mid 1850 June", "1850-06"),
+        ("early or mid-1850s", "185X"),
+        ("early or mid 500 BC", "-0499"),
+        ("early or late 1850 or later", "[1850,1850..]"),
+        // The start of a range says it, however the range is written.
+        ("18th or 19th century to 20th century", "[17XX,18XX/19XX]"),
+        ("500 or 490 BC to 480 BC", "[-0499,-0489/-0479]"),
+        (
+            "early or late 18th to mid 19th century",
+            "[1700..1729,17XX/18XX]",
+        ),
+        (
+            "early or first to second half of the 19th century",
+            "[1800..1829,18XX/18XX]",
+        ),
+        (
+            "early or mid 5th to 4th century BC",
+            "[-0499..-0470,-04XX/-03XX]",
+        ),
+        ("early or from mid 1850 to 1860", "[1850,1850/1860]"),
+        ("early or mid 1850-60", "[1850,1850/1860]"),
+        ("early or mid-1850 - 1860", "[1850,1850/1860]"),
+        ("early or mid 1850 to 1860 or later", "[1850,1850..]"),
+        (
+            "early or before mid 19th to 20th century",
+            "[1800..1829,..1799]",
+        ),
+    ] {
+        ok(input, expected);
+    }
+    for input in [
+        "early or 1850",
+        "early or 1850 to late 1860",
+        "early or late",
+        "early or late 12 June 1940",
+    ] {
+        no_match(input);
+    }
+}
+
+/// N7, N13: a season has no part, so after a part word the two digits are an
+/// end year alone.
+#[test]
+fn a_part_word_leaves_no_sub_year_code_after_its_year() {
+    for input in ["early 1914-21", "early 1914 - 21"] {
+        ok(input, "1914/1921");
+        assert_eq!(
+            notes_of(input),
+            Ok(vec![Note::ModifierDropped, Note::ElidedEndYear])
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Numeric tokens
 
