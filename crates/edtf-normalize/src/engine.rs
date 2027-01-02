@@ -2717,12 +2717,12 @@ fn is_one_unit(d: &Date, unit: Unit) -> bool {
         Unit::Month => Precision::Month,
         Unit::Day => Precision::Day,
     };
-    let unqualified = [Some(d.year().qualifier())]
-        .into_iter()
-        .chain([d.month(), d.day()].map(|part| part.map(DateField::qualifier)))
-        .flatten()
-        .all(|q| !q.is_qualified());
-    d.precision() == precision && unmasked(d) && unqualified
+    let marked = |part: Option<DateField>| part.is_some_and(|f| f.qualifier().is_qualified());
+    d.precision() == precision
+        && unmasked(d)
+        && !d.year().qualifier().is_qualified()
+        && !marked(d.month())
+        && !marked(d.day())
 }
 
 /// The two ends of a range of units ("from 1670 to 1673"), as the interval

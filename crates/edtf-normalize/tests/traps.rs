@@ -1491,6 +1491,20 @@ fn a_mark_before_a_date_means_one_thing() {
     refused("?unknown", NoMatchReason::ExplicitNoDate);
 }
 
+/// N10: a mark before two years a solidus joins is the whole expression's, as
+/// the word it stands for is ("circa 1939/40").
+#[test]
+fn a_mark_before_a_solidus_is_the_whole_expressions() {
+    for mark in ["?", "~", "%"] {
+        let with_mark = |text: &str| text.replace('M', mark);
+        let readings = ["1939M/1940M", "[1939M,1940M]"].map(with_mark);
+        ambiguous(
+            &with_mark("M1939/40"),
+            &readings.each_ref().map(String::as_str),
+        );
+    }
+}
+
 /// N10, N13: a mark before a date spreads over a list only where it opens the
 /// list, whichever symbol it is and whether the date is a year or a colliding
 /// code. After a phrase or a range word it is inside.
@@ -1756,7 +1770,6 @@ fn a_shortened_end_year_reads_in_every_form() {
         ),
         (&["1066/7"], &["1066-07", "1066/1067", "[1066,1067]"]),
         (&["1939/40", "1939 / 40"], &["1939/1940", "[1939,1940]"]),
-        (&["?1939/40"], &["1939?/1940?", "[1939?,1940?]"]),
         (&["1914/18"], &["1914/1918", "[1914,1918]"]),
         (
             &["June/July 1940"],
