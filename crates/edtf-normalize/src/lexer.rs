@@ -74,6 +74,11 @@ enum Class {
     Colon,
     /// EDTF's qualification symbols, with what each says.
     Symbol(Qualifier),
+    /// Stands before a symbol that is written in round brackets ("(?)"). Part of
+    /// a word anywhere else.
+    Open,
+    /// Stands after one.
+    Close,
     /// Anything else: a letter of a word.
     Letter,
 }
@@ -112,6 +117,8 @@ fn class(c: char) -> Class {
         '?' => symbol(true, false),
         '~' => symbol(false, true),
         '%' => symbol(true, true),
+        '(' => Class::Open,
+        ')' => Class::Close,
         _ if DASHES.contains(&c) => Class::Dash,
         _ if c.is_whitespace() => Class::Space,
         _ => Class::Letter,
@@ -131,6 +138,46 @@ fn is_solidus(c: char) -> bool {
 /// Whether `c` is a qualification symbol.
 fn is_symbol(c: char) -> bool {
     matches!(class(c), Class::Symbol(_))
+}
+
+/// Whether a qualification mark may start with `c`.
+fn opens_mark(c: char) -> bool {
+    matches!(class(c), Class::Symbol(_) | Class::Open)
+}
+
+/// `text` cut before the qualification mark it ends with, and what that says:
+/// a symbol, or one in round brackets ("?", "(?)", N10).
+fn last_mark(text: &str) -> Option<(&str, &str, Qualifier)> {
+    let bracketed = text.strip_suffix(|c| class(c) == Class::Close);
+    let marked = bracketed.unwrap_or(text);
+    let Class::Symbol(qualifier) = class(marked.chars().next_back()?) else {
+        return None;
+    };
+    let unmarked = marked.strip_suffix(is_symbol)?;
+    let before = if bracketed.is_some() {
+        unmarked.strip_suffix(|c| class(c) == Class::Open)?
+    } else {
+        unmarked
+    };
+    Some((before, text.strip_prefix(before)?, qualifier))
+}
+
+/// `text` cut before the qualification marks it ends with, and those marks with
+/// what each says, left to right.
+fn split_marks(text: &str) -> (&str, Vec<(&str, Qualifier)>) {
+    let mut bare = text;
+    let mut marks = Vec::new();
+    while let Some((before, mark, qualifier)) = last_mark(bare) {
+        marks.push((mark, qualifier));
+        bare = before;
+    }
+    marks.reverse();
+    (bare, marks)
+}
+
+/// `text` without the qualification marks it ends with.
+fn unmarked(text: &str) -> &str {
+    split_marks(text).0
 }
 
 /// `c` as prose is compared: in [`ascii`], letters in lower case.
@@ -238,7 +285,8 @@ pub(crate) enum Kind {
     /// Several words that one table row holds ("no later than").
     Phrase(&'static [&'static str]),
     /// One qualification symbol at the start or the end of a word ("~June",
-    /// "1860?"), or alone.
+    /// "1860?"), or alone. At an end its round brackets are included
+    /// ("1860(?)").
     Symbol(Qualifier),
     /// A typographic dash, or a hyphen that is neither inside a date unit
     /// nor part of a table word or suffix: the only place a range is cut.
@@ -348,6 +396,12 @@ impl<'text> Token<'text> {
     /// where the text says so (N3).
     pub(crate) fn long_number(&self) -> Option<Digits> {
         self.whole_number().filter(|digits| digits.width > 4)
+    }
+
+    /// Whether it is a number with more digits than a day of a month, which is a
+    /// year beside a month's name.
+    pub(crate) fn exceeds_day(&self) -> bool {
+        self.whole_number().is_some_and(|digits| digits.width > 2)
     }
 
     /// The year it is by its name ("year 170000000", N3).
@@ -468,6 +522,12 @@ impl<'text> Token<'text> {
     /// solidus.
     const fn is_cut(&self) -> bool {
         self.is_blank() || self.is_hyphen() || matches!(self.kind, Kind::Solidus)
+    }
+
+    /// Whether it is a symbol in round brackets, which stands after a date alone
+    /// ("1850 (?)", N10).
+    pub(crate) fn is_bracketed_symbol(&self) -> bool {
+        matches!(self.kind, Kind::Symbol(_)) && self.typed.starts_with(|c| class(c) == Class::Open)
     }
 
     /// Whether a range may be cut here ([`Kind::Hyphen`]).
@@ -774,7 +834,7 @@ fn read_edtf(text: &str, lang: &Lang) -> Option<(Edtf, bool)> {
 /// readings where a span may stand (N13).
 fn collides(text: &str) -> bool {
     let led = text.strip_prefix(is_symbol).unwrap_or(text);
-    let code = led.strip_suffix(is_symbol).unwrap_or(led);
+    let code = last_mark(led).map_or(led, |(before, _, _)| before);
     let (year, rest) = cut_while(code, |c| !is_hyphen(c));
     let Some((start, end)) = digits(year).zip(rest.strip_prefix(is_hyphen).and_then(digits)) else {
         return false;
@@ -830,9 +890,7 @@ pub(crate) fn lex<'text>(input: &'text str, lang: &Lang) -> Vec<Token<'text>> {
         grouped_at(before, from, lang)
     });
     let cut = cut_codes(grouped, lang);
-    let dated = join(input, cut, |before, from| {
-        year_at(before.last(), from, lang)
-    });
+    let dated = join(input, cut, |before, from| year_at(before, from, lang));
     let named = join(input, dated, |before, from| {
         named_year_at(before.last(), from, lang)
     });
@@ -935,7 +993,7 @@ impl<'text> Lexer<'text, '_> {
         let bare = |text: &'text str| {
             let marked = text.trim_start_matches(is_symbol);
             let number = self.prefix(marked).map_or(marked, |(_, number)| number);
-            number.trim_end_matches(is_symbol)
+            unmarked(number)
         };
         if !word.contains(is_solidus) || read_edtf(bare(word), self.lang).is_some() {
             return Vec::new();
@@ -986,17 +1044,17 @@ impl<'text> Lexer<'text, '_> {
     fn piece(&mut self, text: &'text str) -> &'text str {
         // A symbol before a colliding code is EDTF's own mark on the year, so
         // it stays in the year's token (N13).
-        let (marks, marked) = if collides(text) {
+        let (leading, marked) = if collides(text) {
             ("", text)
         } else {
             cut_while(text, is_symbol)
         };
-        self.symbols(marks, "");
+        self.symbols(split_marks(leading).1);
         let (prefix, number) = self.prefix(marked).unwrap_or(("", marked));
         self.push(Kind::Prefix, prefix);
         let found = heads(number).rfind(|&(unit, rest)| self.is_unit(unit, rest));
         if let Some((unit, rest)) = found {
-            let date = unit.trim_end_matches(is_symbol);
+            let (date, marks) = split_marks(unit);
             let unsigned = date.strip_prefix(is_hyphen);
             let fields = unsigned
                 .unwrap_or(date)
@@ -1005,33 +1063,28 @@ impl<'text> Lexer<'text, '_> {
                 .collect();
             let signed = unsigned.is_some();
             self.push(Kind::Date { signed, fields }, date);
-            self.symbols(unit, date);
+            self.symbols(marks);
             return rest;
         }
         // A hyphen inside a suffix or a table word ("11-й", "twenty-first")
         // is part of it.
         let (piece, rest) = heads(number)
             .rfind(|&(head, _)| {
-                let core = head.trim_end_matches(is_symbol);
+                let core = unmarked(head);
                 self.numeral(core).is_some() || self.lettered(core).is_some()
             })
             .or_else(|| heads(number).next())
             .unwrap_or((number, ""));
-        let core = piece.trim_end_matches(is_symbol);
+        let (core, marks) = split_marks(piece);
         self.core(core);
-        self.symbols(piece, core);
+        self.symbols(marks);
         rest
     }
 
-    /// Add the symbols `text` ends with, after `core`.
-    fn symbols(&mut self, text: &'text str, core: &str) {
-        let mut rest = text.strip_prefix(core).unwrap_or_default();
-        while let Some(symbol) = rest.chars().next() {
-            let (typed, after_symbol) = rest.split_at(symbol.len_utf8());
-            if let Class::Symbol(qualifier) = class(symbol) {
-                self.push(Kind::Symbol(qualifier), typed);
-            }
-            rest = after_symbol;
+    /// Add `marks`, which a piece starts or ends with.
+    fn symbols(&mut self, marks: Vec<(&'text str, Qualifier)>) {
+        for (mark, qualifier) in marks {
+            self.push(Kind::Symbol(qualifier), mark);
         }
     }
 
@@ -1073,7 +1126,7 @@ impl<'text> Lexer<'text, '_> {
     /// Core reads it as one date with a month, season or sub-year code. It
     /// never ends at a hyphen that opens a number suffix.
     fn is_unit(&self, unit: &str, rest: &str) -> bool {
-        let date = unit.trim_end_matches(is_symbol);
+        let date = unmarked(unit);
         date.contains(is_hyphen)
             && !self.opens_suffix(rest)
             && !collides(date)
@@ -1093,7 +1146,7 @@ impl<'text> Lexer<'text, '_> {
             .chain(self.lang.decade_suffixes)
             .filter(|suffix| suffix.starts_with(is_hyphen))
             .filter_map(|suffix| after(rest, suffix))
-            .any(|end| end.is_empty() || end.starts_with(|c| is_hyphen(c) || is_symbol(c)))
+            .any(|end| end.is_empty() || end.starts_with(|c| is_hyphen(c) || opens_mark(c)))
     }
 
     /// `text` as a number with or without a suffix, or as an ordinal word.
@@ -1367,6 +1420,14 @@ fn ends_with_month(tokens: &[Token<'_>], lang: &Lang) -> bool {
     month.is_some() && back.next().and_then(day_num).is_none()
 }
 
+/// Whether `tokens` end with a year and the name of a month after it, so that
+/// the number after them is the day of both: "500 June 12".
+fn ends_with_year_and_month(tokens: &[Token<'_>], lang: &Lang) -> bool {
+    last_word(tokens).is_some_and(|(before, month)| {
+        table_value(month, lang.months).is_some() && before.last().is_some_and(Token::exceeds_day)
+    })
+}
+
 /// The language's word for a year that `tokens` start with and the number of
 /// more than four digits after it, as one token, and how many tokens that
 /// takes (N3).
@@ -1436,7 +1497,7 @@ pub(crate) fn before_era<'text>(item: &[Token<'text>], bc: bool, lang: &Lang) ->
 fn join_eras(tokens: &mut Vec<Token<'_>>, lang: &Lang) {
     let mut from = 0;
     while let Some((before, rest)) = tokens.split_at_checked(from) {
-        let dated = year_at(before.last(), rest, lang).and_then(|(kind, len)| {
+        let dated = year_at(before, rest, lang).and_then(|(kind, len)| {
             // The text is the year's: that of an era would be read as one.
             let year = rest.iter().find(|token| token.fields().is_some())?;
             Some((Token::new(kind, year.typed), len))
@@ -1473,12 +1534,16 @@ fn end_written(tokens: &mut [Token<'_>]) {
 /// and after a date in digits alone as after a year. Where its row says so it
 /// may stand before a year instead, which is then a word of its own: what
 /// follows it in "AD 12/04/1985" is a day. Between two numbers it is the
-/// second's: "March 15, AD 44".
-fn year_at(before: Option<&Token<'_>>, tokens: &[Token<'_>], lang: &Lang) -> Option<(Kind, usize)> {
+/// second's: "March 15, AD 44". A day is no year where the year opens its date:
+/// the era of "500 June 12 BC" is that of 500.
+fn year_at(before: &[Token<'_>], tokens: &[Token<'_>], lang: &Lang) -> Option<(Kind, usize)> {
     let (first, rest) = tokens.split_first()?;
-    if let Some(era) = era_of(first, lang).filter(|_| starts_word(before)) {
+    if let Some(era) = era_of(first, lang).filter(|_| starts_word(before.last())) {
         let (year, after_year) = led_year(era, rest)?;
         return Some((year, tokens.len().checked_sub(after_year.len())?));
+    }
+    if day_num(first).is_some() && ends_with_year_and_month(before, lang) {
+        return None;
     }
     let (era, after_era) = following_era(rest, lang)?;
     let len = tokens.len().checked_sub(after_era.len())?;
@@ -1829,7 +1894,9 @@ mod tests {
         }
         // An Arabic-Indic digit is no digit here, and the characters beside
         // a range of the table are not in it.
-        for letter in ['a', '\u{660}', '[', ';', '\u{2016}', '\u{ff0f}', '\u{ff1a}'] {
+        for letter in [
+            'a', '\u{660}', '[', ';', '\u{ff08}', '\u{2016}', '\u{ff0f}', '\u{ff1a}',
+        ] {
             assert_eq!(class(letter), Class::Letter);
         }
         for space in [' ', '\t', '\n', '\u{a0}', '\u{2009}', '\u{3000}'] {
@@ -1846,6 +1913,7 @@ mod tests {
             ['/', ',', '.', ':'].map(class),
             [Class::Solidus, Class::Comma, Class::Stop, Class::Colon]
         );
+        assert_eq!(['(', ')'].map(class), [Class::Open, Class::Close]);
         for (symbol, uncertain, approximate) in
             [('?', true, false), ('~', false, true), ('%', true, true)]
         {
@@ -2373,6 +2441,38 @@ mod tests {
             }))
         );
         assert_eq!(cut(&en("?")), ["?"]);
+    }
+
+    /// One symbol in round brackets is that symbol; brackets around anything
+    /// else are letters.
+    #[test]
+    fn a_symbol_in_round_brackets_is_the_symbol() {
+        let says = |text: &str, at: usize| kind(&en(text), at);
+        for symbol in ["?", "~", "%"] {
+            let spaced = format!("1850 {symbol}");
+            assert_eq!(says(&format!("1850({symbol})"), 1), says(&spaced, 2));
+            assert_eq!(says(&format!("1850 ({symbol})"), 2), says(&spaced, 2));
+        }
+        assert_eq!(cut(&en("1850?(~)(?)%")), ["1850", "?", "(~)", "(?)", "%"]);
+        // A suffix, a unit and a colliding code are cut as before a bare one.
+        assert_eq!(cut(&ru("1980-е(?)")), ["1980-е", "(?)"]);
+        assert_eq!(cut(&en("1985-04(?)")), ["1985-04", "(?)"]);
+        assert_eq!(cut(&en("1914-21(?)")), ["1914", "-", "21", "(?)"]);
+        assert_eq!(cut(&en("~1914-21(?)")), ["~1914", "-", "21", "(?)"]);
+        assert_eq!(cut(&en("june/july(?)")), ["june", "/", "july", "(?)"]);
+        for input in [
+            "1850(?", "1850?)", "1850(?~)", "1850()", "1850(", "1850)", "(1850)", "1850)?(",
+        ] {
+            assert!(
+                !en(input).iter().any(|token| token.typed.contains("(?)")),
+                "{input}"
+            );
+            assert_eq!(
+                says(input, 0).map(|one| one == Kind::Word),
+                Some(true),
+                "{input}"
+            );
+        }
     }
 
     #[test]

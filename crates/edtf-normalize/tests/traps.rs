@@ -2652,9 +2652,102 @@ fn a_half_is_of_the_year_or_the_century_it_stands_beside() {
     ok("XXXX-40 or early 19th century", "[XXXX-40,1800..1829]", 2);
 }
 
-/// N5: "of" stands between a day and its month, and nowhere else in a date.
+/// N2, N5, N6, N7, N10: a spelling in everyday use is read as the date it
+/// writes.
 #[test]
-fn of_stands_between_a_day_and_its_month() {
+fn an_everyday_spelling_is_read() {
+    // "Of" before the year of a season or a month.
+    ok("summer of 1940", "1940-22", 1);
+    ok("the summer of 1940", "1940-22", 1);
+    ok("June of 1940", "1940-06", 0);
+    ok("12 June of 1940", "1940-06-12", 0);
+    // And before the century of a decade.
+    ok("the 80s of the 19th century", "188X", 1);
+    ok("80s of the nineteenth century", "188X", 1);
+    ok("80s of 19th century", "188X", 1);
+    ok("the 00s of the 20th century", "190X", 1);
+    // The day after a year and a month's name.
+    ok("1940 January 12", "1940-01-12", 0);
+    // A symbol in round brackets.
+    for (symbol, want) in [("?", 1), ("~", 1), ("%", 1)] {
+        let date = format!("1850{symbol}");
+        ok(&format!("1850 ({symbol})"), &date, want);
+        ok(&format!("1850({symbol})"), &date, want);
+    }
+    // "Cent" for century.
+    ok("19th cent.", "18XX", 1);
+    ok("19th cent", "18XX", 1);
+    for input in [
+        "the 80s of the 2nd century BC",
+        "the 80s in the 19th century",
+        "80s the 19th century",
+        "summer of",
+        "1940 12 January",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
+/// N5, N16, N20: a date that its year opens stands where any date does, and a
+/// number after its day is another day, never a shortened year.
+#[test]
+fn a_date_with_its_year_first_is_read_inside_any_construct() {
+    ok("1940 January 12th", "1940-01-12", 0);
+    ok("before 1940 January 12", "[..1940-01-11]", 2);
+    ok("circa 1940 January 12", "1940-01-12~", 1);
+    ok("1940 January 12 at 23:20:30", "1940-01-12T23:20:30", 0);
+    ok("-0500 January 12", "-0500-01-12", 1);
+    ok("1910 January 12-13", "1910-01-12/1910-01-13", 0);
+    ok("1910 January 12 or 13", "[1910-01-12,1910-01-13]", 2);
+    ok("1910 January 12 - 15 February", "1910-01-12/1910-02-15", 0);
+    // The era is that of the year, wherever it is written.
+    ok("500 BC January 12", "-0499-01-12", 1);
+    ok("500 January 12 BC", "-0499-01-12", 1);
+    ok("%500 January 12 BC", "-0499-01-12%", 1);
+    ok("c500 January 12 BC", "-0499-01-12~", 1);
+    ok("510-500 January 12 BC", "-0509/-0499-01-12", 1);
+    ok("500 April 30 - 490 BC", "-0499-04-30/-0489", 1);
+    refused("1940 February 30", NoMatchReason::ImpossibleDate);
+    refused("500 April 31 or 5 BC", NoMatchReason::ImpossibleDate);
+    for input in [
+        "1910 January 12-45",
+        "1910 or January 12 BC 1911",
+        "AD 500 January 12 BC",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
+/// N10: brackets around one symbol alone are the symbol, and text with them is
+/// no EDTF, so the mark is the whole expression's.
+#[test]
+fn a_symbol_in_round_brackets_scopes_what_a_bare_one_does() {
+    ok("1863 or 1864 (?)", "[1863?,1864?]", 2);
+    ok("1850(?) - 1860", "1850?/1860", 1);
+    ok("19th c.(?)", "18XX?", 1);
+    ok("44 BC(~)", "-0043~", 1);
+    ok("1914/1918~", "1914/1918~", 1);
+    ok("1914/1918(~)", "1914~/1918~", 1);
+    ambiguous("1914-21(?)", &["1914-21?", "1914?/1921?"]);
+    assert_eq!(notes("1850(?)", Options::default()), [vec![]]);
+    for input in [
+        "(?)",
+        "(?) 1850",
+        "(?)1850",
+        "until (?) 1850",
+        "1850 (?~)",
+        "1850 (circa)",
+        "1850 (?",
+        "1850 ?)",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
+/// N5: "of" stands between a part of a date and what that is a part of, and
+/// nowhere else in it.
+#[test]
+fn of_stands_between_a_part_of_a_date_and_its_whole() {
     ok("12th of April", "XXXX-04-12", 2);
     ok(
         "12th of April to 15th of May 1985",
@@ -2663,12 +2756,19 @@ fn of_stands_between_a_day_and_its_month() {
     );
     ok("before the 12th of April 1985", "[..1985-04-11]", 2);
     ok("15th of March 44 BC", "-0043-03-15", 1);
+    ok("12th of April of 1985", "1985-04-12", 0);
+    ok("12-13 April of 1985", "1985-04-12/1985-04-13", 0);
+    ok("June or July of 500 BC", "[-0499-06,-0499-07]", 2);
+    ok("early June of 1940", "1940-06", 0);
+    ok("the 80s or 90s of the 19th century", "[188X,189X]", 2);
     refused("30th of February 1985", NoMatchReason::ImpossibleDate);
     for input in [
-        "April of 1985",
         "April of 12 1985",
-        "12 April of 1985",
+        "April of 12",
+        "April 12 of 1985",
+        "April of of 1985",
         "12 of 1985",
+        "1985 of April",
         "12 of of April 1985",
         "12 on April 1985",
         "12 of April 1985 1986",

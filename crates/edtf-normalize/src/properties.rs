@@ -79,6 +79,10 @@
 //!     the month or the sub-year code it may be is reported beside it
 //!     ([`check_shortened_end`], N4, N13). Each part of that date has the
 //!     qualifiers of the end it is in the range ([`check_marked_end`], N10).
+//! 20. A date written with its year first, then its month's name and its day, is
+//!     the date with its day first ([`check_year_first`], N5).
+//! 21. A qualification symbol in round brackets is the symbol as a word of its
+//!     own ([`check_bracketed_symbol`], N10).
 
 use core::iter;
 
@@ -700,12 +704,14 @@ fn range_inputs(pairs: &[(Option<&str>, &str)]) -> Vec<RowInputs> {
         .collect()
 }
 
-/// Every part of a year, with a year and without (N7), and a part of a year and
-/// a day with each of `of_words` after them (N5).
+/// Every part of a year, with a year and without (N7), and a day, a month, a part
+/// of a year and a decade with each of `of_words` after them (N5, N6): the decade
+/// has the suffix `decade`, and its century the word `century`.
 fn part_inputs(
     months: &[(&str, u8)],
     named: &[(&[&str], u8)],
     of_words: &[&str],
+    [decade, century]: [&str; 2],
 ) -> Vec<RowInputs> {
     let parts = row_inputs(named.iter().map(|row| row.0.join(" ")), |part| {
         vec![format!("{part} 1985"), part.into()]
@@ -713,9 +719,16 @@ fn part_inputs(
     let of_rows = row_inputs(of_words.iter().copied(), |of| {
         let day = months.iter().take(1);
         let part = named.iter().take(1);
-        day.map(|(month, _)| format!("12 {of} {month} 1985"))
-            .chain(part.map(|(row, _)| format!("{} {of} 1985", row.join(" "))))
-            .collect()
+        day.flat_map(|(month, _)| {
+            [
+                format!("12 {of} {month} 1985"),
+                format!("{month} {of} 1985"),
+                format!("12 {month} {of} 1985"),
+            ]
+        })
+        .chain(part.map(|(row, _)| format!("{} {of} 1985", row.join(" "))))
+        .chain([format!("80{decade} {of} 19 {century}")])
+        .collect()
     });
     [parts, of_rows].concat()
 }
@@ -885,7 +898,12 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
         row_inputs(months.iter().map(|row| row.0), |month| {
             vec![format!("{month} 1985"), format!("12 {month} 1985")]
         }),
-        part_inputs(months, &parts_of_year(groupings, modifiers), of_words),
+        part_inputs(
+            months,
+            &parts_of_year(groupings, modifiers),
+            of_words,
+            [decade, century],
+        ),
         time_inputs(at_words, utc_words),
         doubt_inputs(articles, units, doubts),
         row_inputs(ordinal_words.iter().map(|row| row.0), ordinal),
@@ -1013,6 +1031,11 @@ pub fn year_forms(language: Language, day: u8) -> Vec<YearForm> {
             forms.push(word(format!("{} {of} ", part.join(" ")), String::new()));
         }
         for (month, _) in lang.months {
+            forms.push(word(format!("{month} {of} "), String::new()));
+            for before_month in [format!("{day} "), format!("{day} {of} ")] {
+                let day_of_month = format!("{before_month}{month} ");
+                forms.push(word(format!("{day_of_month}{of} "), String::new()));
+            }
             forms.push(word(format!("{day} {of} {month} "), String::new()));
         }
     }
@@ -1020,6 +1043,7 @@ pub fn year_forms(language: Language, day: u8) -> Vec<YearForm> {
     for (suffix, &(month, _)) in iter::once("").chain(ordinals).cycle().zip(lang.months) {
         forms.push(word(format!("{day}{suffix} {month} "), String::new()));
         forms.push(word(format!("{month} {day}{suffix}, "), String::new()));
+        forms.push(word(String::new(), format!(" {month} {day}{suffix}")));
     }
     // A part of the date that is unknown, in the year or in a month of it.
     for part in [Unit::Month, Unit::Day] {
@@ -3293,6 +3317,64 @@ pub fn check_marked_end(observations: &[(String, Vec<Edtf>)]) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 20. A date with its year first (N5)
+
+/// The `day`th of `month` in `year`, each as the language writes it: the day
+/// first, then the year first, the day with each ordinal suffix and without.
+#[must_use = "an observation asserts nothing until `check_year_first` is given it"]
+pub fn observe_year_first(day: u8, month: &str, year: &str, options: Options) -> Forms {
+    let suffixes = lang_for(options.language).ordinal_suffixes.iter().copied();
+    let year_first = iter::once("")
+        .chain(suffixes)
+        .map(|suffix| format!("{year} {month} {day}{suffix}"));
+    let day_first = format!("{day} {month} {year}");
+    observe_all(iter::once(day_first).chain(year_first).collect(), options)
+}
+
+/// Rule 20: a day after its year and its month's name is the day before them.
+///
+/// # Panics
+///
+/// When a form gives anything else than the day first does.
+pub fn check_year_first(forms: &[(String, Answer)]) {
+    check_agree("the year first changes the date", forms);
+}
+
+// ---------------------------------------------------------------------------
+// 21. A symbol in round brackets (N10)
+
+/// `input` with each qualification symbol after it, bare and in round brackets.
+///
+/// The bare one is a word, and so are the brackets, which are written onto
+/// `input` too. That form is left out where `input` has other tokens with them
+/// on it, as a set has.
+#[must_use = "an observation asserts nothing until `check_bracketed_symbol` is given it"]
+pub fn observe_bracketed_symbol(input: &str, options: Options) -> Vec<Forms> {
+    let lang = lang_for(options.language);
+    ["?", "~", "%"]
+        .map(|symbol| {
+            let bracketed = format!("({symbol})");
+            let attached = keeps_tokens(&[input, &bracketed], lang);
+            let forms = [format!("{input} {symbol}"), format!("{input} {bracketed}")]
+                .into_iter()
+                .chain(attached.then(|| format!("{input}{bracketed}")));
+            observe_all(forms.collect(), options)
+        })
+        .into()
+}
+
+/// Rule 21: a qualification symbol in round brackets is the symbol.
+///
+/// # Panics
+///
+/// When brackets change an answer.
+pub fn check_bracketed_symbol(observations: &[Forms]) {
+    for forms in observations {
+        check_agree("round brackets change the symbol", forms);
+    }
+}
+
 #[cfg(test)]
 mod planted {
     //! Each check's assertions, pinned: one fabricated bad observation per
@@ -4891,6 +4973,62 @@ mod planted {
             "from circa 1914 to 21".into(),
             vec![parsed("1914-21"), parsed("1914~/1921")],
         )]);
+    }
+
+    #[test]
+    fn a_date_is_observed_with_its_year_first() {
+        let observed = observe_year_first(2, "january", "1940", en());
+        let date = || read(&["1940-01-02"]);
+        assert_eq!(
+            observed,
+            ["2 january 1940", "1940 january 2", "1940 january 2st"]
+                .into_iter()
+                .chain(["1940 january 2nd", "1940 january 2rd", "1940 january 2th"])
+                .map(|input| (String::from(input), date()))
+                .collect::<Forms>()
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "the year first changes the date: \"b\" gives")]
+    fn a_date_that_its_year_first_changes_fails() {
+        check_year_first(&forms([read(&["1940-01-12"]), read(&["1940-01"])]));
+    }
+
+    #[test]
+    fn a_bracketed_symbol_is_observed_beside_the_bare_one() {
+        let of = |input| -> Vec<Vec<String>> {
+            observe_bracketed_symbol(input, en())
+                .into_iter()
+                .map(|forms| forms.into_iter().map(|(text, _)| text).collect())
+                .collect()
+        };
+        assert_eq!(
+            of("1850"),
+            [
+                ["1850 ?", "1850 (?)", "1850(?)"],
+                ["1850 ~", "1850 (~)", "1850(~)"],
+                ["1850 %", "1850 (%)", "1850(%)"],
+            ]
+        );
+        // A set is EDTF as one word alone.
+        assert_eq!(
+            of("[1914,1918]").first().map(Vec::as_slice),
+            Some(
+                ["[1914,1918] ?", "[1914,1918] (?)"]
+                    .map(String::from)
+                    .as_slice()
+            )
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "round brackets change the symbol: \"b\" gives")]
+    fn a_symbol_that_its_brackets_change_fails() {
+        check_bracketed_symbol(&[
+            forms([read(&["1850?"]), read(&["1850?"])]),
+            forms([read(&["1850~"]), read(&["1850"])]),
+        ]);
     }
 
     /// Items, each as it is written once and whole.

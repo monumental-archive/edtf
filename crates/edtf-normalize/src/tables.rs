@@ -176,8 +176,9 @@ pub(crate) struct Lang {
     /// seasons (all grammatical forms), "Q1" to "Q4" and quadrimesters. A half
     /// and a quarter in words are rows of `modifiers`.
     pub groupings: &'static [(&'static [&'static str], u8)],
-    /// Words that may stand between a part of a year and its year, and
-    /// between a day and its month ("the first half OF 1940", N5, N7).
+    /// Words that may stand between a part and its whole: a day and its month, a
+    /// month or a part of a year and its year, and a decade and its century ("the
+    /// first half OF 1940", N5, N6, N7).
     pub of_words: &'static [&'static str],
     /// Words that may stand between a day and its time of day ("at", N21).
     pub at_words: &'static [&'static str],
@@ -185,7 +186,8 @@ pub(crate) struct Lang {
     /// UTC written onto it ("UTC+04:30", N21).
     pub utc_words: &'static [&'static str],
     /// The word before the parts of a date that a clause after it is about
-    /// ("…, THE day approximate", N10).
+    /// ("…, THE day approximate", N10), and before the century that a decade is
+    /// of ("the 80s of THE 19th century", N6).
     pub articles: &'static [&'static str],
     /// What such a clause says of the parts it names, and the qualifier each
     /// makes (N10).
@@ -486,7 +488,7 @@ static EN: Lang = Lang {
         (&["ad"], LEADING_AD),
         (&["ce"], CE),
     ],
-    century_words: &["century", "centuries", "c"],
+    century_words: &["century", "centuries", "cent", "c"],
     decade_suffixes: &["'s", "s"],
     modifiers: &[
         (&["first", "half"], Span::FirstHalf),

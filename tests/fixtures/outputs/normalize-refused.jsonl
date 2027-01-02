@@ -11,6 +11,7 @@
 {"lang":"en","input":"12 or January 1940","reason":"outOfGrammar"}
 {"lang":"en","input":"13/04/1985 - 04/13/1985","reason":"impossibleDate"}
 {"lang":"en","input":"170,000,000","reason":"outOfGrammar"}
+{"lang":"en","input":"1850 (?~)","reason":"outOfGrammar"}
 {"lang":"en","input":"1851-1852; printed 1853-1854","reason":"outOfGrammar"}
 {"lang":"en","input":"1861-67 (later print)","reason":"outOfGrammar"}
 {"lang":"en","input":"1862 (uncertain)","reason":"outOfGrammar"}
@@ -24,11 +25,14 @@
 {"lang":"en","input":"1900; 1973","reason":"outOfGrammar"}
 {"lang":"en","input":"1900; printed 1912","reason":"outOfGrammar"}
 {"lang":"en","input":"1909–1","reason":"outOfGrammar"}
+{"lang":"en","input":"1910 January 12-45","reason":"outOfGrammar"}
 {"lang":"en","input":"1915 late - autumn 1916","reason":"outOfGrammar"}
 {"lang":"en","input":"1915, from Camerawork, October 1916","reason":"outOfGrammar"}
 {"lang":"en","input":"1930s, printed early 1960s","reason":"outOfGrammar"}
 {"lang":"en","input":"1932, printed 1976 by Gunther Sander","reason":"outOfGrammar"}
 {"lang":"en","input":"1938, printed 1940s-1950s","reason":"outOfGrammar"}
+{"lang":"en","input":"1940 12 January","reason":"outOfGrammar"}
+{"lang":"en","input":"1940 February 30","reason":"impossibleDate"}
 {"lang":"en","input":"1960 and 1961 or 1962","reason":"outOfGrammar"}
 {"lang":"en","input":"1998–02","reason":"outOfGrammar"}
 {"lang":"en","input":"23rd Dynasty","reason":"outOfGrammar"}
@@ -43,6 +47,7 @@
 {"lang":"en","input":"90","reason":"outOfGrammar"}
 {"lang":"en","input":"AD 0","reason":"outOfGrammar"}
 {"lang":"en","input":"AD 12 January 500","reason":"outOfGrammar"}
+{"lang":"en","input":"April 12 of 1985","reason":"outOfGrammar"}
 {"lang":"en","input":"April 31 - 5 BC","reason":"impossibleDate"}
 {"lang":"en","input":"April 31 or 5 BC","reason":"impossibleDate"}
 {"lang":"en","input":"BC 500","reason":"outOfGrammar"}
@@ -87,6 +92,8 @@
 {"lang":"en","input":"some year from 1670 to April 1673","reason":"outOfGrammar"}
 {"lang":"en","input":"some year from 1900 to 1998, estimated to be 1950","reason":"outOfGrammar"}
 {"lang":"en","input":"some year up to 1985","reason":"outOfGrammar"}
+{"lang":"en","input":"the 80s in the 19th century","reason":"outOfGrammar"}
+{"lang":"en","input":"the 80s of the 2nd century BC","reason":"outOfGrammar"}
 {"lang":"en","input":"the century 1950 to 2049","reason":"outOfGrammar"}
 {"lang":"en","input":"the decade 1900 to 1910","reason":"outOfGrammar"}
 {"lang":"en","input":"the year 0","reason":"outOfGrammar"}

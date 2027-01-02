@@ -62,6 +62,7 @@ it does not name is a letter of a word.
 | `:` | the separator of a time of day (N21); else noise at the end of a leading word ("circa: 1920") |
 | `'`, `’` (U+2019) | the apostrophe of a decade ("'80s", "1980's") |
 | `?`, `~`, `%` | a qualification symbol (N10) |
+| `(`, `)` | the brackets of one qualification symbol, "(?)" (N10); else letters |
 
 The table is ISO's repertoire, extended by Unicode's own equivalences. ISO
 8601-1 §3.2.1 names the hyphen and the minus as date characters and maps
@@ -157,6 +158,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   what a mask says at level 1;
   `-00XX` for the 1st leaves out the year 1 BC; and ISO's century form
   (`-01`, 4.4.1.8) is not in Annex A.
+  In English the word is "century", "centuries", "cent" or "c", with a full stop
+  or without: "19th cent." is `18XX`, as "19th c." is.
   **The word "century" after the last ordinal is the word of every earlier
   ordinal that lacks it**, in an "or" list as in a range, with or without a
   part before each: "19th-20th century" is `18XX/19XX`, "19th or 20th
@@ -210,7 +213,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   in a date of any precision**: "June 500 BC" → `-0499-06`, "15 March 44 BC" →
   `-0043-03-15`, "spring 500 BC" → `-0499-21`, "15 марта 44 г. до н. э." →
   `-0043-03-15`. A date that its year opens takes it beside the year or at its
-  end: "500 BC June" and "500 June BC" are `-0499-06`. Year markers may sit
+  end: "500 BC June" and "500 June BC" are `-0499-06`, and "500 BC June 12" and
+  "500 June 12 BC" are `-0499-06-12`. Year markers may sit
   between the year and the era ("44 г. до н. э.", the standard Russian
   textbook form). Every rule of a date holds: the calendar check ("30 February
   44 BC" is an impossible date), a qualifier ("circa June 500 BC" →
@@ -286,7 +290,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   refused. An end of 1 to 12 is a month too, and one of 21 to 41 a sub-year
   code (N13) — and these limits apply identically to the spaced and range-word
   forms ("1914 - 21", "from 1914 to 21"), so spacing cannot smuggle a reading
-  past them. **After a month or a day only an end from 13 on is a year**: "24
+  past them. **After a month or a day only an end from 13 on is a year**, and none
+  after a day that its month's name stands before ("1910 January 12-13", N5): "24
   February 1941-42" is `1941-02-24/1942`, while "1911-04 - 12", "24 February
   1710–11" and "June 1911–12" are refused, because a number up to 12 after a
   month may be a day, and a double year on a date is Old Style dating, which
@@ -473,8 +478,16 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   language's table: "12th of April 1985", "the 12th of April 1985" and "12 of
   April 1985" are `1985-04-12`. It reads in every form the day before its
   month does: "12th of April" is `XXXX-04-12` (N9), and "12th of April to 15th
-  of May 1985" is `1985-04-12/1985-05-15` (N16). It stands nowhere else in a
-  date of a month: "April of 1985" and "12 April of 1985" are refused.
+  of May 1985" is `1985-04-12/1985-05-15` (N16). **Between a month's name and
+  its year it stands too**: "June of 1940" is `1940-06`, and "12 June of 1940"
+  and "12th of June of 1940" are `1940-06-12`. It stands nowhere else in a
+  date of a month: "April 12 of 1985" and "April of 12" are refused.
+
+  **The day may stand after a year and a month's name**: "1940 January 12" is
+  `1940-01-12`, as "1940 January" is `1940-01`. A number after that day is
+  another day of the month and no shortened year (N4, N16): "1910 January
+  12-13" is `1910-01-12/1910-01-13`, and "1910 January 12-45" is refused.
+  Before the month's name a day after its year is refused ("1940 12 January").
 
 - **N6 — decades:** "1980s"/"1980-е" → `198X`. Two forms are inherently
   ambiguous and reported as such: "**1900s**" is the 1900–1909 decade
@@ -488,7 +501,12 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   an option error. The two-digit ISO 8601-1 century (`19` for the 1900s) is
   rejected: it reads as "the 19th century", which is the 1800s. A decade
   tied to an explicit century is not ambiguous at all: "60-е годы XIX века" → `186X`
-  (`DecadeOfCentury`), the idiom behind «шестидесятники». A century written
+  (`DecadeOfCentury`), the idiom behind «шестидесятники». In English "of" stands
+  between the two, with "the" or without: "the 80s of the 19th century" is `188X`
+  and "the 00s of the 20th century" is `190X`. "In the" is not read for it. A
+  century before year one is refused in both languages, since the ten years of its
+  decade are no mask: "the 80s of the 2nd century BC" is 189 to 180 BC, -0188 to
+  -0179. A century written
   once after the last decade is that of each earlier decade, in whatever case
   (N2): "80-е или 90-е годы XX века" is `[198X,199X]` and "с 80-х по 90-е годы
   XX века" is `198X/199X`. python-edtf is
@@ -531,8 +549,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   after it, takes a qualifier ("circa Q1 1940" → `1940-33~`) and an era ("the
   first half of 500 BC" → `-0499-40`), and is the end of a range ("the first
   quarter to the third quarter of 1940" → `1940-33/1940-35`). "Of" may stand
-  between any of them and its year, a season included ("spring of 1940" →
-  `1940-21`).
+  between any of them and its year, a season included, which "the" may open
+  ("summer of 1940" and "the summer of 1940" → `1940-22`).
   A part may stand without its year, as a month may (N9): "spring" is
   `XXXX-21`, "the first quarter" is `XXXX-33`, and "spring-summer 1940" is
   `1940-21/1940-22` (N16). It takes no day and no part, so "12 spring" and
@@ -800,6 +818,12 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   The lexer makes the clause one token, so its "and" joins no list (N14) and its
   "uncertain" is no qualifier of the whole. It does so only after a date and a
   comma: "before, the year uncertain 1985" is a qualifier and its year.
+  **A qualification symbol in round brackets is the symbol**, wherever a trailing
+  one is read: "1850 (?)" and "1850(?)" are `1850?`, "1850 (~)" is `1850~` and
+  "1850 (%)" is `1850%`. Text with the brackets is no EDTF, so the mark is the
+  whole expression's: "1914/1918(~)" is `1914~/1918~`, as "1914/1918 ~" is.
+  Brackets around anything but one symbol are an annotation (N11), and a symbol
+  in brackets before a date is not read ("(?) 1850").
   Recorded so it is not re-proposed: doubt about one part written inside the
   date ("possibly June, 2004"), because which part a word before a date is about
   cannot be told from its place.
@@ -1234,7 +1258,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   without a year, periods among them, take the one the others state, or the
   list is refused when those do not state one year (N16); a date with an era is
   that date in the year the era gives, for every era phrase in each place it may
-  stand (N3); a hyphen that touches a year gives the date in the
+  stand (N3); the day after a year and a month's name gives the date with the day
+  before them (N5); a qualification symbol in round brackets gives what the bare
+  one gives (N10); a hyphen that touches a year gives the date in the
   negative year and the range, each where N4 says it reads; every
   season word with two adjacent years has the readings of N17; two
   all-numeric dates in one text are read in one order (N5); a solidus between
