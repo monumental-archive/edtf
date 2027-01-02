@@ -224,22 +224,26 @@ fn from_julian_month_and_negative_year() {
     assert_eq!(run.stdout, "1900-02-13/1900-03-13\n-0044-03-13\n");
 }
 
-/// `from-julian` prints EDTF or nothing (#365).
-///
-/// A Gregorian day outside the years -9999 to 9999 needs the `Y` form,
-/// which carries no month or day, so the conversion is refused. Before #365 the first four printed
-/// `10000-03-14`, `10000-03-13`, `9999-03-15/10000-03-13` and
-/// `10000-03-14/10001-03-14` and exited 0; the last reported a shape
-/// error for a year of the right shape.
+/// A Gregorian day beyond ±9999 is printed under its `Y` year
+/// (ISO 8601-2 4.7.2).
 #[test]
-fn from_julian_refuses_results_past_four_digit_years() {
-    for input in [
-        "10000-01-01",
-        "9999-12-31",
-        "9999",
-        "10000",
-        "-9223372036854775808",
-    ] {
+fn from_julian_past_the_four_digit_years() {
+    let run = edtf(&["from-julian", "9999-12-31", "9999", "10000", "-9999-01"]).expect("edtf runs");
+    assert!(run.success);
+    assert_eq!(
+        run.stdout,
+        "Y10000-03-13\n\
+         9999-03-15/Y10000-03-13\n\
+         Y10000-03-14/Y10001-03-14\n\
+         Y-10000-10-16/Y-10000-11-15\n"
+    );
+}
+
+/// `from-julian` prints EDTF or nothing (#365): a year of more than 18 digits
+/// has no value.
+#[test]
+fn from_julian_refuses_years_past_the_supported_range() {
+    for input in ["1000000000000000000-01-01", "-9223372036854775808"] {
         let refused = edtf(&["from-julian", input]).expect("edtf runs");
         assert!(!refused.success, "{input} must be refused");
         assert!(
@@ -249,14 +253,16 @@ fn from_julian_refuses_results_past_four_digit_years() {
         );
         assert_eq!(
             refused.stderr.trim(),
-            format!("{input}: converted year out of range")
+            format!("{input}: year past the supported range of 18 digits")
         );
     }
     // A year too large for `i64` is out of range too, not a shape error.
     let too_large = edtf(&["from-julian", "99999999999999999999"]).expect("edtf runs");
     assert!(!too_large.success);
     assert!(
-        too_large.stderr.contains("converted year out of range"),
+        too_large
+            .stderr
+            .contains("year past the supported range of 18 digits"),
         "got {:?}",
         too_large.stderr
     );

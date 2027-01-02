@@ -125,19 +125,11 @@ fn checked(date: Result<Date, ValueError>) -> Expr {
     date.map_or(Expr::Impossible, Expr::Date)
 }
 
-/// A four-digit `Year` for `year`, or `None` outside the standard range: the
-/// year of every month and day the normaliser writes (N8).
+/// The `Year` of a value, in its canonical form: four digits within ±9999,
+/// `Y`-prefixed beyond (ISO 8601-2 4.7.2). `None` is a year core cannot hold
+/// (D30).
 fn year_of(year: i64) -> Option<Year> {
-    if !(-9999..=9999).contains(&year) {
-        return None;
-    }
     Year::from_value(year).ok()
-}
-
-/// A `Year` for any value, in the one form core accepts for it: four
-/// digits within ±9999, `Y`-prefixed beyond (ISO 8601-2 4.7.2).
-fn year_any(y: i64) -> Option<Year> {
-    Year::from_value(y).ok()
 }
 
 /// A year-precision `Date`.
@@ -294,11 +286,9 @@ fn year_num(t: &Token<'_>) -> Option<i64> {
 
 /// The astronomical year that `year` of an era is: 500 BC is -499 and
 /// 79 CE is 79. No era has a year 0 (N3).
-///
-/// Five digits are a year only before year one: 10000 BC is -9999.
 fn year_in_era(year: Digits, bc: bool) -> Option<i64> {
     let value = i64::from(year.value);
-    if value < 1 || (year.width > 4 && !bc) {
+    if value < 1 {
         return None;
     }
     if bc {
@@ -543,11 +533,11 @@ fn split_era<'list, 'text>(
 /// `tokens`, a date with an era after it, with the era on the year that opens
 /// it ("500 June BC"); nothing where no year does.
 ///
-/// The year is one without its era: in "12 January BC" the number is a day.
+/// The year has more digits than a day: in "12 January BC" the number is one.
 fn year_opens<'text>(tokens: &[Token<'text>], bc: bool) -> Option<Vec<Token<'text>>> {
     let mut dated = tokens.to_vec();
     let first = dated.first_mut()?;
-    year_num(first)?;
+    plain(first).filter(|digits| digits.width > 2)?;
     first.kind = first.in_era(bc)?;
     Some(dated)
 }
@@ -1367,24 +1357,16 @@ fn carried(like: &Date, q: Qualifier) -> Qualifier {
 }
 
 /// `bound` cut to the precision of `like`, its year in the form its value
-/// takes (`year_any`), carrying `like`'s qualifier and `q`. `None` is a month
-/// or a day in a year beyond ±9999 (N8).
+/// takes, carrying `like`'s qualifier and `q`. `None` is a year core cannot
+/// hold (D30).
 fn cut(bound: BoundDate, like: &Date, q: Qualifier) -> Option<Date> {
-    let (year, month, day) = match (like.month(), like.day()) {
-        (None, _) => (year_any(bound.year())?, None, None),
-        (Some(_), None) => (
-            year_of(bound.year())?,
-            Some(DateField::from_value(bound.month()).ok()?),
-            None,
-        ),
-        (Some(_), Some(_)) => (
-            year_of(bound.year())?,
-            Some(DateField::from_value(bound.month()).ok()?),
-            Some(DateField::from_value(bound.day()).ok()?),
-        ),
+    let field = |part: Option<DateField>, value| {
+        part.map(|_| DateField::from_value(value)).transpose().ok()
     };
+    let month = field(like.month(), bound.month())?;
+    let day = field(like.day(), bound.day())?;
     Some(
-        Date::new(year, month, day)
+        Date::new(year_of(bound.year())?, month, day)
             .ok()?
             .qualified(carried(like, q)),
     )
@@ -1752,16 +1734,14 @@ fn distribute_year(dates: &mut [(&mut Expr, &mut Vec<Note>)]) -> Option<()> {
             Some(_) => return None,
         }
     }
-    let year = year_of(stated?);
+    let year = year_of(stated?)?;
     for (e, n) in &mut *dates {
         let Expr::Date(d) = e else { continue };
         if year_less(d) {
             // The stated year can make the date impossible: February 29
-            // in a common year (N14), or a year beyond ±9999.
-            **e = year.map_or(Expr::Impossible, |written| {
-                let qualified = written.with_qualifier(d.year().qualifier());
-                checked(Date::new(qualified, d.month(), d.day()))
-            });
+            // in a common year (N14).
+            let qualified = year.with_qualifier(d.year().qualifier());
+            **e = checked(Date::new(qualified, d.month(), d.day()));
             n.retain(|note| *note != Note::MissingYearMasked);
             n.push(Note::EndpointYearDistributed);
         }

@@ -14,8 +14,10 @@ feature.
 - `convert` — year / year-month / complete-date parts as they arrive from
   archival records, producing an EDTF value built through `edtf-core`'s
   constructors: a date for a complete date, an interval from the first to
-  the last Gregorian day for a Julian year or month. A result outside the
-  Gregorian years −9999 to 9999 is refused with `CalendarError::OutOfRange`.
+  the last Gregorian day for a Julian year or month. A day beyond ±9999 is
+  written under a `Y` year: Julian `9999-12-31` is `Y10000-03-13`. Only a
+  Gregorian year of more than 18 digits is refused, with
+  `CalendarError::OutOfRange`.
 - `parse_julian` — the text forms `Y`, `Y-MM` and `Y-MM-DD` (astronomical
   year, optional `-`) read into the parts `convert` takes.
 - Optional `serde` feature: a `JulianDate` serialises as the text it prints

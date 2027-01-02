@@ -32,9 +32,24 @@ fn ok(input: &str, expected: &str) {
 // Years and eras
 
 #[test]
-fn bc_years_beyond_the_edtf_year_range_fail_closed() {
-    // 20000 BC would be astronomical -19999, outside the four-digit model.
-    no_match("20000 BC");
+fn era_years_beyond_four_digits_take_the_y_form() {
+    // N3: a number of five digits is a year when an era is beside it.
+    ok("10000 BC", "-9999");
+    ok("June 10000 BC", "-9999-06");
+    ok("10001 BC", "Y-10000");
+    ok("20000 BC", "Y-19999");
+    ok("spring 20000 BC", "Y-19999-21");
+    ok("15 March 20000 BC", "Y-19999-03-15");
+    ok("15/03/20000 BC", "Y-19999-03-15");
+    ok("20000 June BC", "Y-19999-06");
+    ok("10000 AD", "Y10000");
+    ok("AD 12000", "Y12000");
+    // Its leading zeros add nothing, after year one or before it.
+    ok("00500 AD", "0500");
+    ok("00500 BC", "-0499");
+    // Without an era nothing says that it is a year.
+    no_match("20000");
+    no_match("June 20000");
 }
 
 /// The era of a date that hyphens join is its last number's, and a part
@@ -618,12 +633,9 @@ fn non_decade_years_with_a_decade_suffix_fail_closed() {
 }
 
 #[test]
-fn era_years_outside_the_model_fail_closed() {
-    no_match("0 AD"); // no year zero in era phrasing
-    no_match("10000 AD"); // five digits only ever fit BC (astronomical -9999)
-    no_match("00500 AD");
-    ok("10000 BC", "-9999");
-    ok("June 10000 BC", "-9999-06");
+fn no_era_has_a_year_zero() {
+    no_match("0 AD");
+    no_match("0 BC");
 }
 
 // ---------------------------------------------------------------------------

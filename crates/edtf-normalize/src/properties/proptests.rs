@@ -31,6 +31,23 @@ use crate::tables::Lang;
 /// Years an atom states.
 const YEARS: RangeInclusive<u32> = 1000..=2100;
 
+/// Dates one unit from where a year changes its form, ±9999 (N8), one of each
+/// precision on each side.
+const EDGES: [&str; 12] = [
+    "9999",
+    "9999-12",
+    "9999-12-31",
+    "Y10000",
+    "Y10000-01",
+    "Y10000-01-01",
+    "-9999",
+    "-9999-01",
+    "-9999-01-01",
+    "Y-10000",
+    "Y-10000-12",
+    "Y-10000-12-31",
+];
+
 /// `n` (1-39) as a Roman numeral.
 fn roman(n: u32) -> String {
     let mut out = String::new();
@@ -91,7 +108,7 @@ fn ru(options: Options) -> Options {
 
 /// One atom: a row of the language's month, season, ordinal, era,
 /// decade or century table, with the numbers it needs, a year with a sign
-/// among them; or a plain year or an all-numeric date.
+/// among them; or a plain year, an all-numeric date or one of [`EDGES`].
 ///
 /// An atom that an option reads is drawn more often where that option is set:
 /// a bare decade under a default century, an all-numeric date under a numeric
@@ -131,11 +148,15 @@ fn atom(options: Options) -> BoxedStrategy<String> {
             .prop_flat_map(move |day| {
                 (
                     select(year_forms(options.language, day)),
-                    1_u16..=3000,
+                    prop_oneof![3 => 1_u32..=3000, 1 => 9990_u32..=99_999],
                     select(lang.eras.to_vec()),
                 )
             })
-            .prop_flat_map(move |(form, year, era)| select(era_texts(&form, year, &era, lang)))
+            .prop_filter_map("no text", move |(form, year, era)| {
+                let texts = era_texts(&form, year, &era, lang);
+                (!texts.is_empty()).then(|| select(texts))
+            })
+            .prop_flat_map(|texts| texts)
             .boxed(),
         (100_u32..=209, select(lang.decade_suffixes.to_vec()))
             .prop_map(|(decade, suffix)| format!("{decade}0{suffix}"))
@@ -151,6 +172,7 @@ fn atom(options: Options) -> BoxedStrategy<String> {
             })
             .boxed(),
         YEARS.prop_map(|y| format!("{y}")).boxed(),
+        select(EDGES.to_vec()).prop_map(String::from).boxed(),
     ];
     if !lang.ordinal_words.is_empty() {
         kinds.push(
@@ -395,7 +417,7 @@ proptest! {
         (options, form) in (any_options(), 1_u8..=28).prop_flat_map(|(options, day)| {
             (Just(options), select(year_forms(options.language, day)))
         }),
-        year in 1_u16..=9999
+        year in prop_oneof![1_u32..=9999, 10_000_u32..=99_999]
     ) {
         check_era(&observe_era(&form, year, options));
     }

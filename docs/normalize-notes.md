@@ -129,8 +129,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   `-0499-06~`), year inheritance (N16: "June-July 500 BC" →
   `-0499-06/-0499-07`), and before and after (N8: "before June 500 BC" →
   `[..-0499-05]`).
-  **A year of one to four digits is a year when an era is written beside it**,
-  as in "44 BC"; 10000 BC, which is `-9999`, is one too. Without an era a
+  **A number of one to five digits is a year when an era is written beside
+  it**, as in "44 BC". Beyond ±9999 it takes the `Y` form (ISO 8601-2 4.7.2):
+  10000 BC is `-9999`, "20000 BC" is `Y-19999`, "June 20000 BC" is
+  `Y-19999-06` and "10000 AD" is `Y10000`. Without an era a
   two-digit year stays refused ("12 January 85", N5), since its century is
   unknown, and in "12 January BC" the number is a day. In an all-numeric date
   the era comes last and the year is the field it is without one (N5),
@@ -353,11 +355,11 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   its own `lo` and `hi`, as written ("no later than Y17E7" → `[..Y17E7]`);
   a stepped or cut unit takes the canonical year form of its value, four
   digits within ±9999 and `Y`-prefixed beyond (4.7.2):
-  "before Y10000" → `[..9999]`, "after 9999" → `[Y10000..]`. The normaliser
-  writes no month or day in a year beyond ±9999, though core reads one (D1
-  in `spec-notes.md`), so strictly after December 9999 or its
-  last day, and strictly before January -9999 or its first day, is refused
-  (N14), while "after 9999-11" is `[9999-12..]`. The unit carries the
+  "before Y10000" → `[..9999]`, "after 9999" → `[Y10000..]`. A month and a
+  day stand under either form (D1 in `spec-notes.md`): "after December 9999"
+  → `[Y10000-01..]`, "after 31 December 9999" → `[Y10000-01-01..]`, "before
+  January 10000 BC" → `[..Y-10000-12]`. Only a step past the last year core
+  holds (D30) has no unit. The unit carries the
   operand's qualifier ("before circa 1917" → `[..1916~]`), and a phrase
   over a qualified century part keeps the part's edge ("no later than
   early 19th century~" → `[..1829~]`), though the part alone falls back to
@@ -554,8 +556,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   (`1950S2`, some year from 1900 to 1999), is a stated year that is not
   fully specified, so it refuses as above: "June or 1950S2" has no answer.
   `1950S4` is 1950 and no other year, so "June or 1950S4" is
-  `[1950-06,1950S4]`. A stated year beyond ±9999 takes no month here (N8),
-  so "June or Y17000" is an impossible date (N14).
+  `[1950-06,1950S4]`. A stated year beyond ±9999 is lent like any other:
+  "June or Y17000" is `[Y17000-06,Y17000]`.
   Recorded so it is not re-proposed: refusing "june or 1940" would need an
   exception for a bare year that this decision has no reason for, and
   leaving the month year-less (`[XXXX-06,1940]`) would say its year is

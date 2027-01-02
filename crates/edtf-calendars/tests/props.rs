@@ -23,6 +23,10 @@ use proptest::prelude::*;
 #[cfg(feature = "serde")]
 use serde_json::{Value, json};
 
+/// The last year `edtf-core` holds, and its negative the first: 18 digits
+/// (D30).
+const LAST_YEAR: i64 = 999_999_999_999_999_999;
+
 /// The last day of a month; 0 for a month no calendar has, so that no day
 /// is within it.
 const fn last_day(month: u8, leap: bool) -> u8 {
@@ -60,6 +64,28 @@ fn bound_days(value: &Edtf) -> Option<(BoundDate, BoundDate)> {
 /// How many days `earliest` to `latest` holds, both ends included.
 fn day_count((earliest, latest): (BoundDate, BoundDate)) -> usize {
     (earliest.julian_day_number()..=latest.julian_day_number()).count()
+}
+
+/// The first and last Julian days of the day, month or year the parts name.
+///
+/// # Errors
+///
+/// `InvalidDate` when they name none.
+fn julian_span(
+    year: i64,
+    month: Option<u8>,
+    day: Option<u8>,
+) -> Result<(JulianDate, JulianDate), CalendarError> {
+    let (first, last) = match (month, day) {
+        (Some(named), Some(only)) => ((named, only), (named, only)),
+        (Some(named), None) => ((named, 1), (named, last_day(named, julian_leap(year)))),
+        (None, None) => ((1, 1), (12, 31)),
+        (None, Some(_)) => return Err(CalendarError::InvalidDate),
+    };
+    Ok((
+        JulianDate::new(year, first.0, first.1)?,
+        JulianDate::new(year, last.0, last.1)?,
+    ))
 }
 
 /// The independent oracle for `parse_julian`'s shape.
@@ -151,7 +177,9 @@ proptest! {
     /// A year span covers exactly the Julian year's own day count, and its
     /// endpoints are the converted first and last days.
     #[test]
-    fn year_span_has_julian_length(year in -9_000_i64..=9_000) {
+    fn year_span_has_julian_length(
+        year in supported_year().expect("both limits convert")
+    ) {
         let value = convert(year, None, None).expect("year converts");
         let span = bound_days(&value).expect("a converted year is closed");
         let expected = if is_julian_leap(year) { 366 } else { 365 };
@@ -160,7 +188,9 @@ proptest! {
 
     /// A month span covers exactly the Julian month's own day count.
     #[test]
-    fn month_span_has_julian_length(year in -9_000_i64..=9_000, month in 1_u8..=12) {
+    fn month_span_has_julian_length(
+        year in supported_year().expect("both limits convert"), month in 1_u8..=12
+    ) {
         let value = convert(year, Some(month), None).expect("month converts");
         let span = bound_days(&value).expect("a converted month is closed");
         prop_assert_eq!(day_count(span), usize::from(last_day(month, is_julian_leap(year))));
@@ -169,7 +199,9 @@ proptest! {
     /// Day-precision conversion agrees with the span endpoints: converting
     /// the first/last Julian day of a month lands on its span's bounds.
     #[test]
-    fn day_conversion_agrees_with_spans(year in -9_000_i64..=9_000, month in 1_u8..=12) {
+    fn day_conversion_agrees_with_spans(
+        year in supported_year().expect("both limits convert"), month in 1_u8..=12
+    ) {
         let value = convert(year, Some(month), None).expect("month converts");
         let (earliest, latest) = bound_days(&value).expect("a converted month is closed");
         let first = convert(year, Some(month), Some(1)).expect("day converts");
@@ -179,54 +211,43 @@ proptest! {
         prop_assert_eq!(bound_days(&last), Some((latest, latest)));
     }
 
-    /// `convert` over any parts returns, and agrees with the arithmetic.
+    /// What `convert` returns is EDTF and agrees with the arithmetic.
     ///
-    /// An `Ok` value's bounds are the
-    /// arithmetic's first and last Gregorian days of the Julian span, and
-    /// its text parses back to it; an `OutOfRange` is a span whose
-    /// arithmetic is refused or leaves the years -9999 to 9999.
+    /// A value's bounds are the arithmetic's first and last Gregorian days of
+    /// the Julian span, its text parses back to it, and it is a date exactly
+    /// when a day was given.
     #[test]
     fn convert_returns_edtf_matching_the_arithmetic(
-        year in prop_oneof![any::<i64>(), -10_100_i64..=10_100],
-        month in prop_oneof![any::<Option<u8>>(), (1_u8..=12).prop_map(Some), Just(None)],
-        day in prop_oneof![any::<Option<u8>>(), (1_u8..=31).prop_map(Some), Just(None)],
+        (year, month, day) in any_parts().expect("every limit converts")
     ) {
-        let result = convert(year, month, day);
-        let days_of_year = |first: (u8, u8), last: (u8, u8)| {
-            Ok((JulianDate::new(year, first.0, first.1)?, JulianDate::new(year, last.0, last.1)?))
-        };
-        let span = match (month, day) {
-            (Some(named), Some(only)) => days_of_year((named, only), (named, only)),
-            (Some(named), None) => {
-                days_of_year((named, 1), (named, last_day(named, is_julian_leap(year))))
-            }
-            (None, None) => days_of_year((1, 1), (12, 31)),
-            (None, Some(_)) => Err(CalendarError::InvalidDate),
-        };
-        let Ok((first, last)) = span else {
-            prop_assert_eq!(result, Err(CalendarError::InvalidDate));
-            return Ok(());
-        };
-        let days = julian_to_gregorian(first)
-            .and_then(|earliest| Ok((earliest, julian_to_gregorian(last)?)));
-        match (result, days) {
-            (Ok(value), Ok(expected)) => {
-                prop_assert_eq!(bound_days(&value), Some(expected));
-                prop_assert_eq!(Edtf::parse(&value.to_string()), Ok(value.clone()));
-                prop_assert_eq!(matches!(value, Edtf::Date(_)), day.is_some());
-            }
-            (Err(CalendarError::OutOfRange), Ok((earliest, latest))) => {
-                let four_digits = |date: BoundDate| (-9999..=9999).contains(&date.year());
-                prop_assert!(
-                    !four_digits(earliest) || !four_digits(latest),
-                    "{}..{} is within four digits", earliest, latest
-                );
-            }
-            (Err(refusal), Err(arithmetic)) => prop_assert_eq!(refusal, arithmetic),
-            (other, arithmetic) => {
-                return Err(TestCaseError::fail(format!("{other:?} for {arithmetic:?}")));
-            }
+        if let Ok(value) = convert(year, month, day) {
+            let (first, last) = julian_span(year, month, day).expect("the parts are a span");
+            let days = julian_to_gregorian(first).ok().zip(julian_to_gregorian(last).ok());
+            prop_assert_eq!(bound_days(&value), days);
+            prop_assert_eq!(Edtf::parse(&value.to_string()), Ok(value.clone()));
+            prop_assert_eq!(matches!(value, Edtf::Date(_)), day.is_some());
         }
+    }
+
+    /// `convert` refuses parts that are no Julian day, month or year, and
+    /// otherwise exactly a span with a Gregorian day past the years
+    /// `edtf-core` holds (D30), which is `OutOfRange`.
+    #[test]
+    fn convert_refuses_only_past_the_supported_years(
+        (year, month, day) in any_parts().expect("every limit converts")
+    ) {
+        let expected = julian_span(year, month, day).and_then(|(first, last)| {
+            let supported = |date| {
+                julian_to_gregorian(date)
+                    .is_ok_and(|converted| (-LAST_YEAR..=LAST_YEAR).contains(&converted.year()))
+            };
+            if supported(first) && supported(last) {
+                Ok(())
+            } else {
+                Err(CalendarError::OutOfRange)
+            }
+        });
+        prop_assert_eq!(convert(year, month, day).map(|_| ()), expected);
     }
 
     /// `parse_julian` reads exactly the three forms.
@@ -295,31 +316,72 @@ fn gregorian_jdn_limits() -> Result<(i128, i128), ValueError> {
     Ok((first.julian_day_number(), last.julian_day_number()))
 }
 
+/// The Julian year of a Gregorian day; `None` when either calendar does not
+/// have it.
+fn julian_year_of(year: i64, month: u8, day: u8) -> Option<i64> {
+    let gregorian = BoundDate::new(year, month, day).ok()?;
+    Some(gregorian_to_julian(gregorian).ok()?.year())
+}
+
+/// Any Julian year whose every day `convert` returns (D30), with its two ends
+/// and the years around ±9999 weighted in.
+///
+/// `None` as for [`any_year`].
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "both ends are 18 digits, far more than 400 years inside i64"
+)]
+fn supported_year() -> Option<impl Strategy<Value = i64>> {
+    // The year at each end is supported in part.
+    let low = julian_year_of(-LAST_YEAR, 1, 1)? + 1;
+    let high = julian_year_of(LAST_YEAR, 12, 31)? - 1;
+    Some(prop_oneof![
+        2 => low..=high,
+        1 => low..=low + 400,
+        1 => high - 400..=high,
+        2 => -10_100_i64..=10_100,
+    ])
+}
+
+/// The parts `convert` takes: a year of [`any_year`], and any month and day or
+/// none, most of them within a calendar's.
+///
+/// `None` as for [`any_year`].
+fn any_parts() -> Option<impl Strategy<Value = (i64, Option<u8>, Option<u8>)>> {
+    Some((
+        any_year()?,
+        prop_oneof![any::<Option<u8>>(), (1_u8..=12).prop_map(Some), Just(None)],
+        prop_oneof![any::<Option<u8>>(), (1_u8..=31).prop_map(Some), Just(None)],
+    ))
+}
+
 /// Any `i64` year, with the edges weighted in: the `i64` limits, the
-/// Julian years where the Gregorian year leaves `i64`, the years around
-/// zero and the reform, and leap and century years.
+/// Julian years where the Gregorian year leaves `i64` or the years
+/// `edtf-core` holds, the years around zero, the reform and ±9999, and leap
+/// and century years.
 ///
 /// `None` when a Gregorian limit has no Julian year in `i64`.
 #[expect(
     clippy::arithmetic_side_effects,
-    reason = "both edges are far more than 400 years inside i64, and the multiples stay inside its limits"
+    reason = "the edges are far more than 400 years inside i64, and the multiples stay inside its limits"
 )]
 fn any_year() -> Option<impl Strategy<Value = i64>> {
-    // Where the Gregorian year leaves `i64`. Only a centre for sampling;
-    // the properties judge the result by the oracles above.
-    let edge = |year, month, day| {
-        let limit = BoundDate::new(year, month, day).ok()?;
-        Some(gregorian_to_julian(limit).ok()?.year())
-    };
-    let low = edge(i64::MIN, 1, 1)?;
-    let high = edge(i64::MAX, 12, 31)?;
+    // Where the Gregorian year leaves `i64` and the years of D30. Only
+    // centres for sampling; the properties judge the result by the oracles
+    // above.
+    let low = julian_year_of(i64::MIN, 1, 1)?;
+    let high = julian_year_of(i64::MAX, 12, 31)?;
+    let first = julian_year_of(-LAST_YEAR, 1, 1)?;
+    let last = julian_year_of(LAST_YEAR, 12, 31)?;
     Some(prop_oneof![
         4 => any::<i64>(),
         2 => i64::MIN..=i64::MIN + 400,
         2 => i64::MAX - 400..=i64::MAX,
         2 => low - 400..=low + 400,
         2 => high - 400..=high + 400,
-        2 => -10_000_i64..=10_000,
+        2 => first - 2..=first + 2,
+        2 => last - 2..=last + 2,
+        2 => -10_100_i64..=10_100,
         2 => (i64::MIN.div_euclid(400) + 1..=i64::MAX.div_euclid(400))
             .prop_map(|cycle| cycle * 400),
         2 => (i64::MIN.div_euclid(100) + 1..=i64::MAX.div_euclid(100))

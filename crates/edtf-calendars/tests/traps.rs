@@ -140,39 +140,39 @@ fn precision_honesty() {
     );
 }
 
-/// A Gregorian day outside the years −9999 to 9999 is refused, since each day
-/// is written under a four-digit year.
+/// A Gregorian day beyond ±9999 is returned under its `Y` year
+/// (ISO 8601-2 4.7.2).
 ///
 /// The edges sit where Julian and Gregorian years part: Julian 9999 ends in
 /// Gregorian 10000, and Julian -9999 begins in Gregorian -10000.
 #[test]
-fn results_past_the_four_digit_years_are_refused() {
-    assert_eq!(
-        convert(9999, Some(12), Some(31)),
-        Err(CalendarError::OutOfRange)
-    );
-    assert_eq!(convert(9999, None, None), Err(CalendarError::OutOfRange));
-    assert_eq!(
-        convert(10000, Some(1), Some(1)),
-        Err(CalendarError::OutOfRange)
-    );
-    assert_eq!(convert(10000, None, None), Err(CalendarError::OutOfRange));
-    assert_eq!(convert(-9999, None, None), Err(CalendarError::OutOfRange));
-    assert_eq!(
-        convert(i64::MIN, None, None),
-        Err(CalendarError::OutOfRange)
-    );
-    // The last Julian day that is converted, and the first.
+fn a_result_beyond_9999_is_returned() {
+    assert_converts(9999, Some(12), Some(31), "Y10000-03-13");
+    assert_converts(9999, Some(12), None, "Y10000-02-12/Y10000-03-13");
+    assert_converts(9999, None, None, "9999-03-15/Y10000-03-13");
+    assert_converts(10000, Some(1), Some(1), "Y10000-03-14");
+    assert_converts(-9999, None, None, "Y-10000-10-16/-9999-10-15");
+    // The last day of a four-digit year and the one after it; the first and
+    // the one before it.
     assert_converts(9999, Some(10), Some(19), "9999-12-31");
-    assert_eq!(
-        convert(9999, Some(10), Some(20)),
-        Err(CalendarError::OutOfRange)
-    );
+    assert_converts(9999, Some(10), Some(20), "Y10000-01-01");
     assert_converts(-9999, Some(3), Some(19), "-9999-01-01");
-    assert_eq!(
-        convert(-9999, Some(3), Some(18)),
-        Err(CalendarError::OutOfRange)
-    );
+    assert_converts(-9999, Some(3), Some(18), "Y-10000-12-31");
+}
+
+/// A Gregorian year of more than 18 digits is one `edtf-core` does not hold
+/// (D30).
+#[test]
+fn a_result_past_the_supported_years_is_refused() {
+    for year in [1_000_000_000_000_000_000, i64::MAX, i64::MIN] {
+        for (month, day) in [(None, None), (Some(12), None), (Some(12), Some(31))] {
+            assert_eq!(
+                convert(year, month, day),
+                Err(CalendarError::OutOfRange),
+                "Julian {year} {month:?} {day:?}"
+            );
+        }
+    }
 }
 
 /// The text forms: `Y`, `Y-MM`, `Y-MM-DD`.
@@ -232,7 +232,7 @@ fn display_forms() {
     );
     assert_eq!(
         CalendarError::OutOfRange.to_string(),
-        "converted year out of range"
+        "year past the supported range of 18 digits"
     );
     assert_prints(1917, 10, 25, "1917-10-25");
     assert_prints(-44, 3, 15, "-0044-03-15");
