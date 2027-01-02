@@ -299,6 +299,14 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   second reading and no note; and the minus sign U+2212 as a sign only would
   make a reading depend on which of two lookalikes was typed (ISO 8601-1 3.2.1
   maps it onto the hyphen).
+  **An end that is said to be unknown is left empty** (ISO 8601-2 10.2 c, d):
+  "from 1985, end unknown" is `1985/` and "to 1985, start unknown" is
+  `/1985`. The known end is any date that may end an interval, its own
+  qualifier on it ("from circa 1985, end unknown" → `1985~/`), and the whole
+  is an interval wherever one may stand (N14). An unknown end is not an open
+  one: "since 1985" is `1985/..` (N8). English alone has the words.
+  Recorded so it is not re-proposed: words for `..` beside an interval's end
+  that differ from "since" and "until" are not in English.
   Each hyphen of the repertoire (section 2) reads exactly as U+002D does,
   inside a date and between two: "1985‐04" → `1985-04`, "−1000" →
   `-1000`, "January −0500" → both readings of "January -0500". A
@@ -401,6 +409,33 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   | strictly after | `later than`, `after` | `после`, `позже`, `позднее` | none | none | `[succ(hi)..]` |
   | on or after | `on or after`, `no earlier than`, `not earlier than`, `not before` | `не ранее`, `не раньше` | `or later`, `at the earliest` | `или позже`, `или позднее` | `[lo..]` |
   | period starting | `since` | `начиная с`, `с` | none | none | `X/..` |
+
+  **A range in a set has words by its unit**, in English: "some" makes the
+  one-of set (6.2) and "every" the set of all members (6.1), and "year",
+  "month" or "day" names the precision of the dates.
+
+  | Phrase | Output |
+  | --- | --- |
+  | `some year from 1670 to 1673` | `[1670..1673]` |
+  | `every year from 1670 to 1673` | `{1670..1673}` |
+  | `every year up to 1985` | `{..1985}` |
+  | `every year from 1985 onwards` | `{1985..}` |
+
+  Each end is one unit: of that precision, with every digit specified and no
+  qualifier. Any other is refused: "some year from 1670 to April 1673", "some
+  month from 1670 to 1673", "some year from 167X to 1673", "some year from
+  1670? to 1673". The two ends are read as those of any range, so a shortened
+  end (N4), a shared year (N16) and a shared era (N20) hold: "some month from
+  April to June 1985" is `[1985-04..1985-06]`. A qualifier of the whole goes on
+  both ends (N10), and a range that ends before it starts is an impossible date
+  (N14). A range is a side of a list as the set it is (N14): "1960 or some
+  year from 1670 to 1673" is `[1960,1670..1673]`, and "1960 or every year from
+  1670 to 1673" is `1960` or `{1670..1673}`. A range between two ends is a
+  span, so it is an operand of the phrases above: "before some year from 1670
+  to 1673" is `[..1669]`. One side is open after "every" alone, since "1985 or
+  earlier" says it of one: "some year up to 1985" is refused. Recorded so it
+  is not re-proposed: words for a range with no set around it (`1670..1673`),
+  which English does not tell from the set.
 
   A postfix phrase ends an alternative (N14): it is one only when what
   follows it is the end of the expression or an "or" word. A comma is
@@ -604,6 +639,33 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   expression: an all-members set is no date and time expression, so it is no
   member of a set (6.1, 6.2), and a list that holds one reports each
   alternative as a reading ("1914 or {1667,1668}" is `1914` or `{1667,1668}`).
+  **"and" makes the set of all its members** (6.1) as "or" makes the set of
+  one, in English: "1960 and 1961" is `{1960,1961}` and "1960 and 1961 and
+  April 1962" is `{1960,1961,1962-04}`, with `AndMembers`. What is said here
+  of "or" holds for it: a side is whatever an alternative may be, a stated
+  year and a qualifier scope every side ("June and July 1940" →
+  `{1940-06,1940-07}`), equal members are written once, and a set of all
+  members or a range gives its elements in place ("1914 and {1667,1668}" →
+  `{1914,1667,1668}`). An "and" that ends a range is the range's: "between
+  1960 and 1961" is `1960/1961`, and "between 1960 and 1961 and 1965" is
+  `{1960/1961,1965}`. What is written once is every side's (N2, N20): "500 and
+  490 BC" is `{-0499,-0489}`, "AD 50 and 60" is `{0050,0060}`, and "19th and
+  20th century" is `{18XX,19XX}`. A list with both words is refused ("1960 and
+  1961 or 1962"), since nothing says which binds first. One rule differs, for
+  a side that is a set of the other kind, which is no member: a member is a
+  date and time expression, and a set is none (6.1, 6.2; ISO 8601-1 3.1.3.1;
+  D9). Under "or" one side is the value, so each is reported (above). Under
+  "and" every side is claimed and no side alone is what the text says, so the
+  list is refused: "1863 and before 1850", "1863 and early 19th century",
+  "early and mid 19th century", "1960 and [1670,1671]" and "1960 and some year
+  from 1670 to 1673". The 1st century BC is such a set (N2), so "2nd and 1st
+  century BC" is refused, as the range is. Recorded so it is not re-proposed:
+  "1960 and 1961" as the interval, which "to" and "between … and" say; a
+  one-of side of "and" read as the set of all members of both
+  (`{1863,..1849}`), which says every year up to 1849 where the text does not;
+  each side of it reported as a reading, which gives as the answer half of
+  what "and" claims; and "1960, 1961 and 1962", since a comma is not read
+  between the sides of "or" either, and the two lists are one rule.
   "or" separates whole alternatives, except inside a before/after phrase of
   N8's table, where no date follows the "or". It never binds inside a range,
   and any number of alternatives is read. When any reading of an input dies at
@@ -796,9 +858,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   (`-1984-04`); a sub-year code is EDTF's notation and no prose, so in
   "1985-30 BC" the second number is a year, `-1984/-0029`. A qualifier over
   the range goes to both ends ("circa 500-400 BC" → `-0499~/-0399~`).
-  **The rule is one for a range and for an "or" list.** An era after the last
-  alternative is that of every earlier one that states a year or a century and
-  no era: "500 or 490 BC" is `[-0499,-0489]`, "June 500 or July 490 BC" is
+  **The rule is one for a range and for a list**, joined by "or" or by "and".
+  An era after the last alternative is that of every earlier one that states a
+  year or a century and no era: "500 or 490 BC" is `[-0499,-0489]`, "June 500
+  or July 490 BC" is
   `[-0499-06,-0489-07]` and "before 500 or 490 BC" is `[..-0500,-0489]`, each
   noted `EraDistributed` as in a range. An era on an earlier alternative alone
   is not shared forward: "500 BC or 490" is `[-0499,0490]`. **The era serves
@@ -848,17 +911,21 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   season word with two adjacent years has the readings of N17; and two
   all-numeric dates in one text are read in one order (N5). The rules
   of an era and of a hyphen run over every form of `year_forms`, the one
-  list of the date forms that hold a year. A range or an "or" list that
-  writes an era, the word "century", a century's ordinal or a decade's century
-  once is the text that writes it on every item, for every era phrase, century
-  word, part of a century, decade, range form and "or" word (N1, N2, N6, N20).
+  list of the date forms that hold a year. A range or a list that writes an
+  era, the word "century", a century's ordinal or a decade's century once is
+  the text that writes it on every item, for every era phrase, century word,
+  part of a century, decade, range form, "or" and "and" word (N1, N2, N6,
+  N20). A phrase written for a value has one reading, and it is the value:
+  each list joined by "and" (N14), each range of units (N8) and each interval
+  with an unknown end (N4).
   The proptest engine
   (`src/properties/proptests.rs`) builds its atoms from every row of every
-  language's tables and its compositions from every range pair, "or" word
-  and before/after phrase, so a new row or language is covered without a
-  new test. Periods and dates with a time of day are drawn beside them. No
-  rule has options of its own: each takes those it runs under, and the engine
-  draws them whole, any language, any numeric order or none, and any of the
+  language's tables and its compositions from every range pair, "or" and "and"
+  word, before/after phrase and phrase around a date, so a new row or language
+  is covered without a new test. Periods and dates with a time of day are
+  drawn beside them. No rule has options of its own: each takes those it runs
+  under, and the engine draws them whole, any language, any numeric order or
+  none, and any of the
   hundred default centuries or none. The `normalize` fuzz target takes the
   same options from its input, with the text, and drives the same checks over
   them. The constructive tests live there too: for every century 1 to 99 on

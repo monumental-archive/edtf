@@ -26,8 +26,8 @@ use alloc::{
 };
 
 use edtf_core::{
-    Bound, BoundDate, Date, DateField, Edtf, Interval, IntervalEndpoint, Qualifier, RangeItem,
-    RangeOperand, RangeSpan, Set, SetElement, SetKind, ValueError, Year, YearKind,
+    Bound, BoundDate, Date, DateField, Edtf, Interval, IntervalEndpoint, Precision, Qualifier,
+    RangeItem, RangeOperand, RangeSpan, Set, SetElement, SetKind, ValueError, Year, YearKind,
 };
 
 use crate::{
@@ -37,7 +37,7 @@ use crate::{
         Digits, Kind, Sign, Stops, Token, before_era, edtf, era_of, first_word, last_word, lex,
         sides, trimmed, words,
     },
-    tables::{Lang, Open, Span, lang_for, season_name},
+    tables::{Frame, Lang, Open, Span, Unit, UnitOpen, UnknownEnd, lang_for, season_name},
 };
 
 // ---------------------------------------------------------------------------
@@ -50,12 +50,13 @@ enum Expr {
     Date(Date),
     /// An interval, from the prose grammar or an EDTF token.
     Interval(Interval),
-    /// A one-of set the grammar built (ISO 8601-2 6.2): some year of a
-    /// century or of its part (N1, N2), before/after (N8) or "or"
-    /// alternatives (N14).
-    OneOf(Vec<SetElement>),
+    /// A set the grammar built. One of its members (ISO 8601-2 6.2): some
+    /// year of a century or of its part (N1, N2), before/after (N8) or "or"
+    /// alternatives (N14). All of them (6.1): what "and" joins (N14). Either:
+    /// a range of units (N8).
+    Set(SetKind, Vec<SetElement>),
     /// Any other EDTF value an EDTF token holds: a set, a range or a datetime.
-    /// It reads as a whole input, as an "or" alternative, and, where it is one
+    /// It reads as a whole input, as a side of a list, and, where it is one
     /// date or one span, as a before/after operand (N8, N18).
     Value(Edtf),
     /// A reading the calendar refuses: core's constructors would not build
@@ -235,6 +236,11 @@ fn century_date(hundreds: u8, bc: bool) -> Option<Date> {
     masked_date(bc, digits).ok()
 }
 
+/// A set of `kind` over one range.
+fn one_range(kind: SetKind, item: RangeItem) -> Expr {
+    Expr::Set(kind, vec![SetElement::Range(item)])
+}
+
 /// An interval expression between two dates, or the impossible reading
 /// when the end precedes the start (D18).
 fn interval(a: Date, b: Date) -> Expr {
@@ -260,7 +266,10 @@ fn ordinal_digits(t: &Token<'_>) -> Option<Digits> {
 }
 
 /// Look a token up in a word table, its trailing full stops ignored.
-pub(crate) fn table_u8(t: &Token<'_>, table: &[(&str, u8)]) -> Option<u8> {
+pub(crate) fn table_value<M>(t: &Token<'_>, table: &[(&str, M)]) -> Option<M>
+where
+    M: Copy,
+{
     table
         .iter()
         .find(|&&(name, _)| t.is(name, Stops::EndIgnored))
@@ -353,7 +362,7 @@ const fn year_in_era(year: Digits, bc: bool) -> Option<i64> {
 /// The month or season a word of one token names.
 fn table_word(word: &[Token<'_>], table: &[(&str, u8)]) -> Option<u8> {
     let [name] = word else { return None };
-    table_u8(name, table)
+    table_value(name, table)
 }
 
 /// The day of a month a word of one token is.
@@ -727,9 +736,7 @@ fn year_of_century(hundreds: u8, bc: bool, first: i64, last: i64) -> Option<Expr
     };
     let year = |offset| date_y(start.checked_add(offset)?);
     let span = RangeSpan::new(year(first)?.into(), year(last)?.into()).ok()?;
-    Some(Expr::OneOf(vec![SetElement::Range(RangeItem::Between(
-        span,
-    ))]))
+    Some(one_range(SetKind::OneMember, RangeItem::Between(span)))
 }
 
 /// Whole century as an expression: its digit mask, or the one-of range of its
@@ -1082,10 +1089,10 @@ fn parse_date(
                 return decade_single(d, settled);
             }
             // "January" → XXXX-01 (N9), "spring" → XXXX-21 (N7, N9).
-            let named = table_u8(t, lang.months)
+            let named = table_value(t, lang.months)
                 .map(|month| (month, vec![Note::MissingYearMasked]))
                 .or_else(|| {
-                    let season = table_u8(t, lang.seasons)?;
+                    let season = table_value(t, lang.seasons)?;
                     Some((season, vec![Note::SeasonCode, Note::MissingYearMasked]))
                 });
             if let Some((month, notes)) = named {
@@ -1122,7 +1129,7 @@ fn parse_date(
             // "12 April 1985" / "April 12, 1985" / "12-го апреля 1985".
             for (dt, mt) in [(a, b), (b, a)] {
                 if let (Some(d), Some(m), Some(y)) =
-                    (day_num(dt), table_u8(mt, lang.months), year_of_word(c))
+                    (day_num(dt), table_value(mt, lang.months), year_of_word(c))
                 {
                     return Some(one(date_ymd(y, m, d)?, Vec::new()));
                 }
@@ -1171,9 +1178,10 @@ fn with_note(mut reading: Reading, note: Note) -> Reading {
 // ---------------------------------------------------------------------------
 // Open-ended and two-sided ranges
 
-/// Everything a whole input, or one "or" alternative, can be (N4, N8, N14).
+/// Everything a whole input, or one side of a list, can be (N4, N8, N14).
 ///
-/// A before/after phrase, or anything such a phrase opens.
+/// A before/after phrase, an interval with an unknown end, or anything a
+/// before/after phrase opens.
 fn parse_reading(
     tokens: &[Token<'_>],
     settled: Settled,
@@ -1182,10 +1190,14 @@ fn parse_reading(
     if let Some(reading) = parse_open(tokens, settled, lang)? {
         return Ok(Some(reading));
     }
+    if let Some(reading) = parse_unknown_end(tokens, settled, lang)? {
+        return Ok(Some(reading));
+    }
     parse_operand(tokens, settled, lang)
 }
 
-/// What a before/after phrase opens: a date or a two-sided range (N8).
+/// What a before/after phrase opens: a date, a range of units or a two-sided
+/// range (N8).
 ///
 /// A date whose year has a sign after its month, day or season is a range cut
 /// at that hyphen too, and each reading is reported, the sign's first (N4):
@@ -1199,6 +1211,9 @@ fn parse_operand(
     settled: Settled,
     lang: &Lang,
 ) -> Result<Option<Reading>, TooManyReadings> {
+    if let Some(reading) = parse_units(tokens, settled, lang)? {
+        return Ok(Some(reading));
+    }
     let Some(signed) = parse_single(tokens, settled, lang, false) else {
         return parse_range(tokens, settled, lang);
     };
@@ -1290,7 +1305,7 @@ fn combine(
 // ---------------------------------------------------------------------------
 // What a range or a list writes once
 
-/// What one end of a range, or of an "or" list, says for the items beside it
+/// What one end of a range or of a list says for the items beside it
 /// that do not say it themselves (N2, N20).
 #[derive(Clone, Copy, Default)]
 struct Shared<'list, 'text> {
@@ -1308,7 +1323,7 @@ struct Shared<'list, 'text> {
 }
 
 impl<'list, 'text> Shared<'list, 'text> {
-    /// What `last`, the end of a range or the last alternative of a list, says
+    /// What `last`, the end of a range or the last side of a list, says
     /// for the items before it.
     ///
     /// That is what is written after its last number, or beside it: in "490 BC
@@ -1344,7 +1359,7 @@ impl<'list, 'text> Shared<'list, 'text> {
         shared
     }
 
-    /// What `first`, the start of a range or the first alternative of a list,
+    /// What `first`, the start of a range or the first side of a list,
     /// says for the items after it: the era that opens it ("AD 50 or 60").
     fn before(first: &'list [Token<'text>], lang: &Lang) -> Self {
         let opening = first
@@ -1461,8 +1476,8 @@ fn is_number(token: &Token<'_>, lang: &Lang) -> bool {
 /// one and an era.
 fn has_month(token: &Token<'_>, lang: &Lang) -> bool {
     matches!(&token.kind, Kind::InEra { fields, bc: _, leads: _ } if fields.len() > 1)
-        || table_u8(token, lang.months).is_some()
-        || table_u8(token, lang.seasons).is_some()
+        || table_value(token, lang.months).is_some()
+        || table_value(token, lang.seasons).is_some()
 }
 
 /// `item` with the era `bc` written after it, and the qualifiers around it
@@ -1620,7 +1635,7 @@ fn operand_ends(e: &Expr) -> Option<(Date, Date)> {
     match e {
         Expr::Date(d) => Some((*d, *d)),
         Expr::Interval(iv) => dated(iv),
-        Expr::OneOf(elements) => only(elements),
+        Expr::Set(_, elements) => only(elements),
         Expr::Value(Edtf::Set(set)) => only(set.elements()),
         Expr::Value(Edtf::Range(range)) => match range.items() {
             [item] => span(item),
@@ -1642,7 +1657,7 @@ fn open_expr(open: Open, operand: &Expr, q: Qualifier) -> Option<Expr> {
         return Some(Expr::Impossible);
     }
     let (start, end) = operand_ends(operand)?;
-    let set = |item| Some(Expr::OneOf(vec![SetElement::Range(item)]));
+    let set = |item| Some(one_range(SetKind::OneMember, item));
     let period = |from, to| Interval::new(from, to).ok().map(Expr::Interval);
     match open {
         Open::Before => set(RangeItem::OnOrBefore(step(&start, false, q)?.into())),
@@ -1747,17 +1762,38 @@ fn cut(bound: BoundDate, like: &Date, q: Qualifier) -> Option<Date> {
     )
 }
 
-/// `tokens` cut at every "or" that is a word of its own: one inside a
-/// before/after phrase is part of that phrase's token (N14).
-fn or_texts<'list, 'text>(
+/// Whether the separator after `left`, one of `separators`, is the second word
+/// of a range and joins no list: the first after the range's own first word
+/// ("between 1960 and 1961").
+fn ends_range(left: &[Token<'_>], separators: &[&str], lang: &Lang) -> bool {
+    let opens = |t: &Token<'_>| {
+        lang.range_pairs.iter().any(|&(lead, sep)| {
+            separators.contains(&sep) && lead.is_some_and(|word| t.is(word, Stops::Kept))
+        })
+    };
+    let separates = |t: &Token<'_>| separators.iter().any(|word| t.is(word, Stops::Kept));
+    left.iter()
+        .rev()
+        .find(|t| separates(t) || opens(t))
+        .is_some_and(opens)
+}
+
+/// The sides of the list `tokens` are: cut at every one of `separators` that is
+/// a word of its own. An "or" inside a before/after phrase is part of that
+/// phrase's token, and an "and" inside a range is the range's (N14).
+pub(crate) fn list_sides<'list, 'text>(
     tokens: &'list [Token<'text>],
+    separators: &[&str],
     lang: &Lang,
 ) -> Vec<&'list [Token<'text>]> {
     let mut cut = Vec::new();
     let mut from = tokens;
     for [left, right] in sides(tokens, |t| {
-        lang.or_words.iter().any(|word| t.is(word, Stops::Kept))
+        separators.iter().any(|word| t.is(word, Stops::Kept))
     }) {
+        if ends_range(left, separators, lang) {
+            continue;
+        }
         let taken = tokens.len().saturating_sub(from.len());
         cut.push(left.get(taken..).unwrap_or_default());
         from = right;
@@ -1766,37 +1802,57 @@ fn or_texts<'list, 'text>(
     cut
 }
 
-/// "1863 or 1864 or 1865" → `[1863,1864,1865]`, ISO's one-of set (N14).
+/// "1863 or 1864 or 1865" → `[1863,1864,1865]`, ISO's one-of set, and "1863
+/// and 1864" → `{1863,1864}`, its set of all members (N14).
 ///
-/// Every "or" outside a before/after phrase separates whole alternatives,
-/// each read as a whole input would be, beside the first and the last
-/// ([`read_beside`]): an era or the word "century" written once is every
-/// alternative's (N2, N20). Qualifiers, the whole input's `outer` included, and
-/// a stated year scoping the year-less ones (N16) apply before the set is
-/// built. An alternative with several readings
-/// gives one set per combination ([`combine`]), and more than can be listed
-/// refuse the input (N19). When an alternative is an all-members set, each
-/// alternative is reported as a reading.
-fn parse_or(
+/// A list has one separator throughout: a side of an "or" list is no "and"
+/// list, so a text with both is refused.
+fn parse_list(
     tokens: &[Token<'_>],
     settled: Settled,
     lang: &Lang,
     outer: Qualifier,
 ) -> Result<Option<Reading>, TooManyReadings> {
-    let texts = or_texts(tokens, lang);
-    let [opening, .., closing] = *texts.as_slice() else {
-        return Ok(None);
-    };
+    for (separators, kind) in [
+        (lang.or_words, SetKind::OneMember),
+        (lang.and_words, SetKind::AllMembers),
+    ] {
+        let texts = list_sides(tokens, separators, lang);
+        if let [opening, .., closing] = *texts.as_slice() {
+            return parse_sides(&texts, [opening, closing], kind, settled, lang, outer);
+        }
+    }
+    Ok(None)
+}
+
+/// The set of `kind` that the sides of a list make: `texts`, from
+/// `opening` to `closing` (N14).
+///
+/// Each side is read as a whole input would be, beside the first and the last
+/// ([`read_beside`]): an era or the word "century" written once is every side's
+/// (N2, N20). Qualifiers, the whole input's `outer` included, and a stated year
+/// scoping the year-less sides (N16) apply before the set is built. A side with
+/// several readings gives one set per combination ([`combine`]), and more than
+/// can be listed refuse the input (N19). When an alternative of an "or" list is
+/// an all-members set, each alternative is reported as a reading.
+fn parse_sides(
+    texts: &[&[Token<'_>]],
+    [opening, closing]: [&[Token<'_>]; 2],
+    kind: SetKind,
+    settled: Settled,
+    lang: &Lang,
+    outer: Qualifier,
+) -> Result<Option<Reading>, TooManyReadings> {
     let opened = Shared::before(opening, lang);
     let closed = Shared::after(closing, lang);
-    // An era after the last alternative speaks for those before it, and one
+    // An era after the last side speaks for those before it, and one
     // that opens the list for those it leaves.
     let between = Shared {
         era: closed.era.or(opened.era),
         ..closed
     };
     let mut parts = Vec::with_capacity(texts.len());
-    for (left, text) in (0..texts.len()).rev().zip(&texts) {
+    for (left, text) in (0..texts.len()).rev().zip(texts) {
         let shared = if left == 0 { &opened } else { &between };
         let part =
             read_beside(text, shared, lang, |inner, mut q| {
@@ -1809,57 +1865,62 @@ fn parse_or(
         };
         parts.push(reading);
     }
+    let (word, note) = match kind {
+        SetKind::OneMember => (" or ", Note::OrAlternatives),
+        SetKind::AllMembers => (" and ", Note::AndMembers),
+    };
     // A symbol kept before a code is the whole list's only where the list
     // starts with it: after a phrase ("until ~1914-21 or 1930") it is inside.
-    let opens = tokens.first().is_some_and(|t| t.keeps_prefix(lang));
-    combine(parts, |mut alternatives| {
-        if let Some((first, others)) = alternatives.split_first_mut() {
+    let opens = opening.first().is_some_and(|t| t.keeps_prefix(lang));
+    combine(parts, |mut joined| {
+        if let Some((first, others)) = joined.split_first_mut() {
             if opens && first.symbol_scopes {
                 for other in others {
                     qualify_candidate(other, APPROXIMATE)?;
                 }
             }
         }
-        if let Some(set) = one_of(&alternatives) {
+        if let Some(set) = set_of(kind, &joined) {
             let mut notes: Vec<Note> = Vec::new();
-            for n in alternatives.iter().flat_map(|c| c.notes.iter().copied()) {
+            for n in joined.iter().flat_map(|c| c.notes.iter().copied()) {
                 if !notes.contains(&n) {
                     notes.push(n);
                 }
             }
-            notes.push(Note::OrAlternatives);
-            let named: Vec<&str> = alternatives
+            notes.push(note);
+            let named: Vec<&str> = joined
                 .iter()
                 .map(|c| c.reading.as_str())
                 .filter(|r| !r.is_empty())
                 .collect();
-            return Some(vec![Candidate::new(set, named.join(" or "), notes)]);
+            return Some(vec![Candidate::new(set, named.join(word), notes)]);
         }
-        Some(
-            alternatives
+        // No side of an "and" list is a reading of it: it states them all.
+        (kind == SetKind::OneMember).then(|| {
+            joined
                 .into_iter()
                 .map(|mut c| {
-                    c.notes.push(Note::OrAlternatives);
+                    c.notes.push(note);
                     c.reading = String::from("alternative");
                     c
                 })
-                .collect(),
-        )
+                .collect()
+        })
     })
 }
 
-/// The one-of set the alternatives make, or `None` where one is an
-/// all-members set, which is no member of a set (N14).
+/// The set of `kind` the sides of a list make, or `None` where one is a set of
+/// the other kind, which is no member of a set (N14).
 ///
-/// A date, a date and time and an interval are each a member; a one-of set
+/// A date, a date and time and an interval are each a member; a set of `kind`
 /// and a range give their elements in place. Equal elements are written
 /// once, and a list left with one date, date and time or interval is that
 /// value.
-fn one_of(alternatives: &[Candidate]) -> Option<Expr> {
+fn set_of(kind: SetKind, joined: &[Candidate]) -> Option<Expr> {
     let mut elements: Vec<SetElement> = Vec::new();
-    for c in alternatives {
+    for c in joined {
         let mine = match value_of(c.expr.clone()) {
-            // One impossible alternative makes the set impossible (N14).
+            // One impossible side makes the set impossible (N14).
             None => return Some(Expr::Impossible),
             Some(Edtf::Date(d)) => vec![SetElement::Date(d)],
             Some(Edtf::DateTime(dt)) => vec![SetElement::DateTime(dt)],
@@ -1870,10 +1931,8 @@ fn one_of(alternatives: &[Candidate]) -> Option<Expr> {
                 .copied()
                 .map(SetElement::Range)
                 .collect(),
-            Some(Edtf::Set(set)) => match set.kind() {
-                SetKind::OneMember => set.elements().to_vec(),
-                SetKind::AllMembers => return None,
-            },
+            Some(Edtf::Set(set)) if set.kind() == kind => set.elements().to_vec(),
+            Some(Edtf::Set(_)) => return None,
         };
         for e in mine {
             if !elements.contains(&e) {
@@ -1885,14 +1944,192 @@ fn one_of(alternatives: &[Candidate]) -> Option<Expr> {
         [SetElement::Date(d)] => Expr::Date(d),
         [SetElement::DateTime(dt)] => Expr::Value(Edtf::DateTime(dt)),
         [SetElement::Interval(iv)] => Expr::Interval(iv),
-        _ => Expr::OneOf(elements),
+        _ => Expr::Set(kind, elements),
     })
+}
+
+/// The words that open a range of units ("some year", "every month"): the set
+/// it makes, the unit of its dates, and what follows.
+fn unit_phrase<'list, 'text>(
+    tokens: &'list [Token<'text>],
+    lang: &Lang,
+) -> Option<(SetKind, Unit, &'list [Token<'text>])> {
+    let (quantifier, named) = first_word(tokens)?;
+    let (unit, rest) = first_word(named)?;
+    Some((
+        table_value(quantifier, lang.quantifiers)?,
+        table_value(unit, lang.units)?,
+        rest,
+    ))
+}
+
+/// Whether `d` is one `unit` and no other: of its precision, with every digit
+/// specified and no qualifier (N8).
+fn is_one_unit(d: &Date, unit: Unit) -> bool {
+    let precision = match unit {
+        Unit::Year => Precision::Year,
+        Unit::Month => Precision::Month,
+        Unit::Day => Precision::Day,
+    };
+    d.precision() == precision && unmasked(d) && !carried(d, Qualifier::default()).is_qualified()
+}
+
+/// The two ends of a range of units ("from 1670 to 1673"), as the interval
+/// between them: each is one `unit`, or the range is none (N8).
+///
+/// They are read as the ends of any range are, so the end may leave its
+/// century to the start (N4), and the start its era (N20) or its year (N16)
+/// to the end.
+fn unit_ends(
+    unit: Unit,
+    tokens: &[Token<'_>],
+    settled: Settled,
+    lang: &Lang,
+) -> Result<Option<Reading>, TooManyReadings> {
+    let found = lang
+        .unit_ranges
+        .iter()
+        .find_map(|&(lead, sep)| range_in_words(tokens, Some(lead), sep, settled, lang))
+        .transpose()?;
+    let of_unit = |c: &Candidate| {
+        matches!(c.expr, Expr::Impossible)
+            || operand_ends(&c.expr)
+                .is_some_and(|(a, b)| is_one_unit(&a, unit) && is_one_unit(&b, unit))
+    };
+    Ok(found.filter(|reading| reading.iter().all(of_unit)))
+}
+
+/// The date inside the phrase `tokens` are, and what the phrase means.
+fn framed<'list, 'text, M>(
+    tokens: &'list [Token<'text>],
+    table: &[(Frame, M)],
+) -> Option<(M, &'list [Token<'text>])>
+where
+    M: Copy,
+{
+    let (first, rest) = first_word(tokens)?;
+    table
+        .iter()
+        .find_map(|&(Frame { before, after }, meaning)| {
+            if !first.is_row(before, Stops::EndIgnored) {
+                return None;
+            }
+            if after.is_empty() {
+                return Some((meaning, rest));
+            }
+            let (inner, last) = last_word(rest)?;
+            last.is_row(after, Stops::EndIgnored)
+                .then_some((meaning, inner))
+        })
+}
+
+/// What `build` makes of each date that `tokens` read as where an interval's
+/// end stands, its own qualifiers on it.
+fn with_end(
+    tokens: &[Token<'_>],
+    settled: Settled,
+    lang: &Lang,
+    build: impl Fn(Date) -> Option<Expr>,
+) -> Result<Option<Reading>, TooManyReadings> {
+    let (bare, q) = strip_qualifiers(tokens, lang, EdgeMark::Expression);
+    let Some(reading) = parse_single(bare, settled, lang, true) else {
+        return Ok(None);
+    };
+    combine([reading], |parts| {
+        let [mut c] = <[Candidate; 1]>::try_from(parts).ok()?;
+        c.expr = match c.expr {
+            Expr::Date(d) => build(d.qualified(q))?,
+            Expr::Impossible => Expr::Impossible,
+            Expr::Interval(_) | Expr::Set(..) | Expr::Value(_) => return None,
+        };
+        Some(vec![c])
+    })
+}
+
+/// A range in a set, by its unit (N8): "some year from 1670 to 1673" is
+/// `[1670..1673]`, "every year from 1670 to 1673" is `{1670..1673}`, and
+/// "every year up to 1985" is `{..1985}`.
+///
+/// One side is open in a set of all members only: "1985 or earlier" says it of
+/// one.
+fn parse_units(
+    tokens: &[Token<'_>],
+    settled: Settled,
+    lang: &Lang,
+) -> Result<Option<Reading>, TooManyReadings> {
+    let Some((kind, unit, rest)) = unit_phrase(tokens, lang) else {
+        return Ok(None);
+    };
+    let open = framed(rest, lang.unit_opens).filter(|_| kind == SetKind::AllMembers);
+    if let Some((side, inner)) = open {
+        let found = with_end(inner, settled, lang, |d| {
+            let item = match side {
+                UnitOpen::Before => RangeItem::OnOrBefore(d.into()),
+                UnitOpen::After => RangeItem::OnOrAfter(d.into()),
+            };
+            is_one_unit(&d, unit).then(|| one_range(kind, item))
+        })?;
+        return Ok(found.map(|reading| with_note(reading, Note::BeforeAfter)));
+    }
+    let Some(mut reading) = unit_ends(unit, rest, settled, lang)? else {
+        return Ok(None);
+    };
+    for c in &mut reading {
+        c.expr = operand_ends(&c.expr)
+            .and_then(|(a, b)| RangeSpan::new(a.into(), b.into()).ok())
+            .map_or(Expr::Impossible, |span| {
+                one_range(kind, RangeItem::Between(span))
+            });
+    }
+    Ok(Some(reading))
+}
+
+/// An interval with an end that is said to be unknown (ISO 8601-2 10.2 c, d):
+/// "from 1985, end unknown" is `1985/`, and "to 1985, start unknown" is
+/// `/1985` (N4).
+fn parse_unknown_end(
+    tokens: &[Token<'_>],
+    settled: Settled,
+    lang: &Lang,
+) -> Result<Option<Reading>, TooManyReadings> {
+    let Some((unknown, inner)) = framed(tokens, lang.unknown_ends) else {
+        return Ok(None);
+    };
+    with_end(inner, settled, lang, |d| {
+        let date = IntervalEndpoint::Date(d);
+        let (start, end) = match unknown {
+            UnknownEnd::Start => (IntervalEndpoint::Unknown, date),
+            UnknownEnd::End => (date, IntervalEndpoint::Unknown),
+        };
+        Interval::new(start, end).ok().map(Expr::Interval)
+    })
+}
+
+/// A range written with words: `lead` before its start, where it has one, and
+/// `sep` before its end.
+///
+/// `sep` is tried wherever it stands, left to right, and the first position
+/// whose two sides read wins.
+fn range_in_words(
+    tokens: &[Token<'_>],
+    lead: Option<&str>,
+    sep: &str,
+    settled: Settled,
+    lang: &Lang,
+) -> Option<Result<Reading, TooManyReadings>> {
+    let inner = if let Some(word) = lead {
+        let (first, rest) = first_word(tokens)?;
+        first.is(word, Stops::Kept).then_some(rest)?
+    } else {
+        tokens
+    };
+    sides(inner, |t| t.is(sep, Stops::Kept))
+        .find_map(|[left, right]| endpoint_pair(left, right, settled, lang))
 }
 
 /// Two-sided ranges: "from X to Y", "с X по Y", "X to Y", "X-Y".
 ///
-/// The range word is tried wherever it stands, left to right, and the
-/// first position whose two sides read wins. Failing that, every hyphen
+/// The range words are tried first ([`range_in_words`]). Failing that, every hyphen
 /// token is tried: a hyphen inside a date unit or a number's suffix is part
 /// of that token (N4). One split that reads gives its readings; several give
 /// every split's readings, left to right (N14).
@@ -1901,17 +2138,12 @@ fn parse_range(
     settled: Settled,
     lang: &Lang,
 ) -> Result<Option<Reading>, TooManyReadings> {
-    for &(lead, sep) in lang.range_pairs {
-        let inner = match (lead, first_word(tokens)) {
-            (None, _) => tokens,
-            (Some(word), Some((first, rest))) if first.is(word, Stops::Kept) => rest,
-            (Some(_), _) => continue,
-        };
-        let found = sides(inner, |t| t.is(sep, Stops::Kept))
-            .find_map(|[left, right]| endpoint_pair(left, right, settled, lang));
-        if found.is_some() {
-            return found.transpose();
-        }
+    let in_words = lang
+        .range_pairs
+        .iter()
+        .find_map(|&(lead, sep)| range_in_words(tokens, lead, sep, settled, lang));
+    if in_words.is_some() {
+        return in_words.transpose();
     }
     let splits: Vec<Reading> = tokens
         .iter()
@@ -2260,7 +2492,7 @@ fn qualify_candidate(c: &mut Candidate, q: Qualifier) -> Option<()> {
             *iv = Interval::new(start, end).ok()?;
             c.notes.push(Note::QualifierDistributed);
         }
-        Expr::OneOf(elements) => {
+        Expr::Set(_, elements) => {
             for e in elements {
                 match e {
                     SetElement::Date(d)
@@ -2308,11 +2540,10 @@ fn qualify_reading(mut reading: Reading, q: Qualifier) -> Option<Reading> {
 /// value was built through core's constructors, so it is valid EDTF at a
 /// known level by construction.
 fn value_of(expr: Expr) -> Option<Edtf> {
-    let one_member = |elements| Set::new(SetKind::OneMember, elements).ok().map(Edtf::Set);
     match expr {
         Expr::Date(d) => Some(Edtf::Date(d)),
         Expr::Interval(iv) => Some(Edtf::Interval(iv)),
-        Expr::OneOf(elements) => one_member(elements),
+        Expr::Set(kind, elements) => Set::new(kind, elements).ok().map(Edtf::Set),
         Expr::Value(v) => Some(v),
         Expr::Impossible => None,
     }
@@ -2385,7 +2616,7 @@ fn outcome_from(reading: Reading) -> Outcome {
 /// Normalise one input under `opts`; the crate's whole entry point.
 ///
 /// A whole input is not special: it is cut into tokens, stripped of its
-/// whole-expression qualifiers and read like any "or" alternative, so a
+/// whole-expression qualifiers and read like any side of a list, so a
 /// one-word input that is EDTF reads through the atom reader (N18).
 pub(crate) fn run(input: &str, opts: Options) -> Outcome {
     let lang = lang_for(opts.language);
@@ -2401,11 +2632,11 @@ pub(crate) fn run(input: &str, opts: Options) -> Outcome {
                 return Err(NoMatchReason::ExplicitNoDate);
             }
         }
-        // An "or" list takes the whole input's qualifier on each alternative,
-        // before its set is built; any other reading takes it here.
+        // A list takes the whole input's qualifier on each side, before its
+        // set is built; any other reading takes it here.
         let read = match parse_reading(rest, settled, lang) {
             Ok(Some(reading)) => Ok(qualify_reading(reading, q)),
-            Ok(None) => parse_or(rest, settled, lang, q),
+            Ok(None) => parse_list(rest, settled, lang, q),
             Err(TooManyReadings) => Err(TooManyReadings),
         };
         let Some(mut reading) = read.map_err(|TooManyReadings| NoMatchReason::TooManyReadings)?

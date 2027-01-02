@@ -179,7 +179,9 @@ pub enum Note {
     /// Season name mapped to an ISO 8601-2 sub-year grouping code (N7).
     SeasonCode,
     /// before/after rendered as a one-of set, `[..1916]` or `[1918..]`, or
-    /// "until"/"since" as an open interval, `../X` or `X/..` (N8).
+    /// "until"/"since" as an open interval, `../X` or `X/..`; or "every year
+    /// up to" and "every year from … onwards" as a set of all its members,
+    /// `{..1985}` or `{1985..}` (N8).
     BeforeAfter,
     /// A date with no year: the year is masked as `XXXX` (N9).
     MissingYearMasked,
@@ -209,10 +211,12 @@ pub enum Note {
     /// EDTF letters are read in either case or script and written as
     /// upper-case Latin ("198х" → `198X`) (N18).
     EdtfLettersNormalized,
-    /// An item of a range or an "or" list without an era took the one written
+    /// An item of a range or a list without an era took the one written
     /// once for all ("500-400 BC" → `-0499/-0399`, "500 or 490 BC" →
     /// `[-0499,-0489]`) (N20).
     EraDistributed,
+    /// "X and Y": one set of all its members, `{X,Y}` (N14).
+    AndMembers,
 }
 
 impl Note {
@@ -238,7 +242,7 @@ impl Note {
             Self::MissingYearMasked => Some("N9"),
             Self::QualifierDistributed => Some("N10"),
             Self::SeasonRangeCollision => Some("N13"),
-            Self::OrAlternatives => Some("N14"),
+            Self::OrAlternatives | Self::AndMembers => Some("N14"),
             Self::RomanCentury => Some("N15"),
             Self::EndpointYearDistributed => Some("N16"),
             Self::CrossYearSeason => Some("N17"),
@@ -271,6 +275,7 @@ impl Note {
             Self::MissingYearMasked => "missingYearMasked",
             Self::QualifierDistributed => "qualifierDistributed",
             Self::OrAlternatives => "orAlternatives",
+            Self::AndMembers => "andMembers",
             Self::SeasonRangeCollision => "seasonRangeCollision",
             Self::RomanCentury => "romanCentury",
             Self::DecadeOfCentury => "decadeOfCentury",
@@ -313,6 +318,7 @@ impl Note {
             Self::OrAlternatives => {
                 "alternatives expressed as a set, or reported instead of picking one"
             }
+            Self::AndMembers => "dates joined by \"and\" expressed as a set of all of them",
             Self::SeasonRangeCollision => {
                 "NNNN-NN is both an EDTF sub-year code and a plausible year range"
             }
@@ -483,6 +489,7 @@ mod tests {
         Note::MissingYearMasked,
         Note::QualifierDistributed,
         Note::OrAlternatives,
+        Note::AndMembers,
         Note::SeasonRangeCollision,
         Note::RomanCentury,
         Note::DecadeOfCentury,
@@ -513,6 +520,7 @@ mod tests {
             | Note::MissingYearMasked
             | Note::QualifierDistributed
             | Note::OrAlternatives
+            | Note::AndMembers
             | Note::SeasonRangeCollision
             | Note::RomanCentury
             | Note::DecadeOfCentury

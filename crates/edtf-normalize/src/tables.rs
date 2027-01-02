@@ -16,6 +16,8 @@
 
 use alloc::string::String;
 
+use edtf_core::SetKind;
+
 use crate::NumericOrder;
 
 /// Which part of a century a modifier selects (N1).
@@ -80,6 +82,47 @@ const LEADING_AD: Era = Era {
     leads: true,
 };
 
+/// What a unit word names: a part of a date, and a date that ends with it.
+/// Each row of a language's `units` carries one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unit {
+    /// "year".
+    Year,
+    /// "month".
+    Month,
+    /// "day".
+    Day,
+}
+
+/// The side a range of units is open on (N8). Each row of a language's
+/// `unit_opens` carries one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnitOpen {
+    /// "up to 1985": `..1985`.
+    Before,
+    /// "from 1985 onwards": `1985..`.
+    After,
+}
+
+/// A phrase written around a date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Frame {
+    /// The words before the date.
+    pub before: &'static [&'static str],
+    /// The words after it: none where the phrase ends with the date.
+    pub after: &'static [&'static str],
+}
+
+/// Which end of an interval a phrase says is unknown (N4). Each row of a
+/// language's `unknown_ends` carries one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnknownEnd {
+    /// "to 1985, start unknown".
+    Start,
+    /// "from 1985, end unknown".
+    End,
+}
+
 /// One language's complete table set.
 pub(crate) struct Lang {
     /// Month names and abbreviations (all grammatical forms), → month 1–12.
@@ -123,6 +166,22 @@ pub(crate) struct Lang {
     pub open_postfixes: &'static [(&'static [&'static str], Open)],
     /// Words splitting "X or Y" alternatives (N14).
     pub or_words: &'static [&'static str],
+    /// Words joining "X and Y", the members of one set (N14).
+    pub and_words: &'static [&'static str],
+    /// The words for a year, a month and a day.
+    pub units: &'static [(&'static str, Unit)],
+    /// The words that say how many of a range's units are meant ("some",
+    /// "every"), and the set each makes (N8).
+    pub quantifiers: &'static [(&'static str, SetKind)],
+    /// What a range of units is written with: the word before its first and
+    /// the word before its last ("some year from … to …", N8).
+    pub unit_ranges: &'static [(&'static str, &'static str)],
+    /// What a range of units with one open side is written with, after "every
+    /// year", and which side each leaves open (N8).
+    pub unit_opens: &'static [(Frame, UnitOpen)],
+    /// What an interval with one unknown end is written with, and which end
+    /// (N4).
+    pub unknown_ends: &'static [(Frame, UnknownEnd)],
     /// Range phrase pairs: optional leading marker + separator word
     /// ("from … to …", "с … по …").
     pub range_pairs: &'static [(Option<&'static str>, &'static str)],
@@ -361,6 +420,46 @@ static EN: Lang = Lang {
         (&["or", "earlier"], Open::OnOrBefore),
     ],
     or_words: &["or"],
+    and_words: &["and"],
+    units: &[
+        ("year", Unit::Year),
+        ("month", Unit::Month),
+        ("day", Unit::Day),
+    ],
+    quantifiers: &[("some", SetKind::OneMember), ("every", SetKind::AllMembers)],
+    unit_ranges: &[("from", "to")],
+    unit_opens: &[
+        (
+            Frame {
+                before: &["up", "to"],
+                after: &[],
+            },
+            UnitOpen::Before,
+        ),
+        (
+            Frame {
+                before: &["from"],
+                after: &["onwards"],
+            },
+            UnitOpen::After,
+        ),
+    ],
+    unknown_ends: &[
+        (
+            Frame {
+                before: &["from"],
+                after: &["end", "unknown"],
+            },
+            UnknownEnd::End,
+        ),
+        (
+            Frame {
+                before: &["to"],
+                after: &["start", "unknown"],
+            },
+            UnknownEnd::Start,
+        ),
+    ],
     range_pairs: &[
         (Some("from"), "to"),
         (Some("between"), "and"),
@@ -694,6 +793,12 @@ static RU: Lang = Lang {
         ),
     ],
     or_words: &["\u{438}\u{43b}\u{438}"],
+    and_words: &[],
+    units: &[],
+    quantifiers: &[],
+    unit_ranges: &[],
+    unit_opens: &[],
+    unknown_ends: &[],
     range_pairs: &[
         (Some("\u{441}"), "\u{43f}\u{43e}"),
         (Some("\u{43e}\u{442}"), "\u{434}\u{43e}"),

@@ -9,6 +9,7 @@
 {"lang":"en","input":"1851-1852; printed 1853-1854","reason":"outOfGrammar"}
 {"lang":"en","input":"1861-67 (later print)","reason":"outOfGrammar"}
 {"lang":"en","input":"1862 (uncertain)","reason":"outOfGrammar"}
+{"lang":"en","input":"1863 and before 1850","reason":"outOfGrammar"}
 {"lang":"en","input":"1863, printed 1870","reason":"outOfGrammar"}
 {"lang":"en","input":"1863, printed ca. 1866","reason":"outOfGrammar"}
 {"lang":"en","input":"1864, printed ca. 1864","reason":"outOfGrammar"}
@@ -22,6 +23,7 @@
 {"lang":"en","input":"1930s, printed early 1960s","reason":"outOfGrammar"}
 {"lang":"en","input":"1932, printed 1976 by Gunther Sander","reason":"outOfGrammar"}
 {"lang":"en","input":"1938, printed 1940s-1950s","reason":"outOfGrammar"}
+{"lang":"en","input":"1960 and 1961 or 1962","reason":"outOfGrammar"}
 {"lang":"en","input":"23rd Dynasty","reason":"outOfGrammar"}
 {"lang":"en","input":"2nd-1st century BC","reason":"outOfGrammar"}
 {"lang":"en","input":"30 February -0500","reason":"impossibleDate"}
@@ -47,6 +49,7 @@
 {"lang":"en","input":"day in Spring 1849","reason":"outOfGrammar"}
 {"lang":"en","input":"decade in 1800s","reason":"outOfGrammar"}
 {"lang":"en","input":"decade somewhere during the 1800s","reason":"outOfGrammar"}
+{"lang":"en","input":"early and mid 19th century","reason":"outOfGrammar"}
 {"lang":"en","input":"from 1600 to 1670..1673","reason":"outOfGrammar"}
 {"lang":"en","input":"from 1914-21? to 1930","reason":"outOfGrammar"}
 {"lang":"en","input":"from 1918 to 1914 or 1920","reason":"impossibleDate"}
@@ -56,6 +59,8 @@
 {"lang":"en","input":"n.d.","reason":"explicitNoDate"}
 {"lang":"en","input":"no date","reason":"explicitNoDate"}
 {"lang":"en","input":"notcirca 1860","reason":"outOfGrammar"}
+{"lang":"en","input":"some year from 1670 to April 1673","reason":"outOfGrammar"}
+{"lang":"en","input":"some year up to 1985","reason":"outOfGrammar"}
 {"lang":"en","input":"this isn't a date","reason":"outOfGrammar"}
 {"lang":"en","input":"undated","reason":"explicitNoDate"}
 {"lang":"en","input":"unknown","reason":"explicitNoDate"}
