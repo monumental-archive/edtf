@@ -355,7 +355,7 @@ dependencies = [
 
 [[package]]
 name = "edtf-calendars"
-version = "2.0.4"
+version = "3.0.0"
 dependencies = [
  "edtf-core",
  "proptest",
@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "edtf-cli"
-version = "2.0.4"
+version = "3.0.0"
 dependencies = [
  "edtf-calendars",
  "edtf-core",
@@ -379,7 +379,7 @@ dependencies = [
 
 [[package]]
 name = "edtf-core"
-version = "2.0.4"
+version = "3.0.0"
 dependencies = [
  "arbitrary",
  "criterion",
@@ -403,7 +403,7 @@ dependencies = [
 
 [[package]]
 name = "edtf-normalize"
-version = "2.0.4"
+version = "3.0.0"
 dependencies = [
  "edtf-core",
  "proptest",
@@ -414,7 +414,7 @@ dependencies = [
 
 [[package]]
 name = "edtf-oracle"
-version = "2.0.4"
+version = "3.0.0"
 dependencies = [
  "proptest",
  "serde_json",
@@ -423,7 +423,7 @@ dependencies = [
 
 [[package]]
 name = "edtf-postgres"
-version = "2.0.4"
+version = "3.0.0"
 dependencies = [
  "edtf-core",
  "pgrx",
@@ -434,7 +434,7 @@ dependencies = [
 
 [[package]]
 name = "edtf-wasm"
-version = "2.0.4"
+version = "3.0.0"
 dependencies = [
  "edtf-core",
  "edtf-normalize",
@@ -1614,7 +1614,7 @@ dependencies = [
 
 [[package]]
 name = "workspace-hack"
-version = "2.0.4"
+version = "3.0.0"
 dependencies = [
  "cc",
  "libc",
