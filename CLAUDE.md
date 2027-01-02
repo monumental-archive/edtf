@@ -97,10 +97,15 @@ in the shell, or start it with `MISE_ENV=rust mise x --`.
   from it). A changed or removed line of a `*.snapshot.jsonl` file is a
   break; an added one is not. The checks are
   `crates/edtf-core/tests/outputs.rs` and
-  `crates/edtf-normalize/src/outputs.rs`, whose inputs come from the
-  language tables: a new table row adds its own lines. What no row yields
-  goes in `tests/fixtures/natlang/normalize-inputs.json`. The fuzz corpus
-  is written after it
+  `crates/edtf-normalize/src/outputs.rs`. Core's inputs are the strings of
+  `tests/fixtures/inputs/edtf-strings.json` and of the Library of Congress
+  fixture, ISO's own examples that are EDTF, and every qualification of a
+  date, which `crates/edtf-core/tests/support/seeds.rs` builds. Each rule
+  of the reference reader is used by an accepted one of them: a new rule
+  that none uses takes a string in `edtf-strings.json`. The normaliser's
+  inputs come from the language tables: a new table row adds its own lines.
+  What no row yields goes in `tests/fixtures/natlang/normalize-inputs.json`.
+  The fuzz corpus is written after it
 - `mise run coverage:check` — the committed ratchet in `.coverage-floor`
 - `mise run bench` — the criterion benchmarks the README quotes
 - `mise run audit:speed` — the belt's: each case of `speed.toml` timed
@@ -154,11 +159,10 @@ the check of `crates/edtf-oracle` too, and `normalize` feeds prose to
 those in `crates/edtf-normalize/src/properties.rs`; each crate's
 proptest engine drives the same checks, so each general rule is asserted
 once. The seed corpus is committed under `fuzz/corpus/<target>/`, and
-`crates/edtf-core/tests/fuzz_corpus.rs` holds it to the fixtures: every
-EDTF string they define must be a file there (of ISO's own examples,
-those that are EDTF), and the `normalize` corpus
-holds every input of the normaliser's outputs record too. A file of the
-`normalize` corpus is one byte for each option, then the text:
+`crates/edtf-core/tests/fuzz_corpus.rs` holds it to its seeds: every
+input of core's outputs record must be a file there, and the `normalize`
+corpus holds every input of the normaliser's outputs record too. A file
+of the `normalize` corpus is one byte for each option, then the text:
 `crates/edtf-core/tests/support/normalize_input.rs` defines that form
 for the target and the writer both. An EDTF string is there under the
 defaults of each language, and an input of the record under its line's

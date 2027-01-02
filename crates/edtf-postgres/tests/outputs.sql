@@ -8,12 +8,156 @@ SELECT set_config('plpgsql.check_asserts', 'on', false);
 
 DO $outputs$
 BEGIN
+    ASSERT edtf_valid('%2004')
+        AND edtf_canonical('%2004') = '2004%'
+        AND edtf_level('%2004') = 2
+        AND edtf_min('%2004')::text = '2004-01-01'
+        AND edtf_max('%2004')::text = '2004-12-31',
+        '%2004';
+    ASSERT edtf_valid('%2004-%06')
+        AND edtf_canonical('%2004-%06') = '2004-06%'
+        AND edtf_level('%2004-%06') = 2
+        AND edtf_min('%2004-%06')::text = '2004-06-01'
+        AND edtf_max('%2004-%06')::text = '2004-06-30',
+        '%2004-%06';
+    ASSERT edtf_valid('%2004-%06-%11')
+        AND edtf_canonical('%2004-%06-%11') = '2004-06-11%'
+        AND edtf_level('%2004-%06-%11') = 2
+        AND edtf_min('%2004-%06-%11')::text = '2004-06-11'
+        AND edtf_max('%2004-%06-%11')::text = '2004-06-11',
+        '%2004-%06-%11';
+    ASSERT edtf_valid('%2004-%06-11')
+        AND edtf_canonical('%2004-%06-11') = '2004-06%-11'
+        AND edtf_level('%2004-%06-11') = 2
+        AND edtf_min('%2004-%06-11')::text = '2004-06-11'
+        AND edtf_max('%2004-%06-11')::text = '2004-06-11',
+        '%2004-%06-11';
+    ASSERT edtf_valid('%2004-%06-?11')
+        AND edtf_canonical('%2004-%06-?11') = '2004-06~-11?'
+        AND edtf_level('%2004-%06-?11') = 2
+        AND edtf_min('%2004-%06-?11')::text = '2004-06-11'
+        AND edtf_max('%2004-%06-?11')::text = '2004-06-11',
+        '%2004-%06-?11';
+    ASSERT edtf_valid('%2004-%06-~11')
+        AND edtf_canonical('%2004-%06-~11') = '2004-06?-11~'
+        AND edtf_level('%2004-%06-~11') = 2
+        AND edtf_min('%2004-%06-~11')::text = '2004-06-11'
+        AND edtf_max('%2004-%06-~11')::text = '2004-06-11',
+        '%2004-%06-~11';
+    ASSERT edtf_valid('%2004-06')
+        AND edtf_canonical('%2004-06') = '2004%-06'
+        AND edtf_level('%2004-06') = 2
+        AND edtf_min('%2004-06')::text = '2004-06-01'
+        AND edtf_max('%2004-06')::text = '2004-06-30',
+        '%2004-06';
+    ASSERT edtf_valid('%2004-06-%11')
+        AND edtf_canonical('%2004-06-%11') = '2004%-06-%11'
+        AND edtf_level('%2004-06-%11') = 2
+        AND edtf_min('%2004-06-%11')::text = '2004-06-11'
+        AND edtf_max('%2004-06-%11')::text = '2004-06-11',
+        '%2004-06-%11';
+    ASSERT edtf_valid('%2004-06-11')
+        AND edtf_canonical('%2004-06-11') = '2004%-06-11'
+        AND edtf_level('%2004-06-11') = 2
+        AND edtf_min('%2004-06-11')::text = '2004-06-11'
+        AND edtf_max('%2004-06-11')::text = '2004-06-11',
+        '%2004-06-11';
+    ASSERT edtf_valid('%2004-06-?11')
+        AND edtf_canonical('%2004-06-?11') = '2004%-06-?11'
+        AND edtf_level('%2004-06-?11') = 2
+        AND edtf_min('%2004-06-?11')::text = '2004-06-11'
+        AND edtf_max('%2004-06-?11')::text = '2004-06-11',
+        '%2004-06-?11';
+    ASSERT edtf_valid('%2004-06-~11')
+        AND edtf_canonical('%2004-06-~11') = '2004%-06-~11'
+        AND edtf_level('%2004-06-~11') = 2
+        AND edtf_min('%2004-06-~11')::text = '2004-06-11'
+        AND edtf_max('%2004-06-~11')::text = '2004-06-11',
+        '%2004-06-~11';
+    ASSERT edtf_valid('%2004-?06')
+        AND edtf_canonical('%2004-?06') = '2004~-06?'
+        AND edtf_level('%2004-?06') = 2
+        AND edtf_min('%2004-?06')::text = '2004-06-01'
+        AND edtf_max('%2004-?06')::text = '2004-06-30',
+        '%2004-?06';
+    ASSERT edtf_valid('%2004-?06-%11')
+        AND edtf_canonical('%2004-?06-%11') = '2004~-06-~11?'
+        AND edtf_level('%2004-?06-%11') = 2
+        AND edtf_min('%2004-?06-%11')::text = '2004-06-11'
+        AND edtf_max('%2004-?06-%11')::text = '2004-06-11',
+        '%2004-?06-%11';
+    ASSERT edtf_valid('%2004-?06-11')
+        AND edtf_canonical('%2004-?06-11') = '2004~-06?-11'
+        AND edtf_level('%2004-?06-11') = 2
+        AND edtf_min('%2004-?06-11')::text = '2004-06-11'
+        AND edtf_max('%2004-?06-11')::text = '2004-06-11',
+        '%2004-?06-11';
+    ASSERT edtf_valid('%2004-?06-?11')
+        AND edtf_canonical('%2004-?06-?11') = '2004~-06-11?'
+        AND edtf_level('%2004-?06-?11') = 2
+        AND edtf_min('%2004-?06-?11')::text = '2004-06-11'
+        AND edtf_max('%2004-?06-?11')::text = '2004-06-11',
+        '%2004-?06-?11';
+    ASSERT edtf_valid('%2004-?06-~11')
+        AND edtf_canonical('%2004-?06-~11') = '2004~-06?-~11'
+        AND edtf_level('%2004-?06-~11') = 2
+        AND edtf_min('%2004-?06-~11')::text = '2004-06-11'
+        AND edtf_max('%2004-?06-~11')::text = '2004-06-11',
+        '%2004-?06-~11';
+    ASSERT edtf_valid('%2004-~06')
+        AND edtf_canonical('%2004-~06') = '2004?-06~'
+        AND edtf_level('%2004-~06') = 2
+        AND edtf_min('%2004-~06')::text = '2004-06-01'
+        AND edtf_max('%2004-~06')::text = '2004-06-30',
+        '%2004-~06';
+    ASSERT edtf_valid('%2004-~06-%11')
+        AND edtf_canonical('%2004-~06-%11') = '2004?-06-?11~'
+        AND edtf_level('%2004-~06-%11') = 2
+        AND edtf_min('%2004-~06-%11')::text = '2004-06-11'
+        AND edtf_max('%2004-~06-%11')::text = '2004-06-11',
+        '%2004-~06-%11';
+    ASSERT edtf_valid('%2004-~06-11')
+        AND edtf_canonical('%2004-~06-11') = '2004?-06~-11'
+        AND edtf_level('%2004-~06-11') = 2
+        AND edtf_min('%2004-~06-11')::text = '2004-06-11'
+        AND edtf_max('%2004-~06-11')::text = '2004-06-11',
+        '%2004-~06-11';
+    ASSERT edtf_valid('%2004-~06-?11')
+        AND edtf_canonical('%2004-~06-?11') = '2004?-06~-?11'
+        AND edtf_level('%2004-~06-?11') = 2
+        AND edtf_min('%2004-~06-?11')::text = '2004-06-11'
+        AND edtf_max('%2004-~06-?11')::text = '2004-06-11',
+        '%2004-~06-?11';
+    ASSERT edtf_valid('%2004-~06-~11')
+        AND edtf_canonical('%2004-~06-~11') = '2004?-06-11~'
+        AND edtf_level('%2004-~06-~11') = 2
+        AND edtf_min('%2004-~06-~11')::text = '2004-06-11'
+        AND edtf_max('%2004-~06-~11')::text = '2004-06-11',
+        '%2004-~06-~11';
+    ASSERT edtf_valid('%2015-%02-28')
+        AND edtf_canonical('%2015-%02-28') = '2015-02%-28'
+        AND edtf_level('%2015-%02-28') = 2
+        AND edtf_min('%2015-%02-28')::text = '2015-02-28'
+        AND edtf_max('%2015-%02-28')::text = '2015-02-28',
+        '%2015-%02-28';
+    ASSERT edtf_valid('-0001')
+        AND edtf_canonical('-0001') = '-0001'
+        AND edtf_level('-0001') = 1
+        AND edtf_min('-0001')::text = '0002-01-01 BC'
+        AND edtf_max('-0001')::text = '0002-12-31 BC',
+        '-0001';
     ASSERT edtf_valid('-1985')
         AND edtf_canonical('-1985') = '-1985'
         AND edtf_level('-1985') = 1
         AND edtf_min('-1985')::text = '1986-01-01 BC'
         AND edtf_max('-1985')::text = '1986-12-31 BC',
         '-1985';
+    ASSERT edtf_valid('-1985-04-12')
+        AND edtf_canonical('-1985-04-12') = '-1985-04-12'
+        AND edtf_level('-1985-04-12') = 1
+        AND edtf_min('-1985-04-12')::text = '1986-04-12 BC'
+        AND edtf_max('-1985-04-12')::text = '1986-04-12 BC',
+        '-1985-04-12';
     ASSERT edtf_valid('../1985')
         AND edtf_canonical('../1985') = '../1985'
         AND edtf_level('../1985') = 1
@@ -32,12 +176,60 @@ BEGIN
         AND edtf_min('../1985-04-12')::text = '-infinity'
         AND edtf_max('../1985-04-12')::text = '1985-04-12',
         '../1985-04-12';
+    ASSERT edtf_valid('../1985-04-12?')
+        AND edtf_canonical('../1985-04-12?') = '../1985-04-12?'
+        AND edtf_level('../1985-04-12?') = 1
+        AND edtf_min('../1985-04-12?')::text = '-infinity'
+        AND edtf_max('../1985-04-12?')::text = '1985-04-12',
+        '../1985-04-12?';
+    ASSERT edtf_valid('../198X-01-02~')
+        AND edtf_canonical('../198X-01-02~') = '../198X-01-02~'
+        AND edtf_level('../198X-01-02~') = 2
+        AND edtf_min('../198X-01-02~')::text = '-infinity'
+        AND edtf_max('../198X-01-02~')::text = '1989-01-02',
+        '../198X-01-02~';
+    ASSERT edtf_valid('..1760-12-03')
+        AND edtf_canonical('..1760-12-03') = '..1760-12-03'
+        AND edtf_level('..1760-12-03') = 2
+        AND edtf_min('..1760-12-03')::text = '-infinity'
+        AND edtf_max('..1760-12-03')::text = '1760-12-03',
+        '..1760-12-03';
+    ASSERT edtf_valid('..1983-12-31,1984-10-10..1984-11-01,1984-11-05..')
+        AND edtf_canonical('..1983-12-31,1984-10-10..1984-11-01,1984-11-05..') = '..1983-12-31,1984-10-10..1984-11-01,1984-11-05..'
+        AND edtf_level('..1983-12-31,1984-10-10..1984-11-01,1984-11-05..') = 2
+        AND edtf_min('..1983-12-31,1984-10-10..1984-11-01,1984-11-05..')::text = '-infinity'
+        AND edtf_max('..1983-12-31,1984-10-10..1984-11-01,1984-11-05..')::text = 'infinity',
+        '..1983-12-31,1984-10-10..1984-11-01,1984-11-05..';
+    ASSERT edtf_valid('..1984')
+        AND edtf_canonical('..1984') = '..1984'
+        AND edtf_level('..1984') = 2
+        AND edtf_min('..1984')::text = '-infinity'
+        AND edtf_max('..1984')::text = '1984-12-31',
+        '..1984';
+    ASSERT edtf_valid('..1984-10')
+        AND edtf_canonical('..1984-10') = '..1984-10'
+        AND edtf_level('..1984-10') = 2
+        AND edtf_min('..1984-10')::text = '-infinity'
+        AND edtf_max('..1984-10')::text = '1984-10-31',
+        '..1984-10';
     ASSERT edtf_valid('..2004-06-01/2004-06-20..')
         AND edtf_canonical('..2004-06-01/2004-06-20..') = '..2004-06-01/2004-06-20..'
         AND edtf_level('..2004-06-01/2004-06-20..') = 2
         AND edtf_min('..2004-06-01/2004-06-20..')::text = '-infinity'
         AND edtf_max('..2004-06-01/2004-06-20..')::text = 'infinity',
         '..2004-06-01/2004-06-20..';
+    ASSERT edtf_valid('..2004-06-01/2004-06-~20')
+        AND edtf_canonical('..2004-06-01/2004-06-~20') = '..2004-06-01/2004-06-~20'
+        AND edtf_level('..2004-06-01/2004-06-~20') = 2
+        AND edtf_min('..2004-06-01/2004-06-~20')::text = '-infinity'
+        AND edtf_max('..2004-06-01/2004-06-~20')::text = '2004-06-20',
+        '..2004-06-01/2004-06-~20';
+    ASSERT edtf_valid('..2004-06-01/~2004-06-20')
+        AND edtf_canonical('..2004-06-01/~2004-06-20') = '..2004-06-01/2004~-06-20'
+        AND edtf_level('..2004-06-01/~2004-06-20') = 2
+        AND edtf_min('..2004-06-01/~2004-06-20')::text = '-infinity'
+        AND edtf_max('..2004-06-01/~2004-06-20')::text = '2004-06-20',
+        '..2004-06-01/~2004-06-20';
     ASSERT edtf_valid('/1985')
         AND edtf_canonical('/1985') = '/1985'
         AND edtf_level('/1985') = 1
@@ -56,12 +248,30 @@ BEGIN
         AND edtf_min('/1985-04-12') IS NULL
         AND edtf_max('/1985-04-12')::text = '1985-04-12',
         '/1985-04-12';
+    ASSERT edtf_valid('0000')
+        AND edtf_canonical('0000') = '0000'
+        AND edtf_level('0000') = 0
+        AND edtf_min('0000')::text = '0001-01-01 BC'
+        AND edtf_max('0000')::text = '0001-12-31 BC',
+        '0000';
+    ASSERT edtf_valid('1230S2')
+        AND edtf_canonical('1230S2') = '1230S2'
+        AND edtf_level('1230S2') = 2
+        AND edtf_min('1230S2')::text = '1200-01-01'
+        AND edtf_max('1230S2')::text = '1299-12-31',
+        '1230S2';
     ASSERT edtf_valid('1560-X2')
         AND edtf_canonical('1560-X2') = '1560-X2'
         AND edtf_level('1560-X2') = 2
         AND edtf_min('1560-X2')::text = '1560-02-01'
         AND edtf_max('1560-X2')::text = '1560-12-31',
         '1560-X2';
+    ASSERT edtf_valid('1560-XX-25')
+        AND edtf_canonical('1560-XX-25') = '1560-XX-25'
+        AND edtf_level('1560-XX-25') = 2
+        AND edtf_min('1560-XX-25')::text = '1560-01-25'
+        AND edtf_max('1560-XX-25')::text = '1560-12-25',
+        '1560-XX-25';
     ASSERT edtf_valid('156X-12-25')
         AND edtf_canonical('156X-12-25') = '156X-12-25'
         AND edtf_level('156X-12-25') = 2
@@ -74,6 +284,18 @@ BEGIN
         AND edtf_min('15XX-12-25')::text = '1500-12-25'
         AND edtf_max('15XX-12-25')::text = '1599-12-25',
         '15XX-12-25';
+    ASSERT edtf_valid('1670..1673')
+        AND edtf_canonical('1670..1673') = '1670..1673'
+        AND edtf_level('1670..1673') = 2
+        AND edtf_min('1670..1673')::text = '1670-01-01'
+        AND edtf_max('1670..1673')::text = '1673-12-31',
+        '1670..1673';
+    ASSERT edtf_valid('1760-12..')
+        AND edtf_canonical('1760-12..') = '1760-12..'
+        AND edtf_level('1760-12..') = 2
+        AND edtf_min('1760-12..')::text = '1760-12-01'
+        AND edtf_max('1760-12..')::text = 'infinity',
+        '1760-12..';
     ASSERT edtf_valid('1950S2')
         AND edtf_canonical('1950S2') = '1950S2'
         AND edtf_level('1950S2') = 2
@@ -86,18 +308,60 @@ BEGIN
         AND edtf_min('1964/2008')::text = '1964-01-01'
         AND edtf_max('1964/2008')::text = '2008-12-31',
         '1964/2008';
+    ASSERT edtf_valid('1980~/1990~')
+        AND edtf_canonical('1980~/1990~') = '1980~/1990~'
+        AND edtf_level('1980~/1990~') = 1
+        AND edtf_min('1980~/1990~')::text = '1980-01-01'
+        AND edtf_max('1980~/1990~')::text = '1990-12-31',
+        '1980~/1990~';
+    ASSERT edtf_valid('1984-01-02~/')
+        AND edtf_canonical('1984-01-02~/') = '1984-01-02~/'
+        AND edtf_level('1984-01-02~/') = 1
+        AND edtf_min('1984-01-02~/')::text = '1984-01-02'
+        AND edtf_max('1984-01-02~/') IS NULL,
+        '1984-01-02~/';
+    ASSERT edtf_valid('1984-01-02~/..')
+        AND edtf_canonical('1984-01-02~/..') = '1984-01-02~/..'
+        AND edtf_level('1984-01-02~/..') = 1
+        AND edtf_min('1984-01-02~/..')::text = '1984-01-02'
+        AND edtf_max('1984-01-02~/..')::text = 'infinity',
+        '1984-01-02~/..';
     ASSERT edtf_valid('1984-01-02~/2004-06-04')
         AND edtf_canonical('1984-01-02~/2004-06-04') = '1984-01-02~/2004-06-04'
         AND edtf_level('1984-01-02~/2004-06-04') = 1
         AND edtf_min('1984-01-02~/2004-06-04')::text = '1984-01-02'
         AND edtf_max('1984-01-02~/2004-06-04')::text = '2004-06-04',
         '1984-01-02~/2004-06-04';
+    ASSERT edtf_valid('1984-10-10..')
+        AND edtf_canonical('1984-10-10..') = '1984-10-10..'
+        AND edtf_level('1984-10-10..') = 2
+        AND edtf_min('1984-10-10..')::text = '1984-10-10'
+        AND edtf_max('1984-10-10..')::text = 'infinity',
+        '1984-10-10..';
+    ASSERT edtf_valid('1984-10-10..1984-11-01')
+        AND edtf_canonical('1984-10-10..1984-11-01') = '1984-10-10..1984-11-01'
+        AND edtf_level('1984-10-10..1984-11-01') = 2
+        AND edtf_min('1984-10-10..1984-11-01')::text = '1984-10-10'
+        AND edtf_max('1984-10-10..1984-11-01')::text = '1984-11-01',
+        '1984-10-10..1984-11-01';
     ASSERT edtf_valid('1984-1X')
         AND edtf_canonical('1984-1X') = '1984-1X'
         AND edtf_level('1984-1X') = 2
         AND edtf_min('1984-1X')::text = '1984-10-01'
         AND edtf_max('1984-1X')::text = '1984-12-31',
         '1984-1X';
+    ASSERT edtf_valid('1984..')
+        AND edtf_canonical('1984..') = '1984..'
+        AND edtf_level('1984..') = 2
+        AND edtf_min('1984..')::text = '1984-01-01'
+        AND edtf_max('1984..')::text = 'infinity',
+        '1984..';
+    ASSERT edtf_valid('1984/2004-06~')
+        AND edtf_canonical('1984/2004-06~') = '1984/2004-06~'
+        AND edtf_level('1984/2004-06~') = 1
+        AND edtf_min('1984/2004-06~')::text = '1984-01-01'
+        AND edtf_max('1984/2004-06~')::text = '2004-06-30',
+        '1984/2004-06~';
     ASSERT edtf_valid('1984?')
         AND edtf_canonical('1984?') = '1984?'
         AND edtf_level('1984?') = 1
@@ -110,6 +374,12 @@ BEGIN
         AND edtf_min('1984?/2004%')::text = '1984-01-01'
         AND edtf_max('1984?/2004%')::text = '2004-12-31',
         '1984?/2004%';
+    ASSERT edtf_valid('1984~/2004-06')
+        AND edtf_canonical('1984~/2004-06') = '1984~/2004-06'
+        AND edtf_level('1984~/2004-06') = 1
+        AND edtf_min('1984~/2004-06')::text = '1984-01-01'
+        AND edtf_max('1984~/2004-06')::text = '2004-06-30',
+        '1984~/2004-06';
     ASSERT edtf_valid('1985')
         AND edtf_canonical('1985') = '1985'
         AND edtf_level('1985') = 0
@@ -164,6 +434,12 @@ BEGIN
         AND edtf_min('1985-04-12T23:20:30+04')::text = '1985-04-12'
         AND edtf_max('1985-04-12T23:20:30+04')::text = '1985-04-12',
         '1985-04-12T23:20:30+04';
+    ASSERT edtf_valid('1985-04-12T23:20:30+04:00')
+        AND edtf_canonical('1985-04-12T23:20:30+04:00') = '1985-04-12T23:20:30+04:00'
+        AND edtf_level('1985-04-12T23:20:30+04:00') = 0
+        AND edtf_min('1985-04-12T23:20:30+04:00')::text = '1985-04-12'
+        AND edtf_max('1985-04-12T23:20:30+04:00')::text = '1985-04-12',
+        '1985-04-12T23:20:30+04:00';
     ASSERT edtf_valid('1985-04-12T23:20:30+04:30')
         AND edtf_canonical('1985-04-12T23:20:30+04:30') = '1985-04-12T23:20:30+04:30'
         AND edtf_level('1985-04-12T23:20:30+04:30') = 0
@@ -188,6 +464,12 @@ BEGIN
         AND edtf_min('1985-04-12T23:20:30Z')::text = '1985-04-12'
         AND edtf_max('1985-04-12T23:20:30Z')::text = '1985-04-12',
         '1985-04-12T23:20:30Z';
+    ASSERT edtf_valid('1985-04-12T23:59:60Z')
+        AND edtf_canonical('1985-04-12T23:59:60Z') = '1985-04-12T23:59:60Z'
+        AND edtf_level('1985-04-12T23:59:60Z') = 0
+        AND edtf_min('1985-04-12T23:59:60Z')::text = '1985-04-12'
+        AND edtf_max('1985-04-12T23:59:60Z')::text = '1985-04-12',
+        '1985-04-12T23:59:60Z';
     ASSERT edtf_valid('1985-04-12~/')
         AND edtf_canonical('1985-04-12~/') = '1985-04-12~/'
         AND edtf_level('1985-04-12~/') = 1
@@ -248,12 +530,54 @@ BEGIN
         AND edtf_min('1986-04/')::text = '1986-04-01'
         AND edtf_max('1986-04/') IS NULL,
         '1986-04/';
+    ASSERT edtf_valid('1999-01-XX')
+        AND edtf_canonical('1999-01-XX') = '1999-01-XX'
+        AND edtf_level('1999-01-XX') = 1
+        AND edtf_min('1999-01-XX')::text = '1999-01-01'
+        AND edtf_max('1999-01-XX')::text = '1999-01-31',
+        '1999-01-XX';
+    ASSERT edtf_valid('1999-XX')
+        AND edtf_canonical('1999-XX') = '1999-XX'
+        AND edtf_level('1999-XX') = 1
+        AND edtf_min('1999-XX')::text = '1999-01-01'
+        AND edtf_max('1999-XX')::text = '1999-12-31',
+        '1999-XX';
+    ASSERT edtf_valid('199X')
+        AND edtf_canonical('199X') = '199X'
+        AND edtf_level('199X') = 1
+        AND edtf_min('199X')::text = '1990-01-01'
+        AND edtf_max('199X')::text = '1999-12-31',
+        '199X';
+    ASSERT edtf_valid('19XX-21')
+        AND edtf_canonical('19XX-21') = '19XX-21'
+        AND edtf_level('19XX-21') = 2
+        AND edtf_min('19XX-21')::text = '1900-01-01'
+        AND edtf_max('19XX-21')::text = '1999-12-31',
+        '19XX-21';
+    ASSERT edtf_valid('1XX3')
+        AND edtf_canonical('1XX3') = '1XX3'
+        AND edtf_level('1XX3') = 2
+        AND edtf_min('1XX3')::text = '1003-01-01'
+        AND edtf_max('1XX3')::text = '1993-12-31',
+        '1XX3';
+    ASSERT edtf_valid('1XXX')
+        AND edtf_canonical('1XXX') = '1XXX'
+        AND edtf_level('1XXX') = 2
+        AND edtf_min('1XXX')::text = '1000-01-01'
+        AND edtf_max('1XXX')::text = '1999-12-31',
+        '1XXX';
     ASSERT edtf_valid('1XXX-12')
         AND edtf_canonical('1XXX-12') = '1XXX-12'
         AND edtf_level('1XXX-12') = 2
         AND edtf_min('1XXX-12')::text = '1000-12-01'
         AND edtf_max('1XXX-12')::text = '1999-12-31',
         '1XXX-12';
+    ASSERT edtf_valid('1XXX-12-XX')
+        AND edtf_canonical('1XXX-12-XX') = '1XXX-12-XX'
+        AND edtf_level('1XXX-12-XX') = 2
+        AND edtf_min('1XXX-12-XX')::text = '1000-12-01'
+        AND edtf_max('1XXX-12-XX')::text = '1999-12-31',
+        '1XXX-12-XX';
     ASSERT edtf_valid('1XXX-XX')
         AND edtf_canonical('1XXX-XX') = '1XXX-XX'
         AND edtf_level('1XXX-XX') = 2
@@ -278,12 +602,42 @@ BEGIN
         AND edtf_min('2001-34')::text = '2001-04-01'
         AND edtf_max('2001-34')::text = '2001-06-30',
         '2001-34';
+    ASSERT edtf_valid('2004')
+        AND edtf_canonical('2004') = '2004'
+        AND edtf_level('2004') = 0
+        AND edtf_min('2004')::text = '2004-01-01'
+        AND edtf_max('2004')::text = '2004-12-31',
+        '2004';
+    ASSERT edtf_valid('2004-%06')
+        AND edtf_canonical('2004-%06') = '2004-%06'
+        AND edtf_level('2004-%06') = 2
+        AND edtf_min('2004-%06')::text = '2004-06-01'
+        AND edtf_max('2004-%06')::text = '2004-06-30',
+        '2004-%06';
+    ASSERT edtf_valid('2004-%06-%11')
+        AND edtf_canonical('2004-%06-%11') = '2004-%06-%11'
+        AND edtf_level('2004-%06-%11') = 2
+        AND edtf_min('2004-%06-%11')::text = '2004-06-11'
+        AND edtf_max('2004-%06-%11')::text = '2004-06-11',
+        '2004-%06-%11';
     ASSERT edtf_valid('2004-%06-11')
         AND edtf_canonical('2004-%06-11') = '2004-%06-11'
         AND edtf_level('2004-%06-11') = 2
         AND edtf_min('2004-%06-11')::text = '2004-06-11'
         AND edtf_max('2004-%06-11')::text = '2004-06-11',
         '2004-%06-11';
+    ASSERT edtf_valid('2004-%06-?11')
+        AND edtf_canonical('2004-%06-?11') = '2004-%06-?11'
+        AND edtf_level('2004-%06-?11') = 2
+        AND edtf_min('2004-%06-?11')::text = '2004-06-11'
+        AND edtf_max('2004-%06-?11')::text = '2004-06-11',
+        '2004-%06-?11';
+    ASSERT edtf_valid('2004-%06-~11')
+        AND edtf_canonical('2004-%06-~11') = '2004-%06-~11'
+        AND edtf_level('2004-%06-~11') = 2
+        AND edtf_min('2004-%06-~11')::text = '2004-06-11'
+        AND edtf_max('2004-%06-~11')::text = '2004-06-11',
+        '2004-%06-~11';
     ASSERT edtf_valid('2004-02-01/2005')
         AND edtf_canonical('2004-02-01/2005') = '2004-02-01/2005'
         AND edtf_level('2004-02-01/2005') = 0
@@ -302,12 +656,48 @@ BEGIN
         AND edtf_min('2004-02-01/2005-02-08')::text = '2004-02-01'
         AND edtf_max('2004-02-01/2005-02-08')::text = '2005-02-08',
         '2004-02-01/2005-02-08';
+    ASSERT edtf_valid('2004-06')
+        AND edtf_canonical('2004-06') = '2004-06'
+        AND edtf_level('2004-06') = 0
+        AND edtf_min('2004-06')::text = '2004-06-01'
+        AND edtf_max('2004-06')::text = '2004-06-30',
+        '2004-06';
+    ASSERT edtf_valid('2004-06%-?11')
+        AND edtf_canonical('2004-06%-?11') = '2004-06~-11?'
+        AND edtf_level('2004-06%-?11') = 2
+        AND edtf_min('2004-06%-?11')::text = '2004-06-11'
+        AND edtf_max('2004-06%-?11')::text = '2004-06-11',
+        '2004-06%-?11';
+    ASSERT edtf_valid('2004-06-%11')
+        AND edtf_canonical('2004-06-%11') = '2004-06-%11'
+        AND edtf_level('2004-06-%11') = 2
+        AND edtf_min('2004-06-%11')::text = '2004-06-11'
+        AND edtf_max('2004-06-%11')::text = '2004-06-11',
+        '2004-06-%11';
+    ASSERT edtf_valid('2004-06-01~/2004-06-20..')
+        AND edtf_canonical('2004-06-01~/2004-06-20..') = '2004-06-01~/2004-06-20..'
+        AND edtf_level('2004-06-01~/2004-06-20..') = 2
+        AND edtf_min('2004-06-01~/2004-06-20..')::text = '2004-06-01'
+        AND edtf_max('2004-06-01~/2004-06-20..')::text = 'infinity',
+        '2004-06-01~/2004-06-20..';
+    ASSERT edtf_valid('2004-06-11')
+        AND edtf_canonical('2004-06-11') = '2004-06-11'
+        AND edtf_level('2004-06-11') = 0
+        AND edtf_min('2004-06-11')::text = '2004-06-11'
+        AND edtf_max('2004-06-11')::text = '2004-06-11',
+        '2004-06-11';
     ASSERT edtf_valid('2004-06-11%')
         AND edtf_canonical('2004-06-11%') = '2004-06-11%'
         AND edtf_level('2004-06-11%') = 1
         AND edtf_min('2004-06-11%')::text = '2004-06-11'
         AND edtf_max('2004-06-11%')::text = '2004-06-11',
         '2004-06-11%';
+    ASSERT edtf_valid('2004-06-?11')
+        AND edtf_canonical('2004-06-?11') = '2004-06-?11'
+        AND edtf_level('2004-06-?11') = 2
+        AND edtf_min('2004-06-?11')::text = '2004-06-11'
+        AND edtf_max('2004-06-?11')::text = '2004-06-11',
+        '2004-06-?11';
     ASSERT edtf_valid('2004-06-XX/2004-07-03')
         AND edtf_canonical('2004-06-XX/2004-07-03') = '2004-06-XX/2004-07-03'
         AND edtf_level('2004-06-XX/2004-07-03') = 1
@@ -320,12 +710,24 @@ BEGIN
         AND edtf_min('2004-06-~01/2004-06-~20')::text = '2004-06-01'
         AND edtf_max('2004-06-~01/2004-06-~20')::text = '2004-06-20',
         '2004-06-~01/2004-06-~20';
+    ASSERT edtf_valid('2004-06-~11')
+        AND edtf_canonical('2004-06-~11') = '2004-06-~11'
+        AND edtf_level('2004-06-~11') = 2
+        AND edtf_min('2004-06-~11')::text = '2004-06-11'
+        AND edtf_max('2004-06-~11')::text = '2004-06-11',
+        '2004-06-~11';
     ASSERT edtf_valid('2004-06/2006-08')
         AND edtf_canonical('2004-06/2006-08') = '2004-06/2006-08'
         AND edtf_level('2004-06/2006-08') = 0
         AND edtf_min('2004-06/2006-08')::text = '2004-06-01'
         AND edtf_max('2004-06/2006-08')::text = '2006-08-31',
         '2004-06/2006-08';
+    ASSERT edtf_valid('2004-06?-~11')
+        AND edtf_canonical('2004-06?-~11') = '2004-06?-~11'
+        AND edtf_level('2004-06?-~11') = 2
+        AND edtf_min('2004-06?-~11')::text = '2004-06-11'
+        AND edtf_max('2004-06?-~11')::text = '2004-06-11',
+        '2004-06?-~11';
     ASSERT edtf_valid('2004-06~')
         AND edtf_canonical('2004-06~') = '2004-06~'
         AND edtf_level('2004-06~') = 1
@@ -338,24 +740,120 @@ BEGIN
         AND edtf_min('2004-06~-11')::text = '2004-06-11'
         AND edtf_max('2004-06~-11')::text = '2004-06-11',
         '2004-06~-11';
+    ASSERT edtf_valid('2004-?06')
+        AND edtf_canonical('2004-?06') = '2004-?06'
+        AND edtf_level('2004-?06') = 2
+        AND edtf_min('2004-?06')::text = '2004-06-01'
+        AND edtf_max('2004-?06')::text = '2004-06-30',
+        '2004-?06';
+    ASSERT edtf_valid('2004-?06-%11')
+        AND edtf_canonical('2004-?06-%11') = '2004-?06-%11'
+        AND edtf_level('2004-?06-%11') = 2
+        AND edtf_min('2004-?06-%11')::text = '2004-06-11'
+        AND edtf_max('2004-?06-%11')::text = '2004-06-11',
+        '2004-?06-%11';
+    ASSERT edtf_valid('2004-?06-11')
+        AND edtf_canonical('2004-?06-11') = '2004-?06-11'
+        AND edtf_level('2004-?06-11') = 2
+        AND edtf_min('2004-?06-11')::text = '2004-06-11'
+        AND edtf_max('2004-?06-11')::text = '2004-06-11',
+        '2004-?06-11';
+    ASSERT edtf_valid('2004-?06-?11')
+        AND edtf_canonical('2004-?06-?11') = '2004-?06-?11'
+        AND edtf_level('2004-?06-?11') = 2
+        AND edtf_min('2004-?06-?11')::text = '2004-06-11'
+        AND edtf_max('2004-?06-?11')::text = '2004-06-11',
+        '2004-?06-?11';
+    ASSERT edtf_valid('2004-?06-~11')
+        AND edtf_canonical('2004-?06-~11') = '2004-?06-~11'
+        AND edtf_level('2004-?06-~11') = 2
+        AND edtf_min('2004-?06-~11')::text = '2004-06-11'
+        AND edtf_max('2004-?06-~11')::text = '2004-06-11',
+        '2004-?06-~11';
     ASSERT edtf_valid('2004-XX')
         AND edtf_canonical('2004-XX') = '2004-XX'
         AND edtf_level('2004-XX') = 1
         AND edtf_min('2004-XX')::text = '2004-01-01'
         AND edtf_max('2004-XX')::text = '2004-12-31',
         '2004-XX';
+    ASSERT edtf_valid('2004-~06')
+        AND edtf_canonical('2004-~06') = '2004-~06'
+        AND edtf_level('2004-~06') = 2
+        AND edtf_min('2004-~06')::text = '2004-06-01'
+        AND edtf_max('2004-~06')::text = '2004-06-30',
+        '2004-~06';
+    ASSERT edtf_valid('2004-~06-%11')
+        AND edtf_canonical('2004-~06-%11') = '2004-~06-%11'
+        AND edtf_level('2004-~06-%11') = 2
+        AND edtf_min('2004-~06-%11')::text = '2004-06-11'
+        AND edtf_max('2004-~06-%11')::text = '2004-06-11',
+        '2004-~06-%11';
+    ASSERT edtf_valid('2004-~06-11')
+        AND edtf_canonical('2004-~06-11') = '2004-~06-11'
+        AND edtf_level('2004-~06-11') = 2
+        AND edtf_min('2004-~06-11')::text = '2004-06-11'
+        AND edtf_max('2004-~06-11')::text = '2004-06-11',
+        '2004-~06-11';
+    ASSERT edtf_valid('2004-~06-?11')
+        AND edtf_canonical('2004-~06-?11') = '2004-~06-?11'
+        AND edtf_level('2004-~06-?11') = 2
+        AND edtf_min('2004-~06-?11')::text = '2004-06-11'
+        AND edtf_max('2004-~06-?11')::text = '2004-06-11',
+        '2004-~06-?11';
+    ASSERT edtf_valid('2004-~06-~11')
+        AND edtf_canonical('2004-~06-~11') = '2004-~06-~11'
+        AND edtf_level('2004-~06-~11') = 2
+        AND edtf_min('2004-~06-~11')::text = '2004-06-11'
+        AND edtf_max('2004-~06-~11')::text = '2004-06-11',
+        '2004-~06-~11';
     ASSERT edtf_valid('2004?-06-11')
         AND edtf_canonical('2004?-06-11') = '2004?-06-11'
         AND edtf_level('2004?-06-11') = 2
         AND edtf_min('2004?-06-11')::text = '2004-06-11'
         AND edtf_max('2004?-06-11')::text = '2004-06-11',
         '2004?-06-11';
+    ASSERT edtf_valid('2004?-06-~11')
+        AND edtf_canonical('2004?-06-~11') = '2004?-06-~11'
+        AND edtf_level('2004?-06-~11') = 2
+        AND edtf_min('2004?-06-~11')::text = '2004-06-11'
+        AND edtf_max('2004?-06-~11')::text = '2004-06-11',
+        '2004?-06-~11';
     ASSERT edtf_valid('2005/2006-02')
         AND edtf_canonical('2005/2006-02') = '2005/2006-02'
         AND edtf_level('2005/2006-02') = 0
         AND edtf_min('2005/2006-02')::text = '2005-01-01'
         AND edtf_max('2005/2006-02')::text = '2006-02-28',
         '2005/2006-02';
+    ASSERT edtf_valid('2015-02%-28')
+        AND edtf_canonical('2015-02%-28') = '2015-02%-28'
+        AND edtf_level('2015-02%-28') = 2
+        AND edtf_min('2015-02%-28')::text = '2015-02-28'
+        AND edtf_max('2015-02%-28')::text = '2015-02-28',
+        '2015-02%-28';
+    ASSERT edtf_valid('2015-02-28?')
+        AND edtf_canonical('2015-02-28?') = '2015-02-28?'
+        AND edtf_level('2015-02-28?') = 1
+        AND edtf_min('2015-02-28?')::text = '2015-02-28'
+        AND edtf_max('2015-02-28?')::text = '2015-02-28',
+        '2015-02-28?';
+    ASSERT edtf_valid('2015-02?-28')
+        AND edtf_canonical('2015-02?-28') = '2015-02?-28'
+        AND edtf_level('2015-02?-28') = 2
+        AND edtf_min('2015-02?-28')::text = '2015-02-28'
+        AND edtf_max('2015-02?-28')::text = '2015-02-28',
+        '2015-02?-28';
+    ASSERT edtf_valid('2015-02?-?28')
+        AND edtf_canonical('2015-02?-?28') = '2015-02-28?'
+        AND edtf_level('2015-02?-?28') = 2
+        AND edtf_min('2015-02?-?28')::text = '2015-02-28'
+        AND edtf_max('2015-02?-?28')::text = '2015-02-28',
+        '2015-02?-?28';
+    ASSERT edtf_valid('2015-?02?-28')
+        AND edtf_canonical('2015-?02?-28') = '2015-02?-28'
+        AND edtf_level('2015-?02?-28') = 2
+        AND edtf_min('2015-?02?-28')::text = '2015-02-28'
+        AND edtf_max('2015-?02?-28')::text = '2015-02-28',
+        '2015-?02?-28';
     ASSERT edtf_valid('201X')
         AND edtf_canonical('201X') = '201X'
         AND edtf_level('201X') = 1
@@ -368,18 +866,186 @@ BEGIN
         AND edtf_min('20XX')::text = '2000-01-01'
         AND edtf_max('20XX')::text = '2099-12-31',
         '20XX';
+    ASSERT edtf_valid('2XXX')
+        AND edtf_canonical('2XXX') = '2XXX'
+        AND edtf_level('2XXX') = 2
+        AND edtf_min('2XXX')::text = '2000-01-01'
+        AND edtf_max('2XXX')::text = '2999-12-31',
+        '2XXX';
+    ASSERT edtf_valid('?1985')
+        AND edtf_canonical('?1985') = '1985?'
+        AND edtf_level('?1985') = 2
+        AND edtf_min('?1985')::text = '1985-01-01'
+        AND edtf_max('?1985')::text = '1985-12-31',
+        '?1985';
+    ASSERT edtf_valid('?2004')
+        AND edtf_canonical('?2004') = '2004?'
+        AND edtf_level('?2004') = 2
+        AND edtf_min('?2004')::text = '2004-01-01'
+        AND edtf_max('?2004')::text = '2004-12-31',
+        '?2004';
+    ASSERT edtf_valid('?2004-%06')
+        AND edtf_canonical('?2004-%06') = '2004-~06?'
+        AND edtf_level('?2004-%06') = 2
+        AND edtf_min('?2004-%06')::text = '2004-06-01'
+        AND edtf_max('?2004-%06')::text = '2004-06-30',
+        '?2004-%06';
+    ASSERT edtf_valid('?2004-%06-%11')
+        AND edtf_canonical('?2004-%06-%11') = '2004-~06-~11?'
+        AND edtf_level('?2004-%06-%11') = 2
+        AND edtf_min('?2004-%06-%11')::text = '2004-06-11'
+        AND edtf_max('?2004-%06-%11')::text = '2004-06-11',
+        '?2004-%06-%11';
+    ASSERT edtf_valid('?2004-%06-11')
+        AND edtf_canonical('?2004-%06-11') = '2004-~06?-11'
+        AND edtf_level('?2004-%06-11') = 2
+        AND edtf_min('?2004-%06-11')::text = '2004-06-11'
+        AND edtf_max('?2004-%06-11')::text = '2004-06-11',
+        '?2004-%06-11';
+    ASSERT edtf_valid('?2004-%06-?11')
+        AND edtf_canonical('?2004-%06-?11') = '2004-~06-11?'
+        AND edtf_level('?2004-%06-?11') = 2
+        AND edtf_min('?2004-%06-?11')::text = '2004-06-11'
+        AND edtf_max('?2004-%06-?11')::text = '2004-06-11',
+        '?2004-%06-?11';
+    ASSERT edtf_valid('?2004-%06-~11')
+        AND edtf_canonical('?2004-%06-~11') = '2004-~06?-~11'
+        AND edtf_level('?2004-%06-~11') = 2
+        AND edtf_min('?2004-%06-~11')::text = '2004-06-11'
+        AND edtf_max('?2004-%06-~11')::text = '2004-06-11',
+        '?2004-%06-~11';
+    ASSERT edtf_valid('?2004-06')
+        AND edtf_canonical('?2004-06') = '2004?-06'
+        AND edtf_level('?2004-06') = 2
+        AND edtf_min('?2004-06')::text = '2004-06-01'
+        AND edtf_max('?2004-06')::text = '2004-06-30',
+        '?2004-06';
+    ASSERT edtf_valid('?2004-06-%11')
+        AND edtf_canonical('?2004-06-%11') = '2004?-06-%11'
+        AND edtf_level('?2004-06-%11') = 2
+        AND edtf_min('?2004-06-%11')::text = '2004-06-11'
+        AND edtf_max('?2004-06-%11')::text = '2004-06-11',
+        '?2004-06-%11';
+    ASSERT edtf_valid('?2004-06-11')
+        AND edtf_canonical('?2004-06-11') = '2004?-06-11'
+        AND edtf_level('?2004-06-11') = 2
+        AND edtf_min('?2004-06-11')::text = '2004-06-11'
+        AND edtf_max('?2004-06-11')::text = '2004-06-11',
+        '?2004-06-11';
+    ASSERT edtf_valid('?2004-06-?11')
+        AND edtf_canonical('?2004-06-?11') = '2004?-06-?11'
+        AND edtf_level('?2004-06-?11') = 2
+        AND edtf_min('?2004-06-?11')::text = '2004-06-11'
+        AND edtf_max('?2004-06-?11')::text = '2004-06-11',
+        '?2004-06-?11';
     ASSERT edtf_valid('?2004-06-~11')
         AND edtf_canonical('?2004-06-~11') = '2004?-06-~11'
         AND edtf_level('?2004-06-~11') = 2
         AND edtf_min('?2004-06-~11')::text = '2004-06-11'
         AND edtf_max('?2004-06-~11')::text = '2004-06-11',
         '?2004-06-~11';
+    ASSERT edtf_valid('?2004-?06')
+        AND edtf_canonical('?2004-?06') = '2004-06?'
+        AND edtf_level('?2004-?06') = 2
+        AND edtf_min('?2004-?06')::text = '2004-06-01'
+        AND edtf_max('?2004-?06')::text = '2004-06-30',
+        '?2004-?06';
+    ASSERT edtf_valid('?2004-?06-%11')
+        AND edtf_canonical('?2004-?06-%11') = '2004-06-~11?'
+        AND edtf_level('?2004-?06-%11') = 2
+        AND edtf_min('?2004-?06-%11')::text = '2004-06-11'
+        AND edtf_max('?2004-?06-%11')::text = '2004-06-11',
+        '?2004-?06-%11';
+    ASSERT edtf_valid('?2004-?06-11')
+        AND edtf_canonical('?2004-?06-11') = '2004-06?-11'
+        AND edtf_level('?2004-?06-11') = 2
+        AND edtf_min('?2004-?06-11')::text = '2004-06-11'
+        AND edtf_max('?2004-?06-11')::text = '2004-06-11',
+        '?2004-?06-11';
+    ASSERT edtf_valid('?2004-?06-?11')
+        AND edtf_canonical('?2004-?06-?11') = '2004-06-11?'
+        AND edtf_level('?2004-?06-?11') = 2
+        AND edtf_min('?2004-?06-?11')::text = '2004-06-11'
+        AND edtf_max('?2004-?06-?11')::text = '2004-06-11',
+        '?2004-?06-?11';
+    ASSERT edtf_valid('?2004-?06-~11')
+        AND edtf_canonical('?2004-?06-~11') = '2004-06?-~11'
+        AND edtf_level('?2004-?06-~11') = 2
+        AND edtf_min('?2004-?06-~11')::text = '2004-06-11'
+        AND edtf_max('?2004-?06-~11')::text = '2004-06-11',
+        '?2004-?06-~11';
+    ASSERT edtf_valid('?2004-~06')
+        AND edtf_canonical('?2004-~06') = '2004?-~06'
+        AND edtf_level('?2004-~06') = 2
+        AND edtf_min('?2004-~06')::text = '2004-06-01'
+        AND edtf_max('?2004-~06')::text = '2004-06-30',
+        '?2004-~06';
+    ASSERT edtf_valid('?2004-~06-%11')
+        AND edtf_canonical('?2004-~06-%11') = '2004?-~06-%11'
+        AND edtf_level('?2004-~06-%11') = 2
+        AND edtf_min('?2004-~06-%11')::text = '2004-06-11'
+        AND edtf_max('?2004-~06-%11')::text = '2004-06-11',
+        '?2004-~06-%11';
+    ASSERT edtf_valid('?2004-~06-11')
+        AND edtf_canonical('?2004-~06-11') = '2004?-~06-11'
+        AND edtf_level('?2004-~06-11') = 2
+        AND edtf_min('?2004-~06-11')::text = '2004-06-11'
+        AND edtf_max('?2004-~06-11')::text = '2004-06-11',
+        '?2004-~06-11';
+    ASSERT edtf_valid('?2004-~06-?11')
+        AND edtf_canonical('?2004-~06-?11') = '2004?-~06-?11'
+        AND edtf_level('?2004-~06-?11') = 2
+        AND edtf_min('?2004-~06-?11')::text = '2004-06-11'
+        AND edtf_max('?2004-~06-?11')::text = '2004-06-11',
+        '?2004-~06-?11';
+    ASSERT edtf_valid('?2004-~06-~11')
+        AND edtf_canonical('?2004-~06-~11') = '2004?-~06-~11'
+        AND edtf_level('?2004-~06-~11') = 2
+        AND edtf_min('?2004-~06-~11')::text = '2004-06-11'
+        AND edtf_max('?2004-~06-~11')::text = '2004-06-11',
+        '?2004-~06-~11';
+    ASSERT edtf_valid('?2015-?02-28')
+        AND edtf_canonical('?2015-?02-28') = '2015-02?-28'
+        AND edtf_level('?2015-?02-28') = 2
+        AND edtf_min('?2015-?02-28')::text = '2015-02-28'
+        AND edtf_max('?2015-?02-28')::text = '2015-02-28',
+        '?2015-?02-28';
+    ASSERT edtf_valid('XXXX')
+        AND edtf_canonical('XXXX') = 'XXXX'
+        AND edtf_level('XXXX') = 2
+        AND edtf_min('XXXX')::text = '0001-01-01 BC'
+        AND edtf_max('XXXX')::text = '9999-12-31',
+        'XXXX';
+    ASSERT edtf_valid('XXXX-01-01')
+        AND edtf_canonical('XXXX-01-01') = 'XXXX-01-01'
+        AND edtf_level('XXXX-01-01') = 2
+        AND edtf_min('XXXX-01-01')::text = '0001-01-01 BC'
+        AND edtf_max('XXXX-01-01')::text = '9999-01-01',
+        'XXXX-01-01';
     ASSERT edtf_valid('XXXX-12-XX')
         AND edtf_canonical('XXXX-12-XX') = 'XXXX-12-XX'
         AND edtf_level('XXXX-12-XX') = 2
         AND edtf_min('XXXX-12-XX')::text = '0001-12-01 BC'
         AND edtf_max('XXXX-12-XX')::text = '9999-12-31',
         'XXXX-12-XX';
+    ASSERT edtf_valid('XXXX-XX')
+        AND edtf_canonical('XXXX-XX') = 'XXXX-XX'
+        AND edtf_level('XXXX-XX') = 2
+        AND edtf_min('XXXX-XX')::text = '0001-01-01 BC'
+        AND edtf_max('XXXX-XX')::text = '9999-12-31',
+        'XXXX-XX';
+    ASSERT edtf_valid('XXXX-XX-XX')
+        AND edtf_canonical('XXXX-XX-XX') = 'XXXX-XX-XX'
+        AND edtf_level('XXXX-XX-XX') = 2
+        AND edtf_min('XXXX-XX-XX')::text = '0001-01-01 BC'
+        AND edtf_max('XXXX-XX-XX')::text = '9999-12-31',
+        'XXXX-XX-XX';
+    ASSERT edtf_valid('Y-1700000002')
+        AND edtf_canonical('Y-1700000002') = 'Y-1700000002'
+        AND edtf_level('Y-1700000002') = 1
+        AND edtf_min('Y-1700000002')::text = '-infinity'
+        AND edtf_max('Y-1700000002')::text = '-infinity',
+        'Y-1700000002';
     ASSERT edtf_valid('Y-170000002')
         AND edtf_canonical('Y-170000002') = 'Y-170000002'
         AND edtf_level('Y-170000002') = 1
@@ -392,6 +1058,12 @@ BEGIN
         AND edtf_min('Y-17E7')::text = '-infinity'
         AND edtf_max('Y-17E7')::text = '-infinity',
         'Y-17E7';
+    ASSERT edtf_valid('Y1700000002')
+        AND edtf_canonical('Y1700000002') = 'Y1700000002'
+        AND edtf_level('Y1700000002') = 1
+        AND edtf_min('Y1700000002')::text = 'infinity'
+        AND edtf_max('Y1700000002')::text = 'infinity',
+        'Y1700000002';
     ASSERT edtf_valid('Y170000002')
         AND edtf_canonical('Y170000002') = 'Y170000002'
         AND edtf_level('Y170000002') = 1
@@ -458,30 +1130,186 @@ BEGIN
         AND edtf_min('[1760-12..]')::text = '1760-12-01'
         AND edtf_max('[1760-12..]')::text = 'infinity',
         '[1760-12..]';
+    ASSERT edtf_valid('[1984,1986,1988]')
+        AND edtf_canonical('[1984,1986,1988]') = '[1984,1986,1988]'
+        AND edtf_level('[1984,1986,1988]') = 2
+        AND edtf_min('[1984,1986,1988]')::text = '1984-01-01'
+        AND edtf_max('[1984,1986,1988]')::text = '1988-12-31',
+        '[1984,1986,1988]';
     ASSERT edtf_valid('[1984..]')
         AND edtf_canonical('[1984..]') = '[1984..]'
         AND edtf_level('[1984..]') = 2
         AND edtf_min('[1984..]')::text = '1984-01-01'
         AND edtf_max('[1984..]')::text = 'infinity',
         '[1984..]';
+    ASSERT edtf_valid('[1985-04-12T23:20:30,1990]')
+        AND edtf_canonical('[1985-04-12T23:20:30,1990]') = '[1985-04-12T23:20:30,1990]'
+        AND edtf_level('[1985-04-12T23:20:30,1990]') = 2
+        AND edtf_min('[1985-04-12T23:20:30,1990]')::text = '1985-04-12'
+        AND edtf_max('[1985-04-12T23:20:30,1990]')::text = '1990-12-31',
+        '[1985-04-12T23:20:30,1990]';
     ASSERT edtf_valid('{..1984}')
         AND edtf_canonical('{..1984}') = '{..1984}'
         AND edtf_level('{..1984}') = 2
         AND edtf_min('{..1984}')::text = '-infinity'
         AND edtf_max('{..1984}')::text = '1984-12-31',
         '{..1984}';
+    ASSERT edtf_valid('{1667,1668,1670,1671,1672}')
+        AND edtf_canonical('{1667,1668,1670,1671,1672}') = '{1667,1668,1670,1671,1672}'
+        AND edtf_level('{1667,1668,1670,1671,1672}') = 2
+        AND edtf_min('{1667,1668,1670,1671,1672}')::text = '1667-01-01'
+        AND edtf_max('{1667,1668,1670,1671,1672}')::text = '1672-12-31',
+        '{1667,1668,1670,1671,1672}';
     ASSERT edtf_valid('{1667,1668,1670..1672}')
         AND edtf_canonical('{1667,1668,1670..1672}') = '{1667,1668,1670..1672}'
         AND edtf_level('{1667,1668,1670..1672}') = 2
         AND edtf_min('{1667,1668,1670..1672}')::text = '1667-01-01'
         AND edtf_max('{1667,1668,1670..1672}')::text = '1672-12-31',
         '{1667,1668,1670..1672}';
+    ASSERT edtf_valid('{1960,1961,1962,1963}')
+        AND edtf_canonical('{1960,1961,1962,1963}') = '{1960,1961,1962,1963}'
+        AND edtf_level('{1960,1961,1962,1963}') = 2
+        AND edtf_min('{1960,1961,1962,1963}')::text = '1960-01-01'
+        AND edtf_max('{1960,1961,1962,1963}')::text = '1963-12-31',
+        '{1960,1961,1962,1963}';
     ASSERT edtf_valid('{1960,1961-12}')
         AND edtf_canonical('{1960,1961-12}') = '{1960,1961-12}'
         AND edtf_level('{1960,1961-12}') = 2
         AND edtf_min('{1960,1961-12}')::text = '1960-01-01'
         AND edtf_max('{1960,1961-12}')::text = '1961-12-31',
         '{1960,1961-12}';
+    ASSERT edtf_valid('{1985/1990,2000}')
+        AND edtf_canonical('{1985/1990,2000}') = '{1985/1990,2000}'
+        AND edtf_level('{1985/1990,2000}') = 2
+        AND edtf_min('{1985/1990,2000}')::text = '1985-01-01'
+        AND edtf_max('{1985/1990,2000}')::text = '2000-12-31',
+        '{1985/1990,2000}';
+    ASSERT edtf_valid('~2004')
+        AND edtf_canonical('~2004') = '2004~'
+        AND edtf_level('~2004') = 2
+        AND edtf_min('~2004')::text = '2004-01-01'
+        AND edtf_max('~2004')::text = '2004-12-31',
+        '~2004';
+    ASSERT edtf_valid('~2004-%06')
+        AND edtf_canonical('~2004-%06') = '2004-?06~'
+        AND edtf_level('~2004-%06') = 2
+        AND edtf_min('~2004-%06')::text = '2004-06-01'
+        AND edtf_max('~2004-%06')::text = '2004-06-30',
+        '~2004-%06';
+    ASSERT edtf_valid('~2004-%06-%11')
+        AND edtf_canonical('~2004-%06-%11') = '2004-?06-?11~'
+        AND edtf_level('~2004-%06-%11') = 2
+        AND edtf_min('~2004-%06-%11')::text = '2004-06-11'
+        AND edtf_max('~2004-%06-%11')::text = '2004-06-11',
+        '~2004-%06-%11';
+    ASSERT edtf_valid('~2004-%06-11')
+        AND edtf_canonical('~2004-%06-11') = '2004-?06~-11'
+        AND edtf_level('~2004-%06-11') = 2
+        AND edtf_min('~2004-%06-11')::text = '2004-06-11'
+        AND edtf_max('~2004-%06-11')::text = '2004-06-11',
+        '~2004-%06-11';
+    ASSERT edtf_valid('~2004-%06-?11')
+        AND edtf_canonical('~2004-%06-?11') = '2004-?06~-?11'
+        AND edtf_level('~2004-%06-?11') = 2
+        AND edtf_min('~2004-%06-?11')::text = '2004-06-11'
+        AND edtf_max('~2004-%06-?11')::text = '2004-06-11',
+        '~2004-%06-?11';
+    ASSERT edtf_valid('~2004-%06-~11')
+        AND edtf_canonical('~2004-%06-~11') = '2004-?06-11~'
+        AND edtf_level('~2004-%06-~11') = 2
+        AND edtf_min('~2004-%06-~11')::text = '2004-06-11'
+        AND edtf_max('~2004-%06-~11')::text = '2004-06-11',
+        '~2004-%06-~11';
+    ASSERT edtf_valid('~2004-06')
+        AND edtf_canonical('~2004-06') = '2004~-06'
+        AND edtf_level('~2004-06') = 2
+        AND edtf_min('~2004-06')::text = '2004-06-01'
+        AND edtf_max('~2004-06')::text = '2004-06-30',
+        '~2004-06';
+    ASSERT edtf_valid('~2004-06-%11')
+        AND edtf_canonical('~2004-06-%11') = '2004~-06-%11'
+        AND edtf_level('~2004-06-%11') = 2
+        AND edtf_min('~2004-06-%11')::text = '2004-06-11'
+        AND edtf_max('~2004-06-%11')::text = '2004-06-11',
+        '~2004-06-%11';
+    ASSERT edtf_valid('~2004-06-11')
+        AND edtf_canonical('~2004-06-11') = '2004~-06-11'
+        AND edtf_level('~2004-06-11') = 2
+        AND edtf_min('~2004-06-11')::text = '2004-06-11'
+        AND edtf_max('~2004-06-11')::text = '2004-06-11',
+        '~2004-06-11';
+    ASSERT edtf_valid('~2004-06-?11')
+        AND edtf_canonical('~2004-06-?11') = '2004~-06-?11'
+        AND edtf_level('~2004-06-?11') = 2
+        AND edtf_min('~2004-06-?11')::text = '2004-06-11'
+        AND edtf_max('~2004-06-?11')::text = '2004-06-11',
+        '~2004-06-?11';
+    ASSERT edtf_valid('~2004-06-~11')
+        AND edtf_canonical('~2004-06-~11') = '2004~-06-~11'
+        AND edtf_level('~2004-06-~11') = 2
+        AND edtf_min('~2004-06-~11')::text = '2004-06-11'
+        AND edtf_max('~2004-06-~11')::text = '2004-06-11',
+        '~2004-06-~11';
+    ASSERT edtf_valid('~2004-?06')
+        AND edtf_canonical('~2004-?06') = '2004~-?06'
+        AND edtf_level('~2004-?06') = 2
+        AND edtf_min('~2004-?06')::text = '2004-06-01'
+        AND edtf_max('~2004-?06')::text = '2004-06-30',
+        '~2004-?06';
+    ASSERT edtf_valid('~2004-?06-%11')
+        AND edtf_canonical('~2004-?06-%11') = '2004~-?06-%11'
+        AND edtf_level('~2004-?06-%11') = 2
+        AND edtf_min('~2004-?06-%11')::text = '2004-06-11'
+        AND edtf_max('~2004-?06-%11')::text = '2004-06-11',
+        '~2004-?06-%11';
+    ASSERT edtf_valid('~2004-?06-11')
+        AND edtf_canonical('~2004-?06-11') = '2004~-?06-11'
+        AND edtf_level('~2004-?06-11') = 2
+        AND edtf_min('~2004-?06-11')::text = '2004-06-11'
+        AND edtf_max('~2004-?06-11')::text = '2004-06-11',
+        '~2004-?06-11';
+    ASSERT edtf_valid('~2004-?06-?11')
+        AND edtf_canonical('~2004-?06-?11') = '2004~-?06-?11'
+        AND edtf_level('~2004-?06-?11') = 2
+        AND edtf_min('~2004-?06-?11')::text = '2004-06-11'
+        AND edtf_max('~2004-?06-?11')::text = '2004-06-11',
+        '~2004-?06-?11';
+    ASSERT edtf_valid('~2004-?06-~11')
+        AND edtf_canonical('~2004-?06-~11') = '2004~-?06-~11'
+        AND edtf_level('~2004-?06-~11') = 2
+        AND edtf_min('~2004-?06-~11')::text = '2004-06-11'
+        AND edtf_max('~2004-?06-~11')::text = '2004-06-11',
+        '~2004-?06-~11';
+    ASSERT edtf_valid('~2004-~06')
+        AND edtf_canonical('~2004-~06') = '2004-06~'
+        AND edtf_level('~2004-~06') = 2
+        AND edtf_min('~2004-~06')::text = '2004-06-01'
+        AND edtf_max('~2004-~06')::text = '2004-06-30',
+        '~2004-~06';
+    ASSERT edtf_valid('~2004-~06-%11')
+        AND edtf_canonical('~2004-~06-%11') = '2004-06-?11~'
+        AND edtf_level('~2004-~06-%11') = 2
+        AND edtf_min('~2004-~06-%11')::text = '2004-06-11'
+        AND edtf_max('~2004-~06-%11')::text = '2004-06-11',
+        '~2004-~06-%11';
+    ASSERT edtf_valid('~2004-~06-11')
+        AND edtf_canonical('~2004-~06-11') = '2004-06~-11'
+        AND edtf_level('~2004-~06-11') = 2
+        AND edtf_min('~2004-~06-11')::text = '2004-06-11'
+        AND edtf_max('~2004-~06-11')::text = '2004-06-11',
+        '~2004-~06-11';
+    ASSERT edtf_valid('~2004-~06-?11')
+        AND edtf_canonical('~2004-~06-?11') = '2004-06~-?11'
+        AND edtf_level('~2004-~06-?11') = 2
+        AND edtf_min('~2004-~06-?11')::text = '2004-06-11'
+        AND edtf_max('~2004-~06-?11')::text = '2004-06-11',
+        '~2004-~06-?11';
+    ASSERT edtf_valid('~2004-~06-~11')
+        AND edtf_canonical('~2004-~06-~11') = '2004-06-11~'
+        AND edtf_level('~2004-~06-~11') = 2
+        AND edtf_min('~2004-~06-~11')::text = '2004-06-11'
+        AND edtf_max('~2004-~06-~11')::text = '2004-06-11',
+        '~2004-~06-~11';
 
     ASSERT NOT edtf_valid('-Y170000002'), '-Y170000002';
     ASSERT NOT edtf_valid('198'), '198';

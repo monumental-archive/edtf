@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: Copyright (c) the edtf contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The inputs the fixtures define: the seeds of the fuzz corpus and the
-//! inputs of the outputs record. The including module declares `corpus`
-//! beside this one, and its crate `extern crate alloc`.
+//! The seeds of the fuzz corpus and the inputs of the outputs record.
+//!
+//! They are what the fixtures define, and every qualification of a date. The
+//! including module declares `corpus` beside this one, and its crate
+//! `extern crate alloc`.
 
-use alloc::{borrow::ToOwned as _, collections::BTreeSet, string::String};
+use alloc::{borrow::ToOwned as _, collections::BTreeSet, format, string::String, vec};
 use std::io;
 
 use serde_json::Value;
@@ -49,14 +51,47 @@ pub fn edtf_strings() -> io::Result<BTreeSet<String>> {
     Ok(found)
 }
 
-/// Every example of ISO 8601 that is EDTF. They are seeds of the fuzz corpus
-/// and no input of the outputs record.
+/// Every example of ISO 8601 that is EDTF.
 ///
 /// # Errors
 ///
 /// The examples cannot be read or do not have their known shape.
-pub fn iso_examples() -> io::Result<BTreeSet<String>> {
+fn iso_examples() -> io::Result<BTreeSet<String>> {
     listed(&fixture("iso/examples.json")?, &["examples"], "edtf")
+}
+
+/// Every qualification of a year, a year and month, and a complete date:
+/// each component with nothing, `?`, `~` or `%` at its left, as ISO 8601-2
+/// 8.4.5 writes a mark that is for its component alone.
+///
+/// Each meaning is written in this one way, whatever its canonical form is.
+fn qualifications() -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    let mut dates = vec![String::new()];
+    for (separator, digits) in [("", "2004"), ("-", "06"), ("-", "11")] {
+        dates = dates
+            .iter()
+            .flat_map(|date| {
+                ["", "?", "~", "%"].map(|mark| format!("{date}{separator}{mark}{digits}"))
+            })
+            .collect();
+        found.extend(dates.iter().cloned());
+    }
+    found
+}
+
+/// Every input of core's outputs record, and every EDTF seed of the fuzz
+/// corpus: [`edtf_strings`], ISO's own examples and every qualification of a
+/// date.
+///
+/// # Errors
+///
+/// A fixture cannot be read or does not have its known shape.
+pub fn edtf_inputs() -> io::Result<BTreeSet<String>> {
+    let mut found = edtf_strings()?;
+    found.extend(iso_examples()?);
+    found.extend(qualifications());
+    Ok(found)
 }
 
 /// Every input of the natural-language corpus, read or refused.
