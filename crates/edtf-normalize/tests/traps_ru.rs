@@ -203,6 +203,20 @@ fn what_follows_a_list_holds_for_every_item() {
         "[1800..1849,1850..1899]",
         2,
     );
+    // One text reads one form one way: "-е" is the last item's (N2, N6).
+    ok("10-е или 11-е века", "[09XX,10XX]", 2);
+    ok("20-е или 21-е века", "[19XX,20XX]", 2);
+    ok("10-е - 11-е века", "09XX/10XX", 1);
+    ok("80-е или 90-е годы XX века", "[198X,199X]", 2);
+    ok("80-е годы или 90-е годы XX века", "[198X,199X]", 2);
+    ok("80-е - 90-е годы XX века", "198X/199X", 1);
+    // A decade that states its century has it, and no ordinal is a decade.
+    ok("1880-е или 90-е годы XX века", "[188X,199X]", 2);
+    no_match("5-е или 90-е годы XX века");
+    // A suffix that the last item has not says nothing of it.
+    for input in ["80-е или XIX век", "80-е или 19-й век"] {
+        ambiguous(input, &["[188X,18XX]", "[198X,18XX]"]);
+    }
     // "хххх" is EDTF's masked year beside a century too (N18).
     ok("хххх или 5 век", "[XXXX,04XX]", 2);
 }

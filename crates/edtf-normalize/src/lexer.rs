@@ -341,6 +341,17 @@ impl<'text> Token<'text> {
         prefix(self.typed, lang).is_some()
     }
 
+    /// Whether both are numbers with one suffix ("10-е" and "11-е").
+    pub(crate) fn has_suffix_of(&self, other: &Token<'_>) -> bool {
+        let suffix = |token: &Token<'_>| {
+            let (_, suffix) = token.number()?;
+            suffix?;
+            let (_, letters) = cut_while(&token.folded, |c| c.is_ascii_digit());
+            Some(String::from(letters))
+        };
+        suffix(self).is_some_and(|letters| suffix(other) == Some(letters))
+    }
+
     /// What it is with an era written after it: nothing, where it can hold
     /// no year or has an era already.
     pub(crate) fn in_era(&self, bc: bool) -> Option<Kind> {

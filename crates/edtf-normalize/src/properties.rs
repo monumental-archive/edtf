@@ -55,8 +55,8 @@
 //!     a spring or an autumn is the second alone ([`check_cross_year_season`],
 //!     N17).
 //! 15. What a range or a list writes once reads as if every item had it: an
-//!     era, the word "century", and the ordinal after a part of a century
-//!     ([`check_written_once`], N1, N2, N20).
+//!     era, the word "century", the ordinal after a part of a century, and the
+//!     century of a decade ([`check_written_once`], N1, N2, N6, N20).
 //! 16. One text has one numeric order: two all-numeric dates joined by a
 //!     range sign or "or" are both read day first or both month first, in
 //!     every reading ([`check_one_order`], N5).
@@ -78,7 +78,7 @@ use edtf_core::{
 use crate::{
     Century, Language, NoMatchReason, Note, NumericOrder, Options, Outcome,
     engine::{MAX_COMBINATIONS, proved_order, states_era},
-    lexer::{DASHES, HYPHENS, Kind, Stops, Token, edtf, lex, words},
+    lexer::{DASHES, HYPHENS, Kind, Stops, Suffix, Token, edtf, lex, words},
     normalize_with,
     tables::{Era, Lang, Open, lang_for},
 };
@@ -877,6 +877,29 @@ fn may_take_an_era(listed: &[String], options: Options) -> bool {
         .any(has_era)
 }
 
+/// Whether an alternative that is a bare decade alone stands before one that
+/// ends with a century and has a number in the same form, which may say what
+/// the decade is (N6).
+fn may_take_a_century(listed: &[String], options: Options) -> bool {
+    let lang = lang_for(options.language);
+    let texts: Vec<Vec<Token<'_>>> = listed.iter().map(|text| lex(text, lang)).collect();
+    let is_decade = |token: &Token<'_>| {
+        let decade = |suffix: Option<Suffix>| suffix.is_some_and(|written| written.decade);
+        token.number().is_some_and(|(_, suffix)| decade(suffix))
+    };
+    texts.iter().enumerate().any(|(at, text)| {
+        let mut later = texts.iter().skip(at.saturating_add(1)).filter(|other| {
+            other
+                .iter()
+                .any(|token| lang.century_words.contains(&token.word()))
+        });
+        later.any(|other| {
+            let like = |token: &Token<'_>| other.iter().any(|one| token.has_suffix_of(one));
+            text.iter().any(|token| is_decade(token) && like(token))
+        })
+    })
+}
+
 /// The EDTF of "one of `elements`": each written once, in order, and one
 /// date, date and time or interval alone as itself (N14).
 fn one_of(elements: Vec<SetElement>) -> Option<String> {
@@ -965,7 +988,10 @@ pub fn observe_or(left: &str, right: &str, options: Options) -> Option<OrObserva
         let alone = Answer::of(&normalize_with(alternative, options));
         alone.strings().is_empty() || leaves_year_out(alternative, options)
     };
-    if listed.iter().any(depends_on_the_list) || may_take_an_era(&listed, options) {
+    if listed.iter().any(depends_on_the_list)
+        || may_take_an_era(&listed, options)
+        || may_take_a_century(&listed, options)
+    {
         return None;
     }
     let orders = in_one_text(&sides, options)?;
@@ -2058,7 +2084,7 @@ pub fn check_cross_year_season(observation: &CrossYearObservation) {
 }
 
 // ---------------------------------------------------------------------------
-// 15. What is written once is every item's (N1, N2, N20)
+// 15. What is written once is every item's (N1, N2, N6, N20)
 
 /// One item of a range or a list, where another item says a part of it too.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2180,9 +2206,17 @@ pub fn observe_shared_era(items: &[SharedItem], options: Options) -> Vec<Written
         }
         if era.leads && led(first) {
             let mut shared = vec![SharedItem::full(before(first))];
-            shared.extend(later.iter().map(|item| SharedItem {
-                once: item.whole.clone(),
-                whole: after(item),
+            // A decade of a century has no place for an era, and keeps none.
+            let takes_one = |text: &String| {
+                matches!(Answer::of(&normalize_with(text, options)), Answer::Read(_))
+            };
+            shared.extend(later.iter().map(|item| {
+                SharedItem {
+                    once: item.whole.clone(),
+                    whole: Some(after(item))
+                        .filter(takes_one)
+                        .unwrap_or_else(|| item.whole.clone()),
+                }
             }));
             observed.extend(once_in_lists(&shared, options));
         }
@@ -2961,6 +2995,16 @@ mod planted {
             assert_eq!(observe_or(left, right, en()), None, "{left} or {right}");
         }
         assert!(observe_or("44 bc", "1985", en()).is_some());
+        // Under a default century "80-е" reads alone, and beside "90-е годы XX
+        // века" it is of that century.
+        let in_the_1800s = Options {
+            default_century: Century::new(1800),
+            ..ru()
+        };
+        let observed = |right| observe_or("80-\u{435}", right, in_the_1800s);
+        assert_eq!(observed("90-\u{435} XX \u{432}\u{435}\u{43a}\u{430}"), None);
+        assert!(observed("XX \u{432}\u{435}\u{43a}").is_some());
+        assert!(observed("90-\u{435}").is_some());
         assert_eq!(observe_shared_year("1985 or june", "1985 bc", en()), None);
         assert!(observe_shared_year("june", "44 bc", en()).is_some());
     }
@@ -3578,6 +3622,10 @@ mod planted {
         let beside = observe_shared_era(&century, en());
         assert!(!beside.iter().any(|one| one.once.0.contains("ad 1st")));
         assert_eq!(observe_shared_era(&[], en()), []);
+        // A decade of a century keeps its reading beside an era that opens the
+        // list: it has no place for one.
+        let decade = observe_shared_era(&items(&[["40", "40"], ["30s 1st c", "30s 1st c"]]), en());
+        assert!(reads_both(&decade, "ad 40 or 30s 1st c", "[0040,003X]"));
     }
 
     #[test]

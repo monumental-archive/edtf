@@ -1298,6 +1298,9 @@ struct Shared<'list, 'text> {
     era: Option<bool>,
     /// Its ordinal and its century word.
     century: Option<[&'list Token<'text>; 2]>,
+    /// The decade before that ordinal, and what follows it: " годы XX века" of
+    /// "90-е годы XX века" (N6).
+    decade: Option<(&'list Token<'text>, &'list [Token<'text>])>,
     /// The part of a century that stands before its ordinal ("second half").
     part: Option<&'static [&'static str]>,
     /// Whether it has a month, so that a bare number beside it may be a day.
@@ -1327,6 +1330,13 @@ impl<'list, 'text> Shared<'list, 'text> {
             .find(|token| !token.is_blank())
             .filter(|word| lang.century_words.contains(&word.word()))
             .map(|word| [number, word]);
+        let marker = |token: &Token<'_>| lang.noise_trailing.contains(&token.word());
+        let decade = before
+            .iter()
+            .rposition(|token| !token.is_blank() && !marker(token))
+            .and_then(|at| last.get(at..)?.split_first())
+            .filter(|(token, _)| matches!(decade_tok(token), Some(DecadeParse::Bare(_))));
+        shared.decade = decade.filter(|_| shared.century.is_some());
         shared.part = before.iter().rev().find_map(|token| {
             let mut rows = lang.modifiers.iter().map(|part| part.0);
             rows.find(|row| token.is_row(row, Stops::EndIgnored))
@@ -1355,7 +1365,9 @@ impl<'list, 'text> Shared<'list, 'text> {
     /// another part ("early" beside "mid 19th century"): what it says of a
     /// century, spelled out (N1, N2). Nothing where it ends with neither.
     ///
-    /// "first" beside "second half" leaves out "half", and is no ordinal.
+    /// "first" beside "second half" leaves out "half", and is no ordinal. A
+    /// decade takes the century of a decade with its suffix ("80-е" beside
+    /// "90-е годы XX века").
     fn with_century(&self, item: &[Token<'text>], lang: &Lang) -> Option<Vec<Token<'text>>> {
         let [ordinal, word] = self.century?;
         // "xxxx" is EDTF's year before it is the numeral 40 (N18).
@@ -1364,6 +1376,9 @@ impl<'list, 'text> Shared<'list, 'text> {
         }
         let before_own_era = split_era(item, lang).map_or(item, |(_, rest)| rest);
         let (last, rest) = before_own_era.split_last()?;
+        if let Some((_, century)) = self.decade.filter(|(decade, _)| last.has_suffix_of(decade)) {
+            return Some([item, century].concat());
+        }
         let part = self.part.and_then(|said| {
             lang.modifiers.iter().map(|part| part.0).find(|row| {
                 let shortened = matches!(row, [head, tail @ ..] if !tail.is_empty()
@@ -1384,6 +1399,15 @@ impl<'list, 'text> Shared<'list, 'text> {
         spelled.extend([blank, word.clone()]);
         spelled.extend_from_slice(item.get(before_own_era.len()..)?);
         Some(spelled)
+    }
+
+    /// Whether `item` ends with a number in the form of this item's: one text
+    /// reads one form one way, so "10-е" beside "11-е века" is no decade.
+    fn has_form_of(&self, item: &[Token<'_>]) -> bool {
+        let decade = self.decade.map(|(decade, _)| decade);
+        let form = decade.or_else(|| self.century.map(|[ordinal, _]| ordinal));
+        form.zip(item.last())
+            .is_some_and(|(said, last)| last.has_suffix_of(said))
     }
 
     /// Whether an item takes the era `bc`: `item` is its text, and
@@ -1473,7 +1497,8 @@ fn with_shared_era<'text>(
 ///
 /// `read` reads an item without the qualifiers around it, which it is given
 /// too. An item is what it reads as alone, or with the century word, or in the
-/// shared era, whose readings are noted. Before year one the era comes first:
+/// shared era, whose readings are noted. The century word comes first where
+/// the item has the form of the one it is written on. Before year one the era comes first:
 /// an item left after year zero would be a thousand years from what was
 /// written.
 fn read_beside<E>(
@@ -1482,16 +1507,26 @@ fn read_beside<E>(
     lang: &Lang,
     read: impl Fn(&[Token<'_>], Qualifier) -> Result<Option<Reading>, E>,
 ) -> Result<Option<Reading>, E> {
-    let alone = read_expression(item, lang, &read)?;
-    if shared.era.is_none() && (shared.century.is_none() || alone.is_some()) {
-        return Ok(alone);
+    if shared.era.is_none() && shared.century.is_none() {
+        return read_expression(item, lang, &read);
     }
     let (core, q) = strip_qualifiers(item, lang, EdgeMark::Expression);
     let of_century = shared.with_century(core, lang);
-    let without_era = match (alone, &of_century) {
-        (None, Some(spelled)) => read(spelled, q)?,
-        (reading, _) => reading,
+    let read_of_century = || {
+        let spelled = of_century.as_deref();
+        spelled.map_or(Ok(None), |text| read(text, q))
     };
+    let mut without_era = if shared.has_form_of(core) {
+        read_of_century()?
+    } else {
+        None
+    };
+    if without_era.is_none() {
+        without_era = read_expression(item, lang, &read)?;
+    }
+    if without_era.is_none() {
+        without_era = read_of_century()?;
+    }
     let takes = |&bc: &bool| shared.era_is_of(bc, core, without_era.as_deref());
     let Some(bc) = shared.era.filter(takes) else {
         return Ok(without_era);
