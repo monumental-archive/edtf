@@ -88,6 +88,10 @@
 //! 22. A lower bound and an upper bound joined by "and", in either order, are
 //!     the range from the one to the other, or an impossible date where that
 //!     is none ([`check_between`], N8, N14).
+//! 23. A year with a hyphen for each unknown digit reads as the year with an
+//!     `X` for each, wherever a year is read, and, where it has three known
+//!     digits, then as that year left open ([`check_phrase`] over
+//!     [`observe_hyphenated_year`], N2).
 
 use core::iter;
 
@@ -106,7 +110,9 @@ use edtf_core::{
 use crate::{
     Century, Language, NoMatchReason, Note, NumericOrder, Options, Outcome,
     engine::{MAX_COMBINATIONS, has_month, is_number, list_sides, proved_order, states_era},
-    lexer::{DASHES, HYPHENS, Kind, Stops, Token, edtf, lex, words},
+    lexer::{
+        DASHES, Form, HYPHENS, Kind, Stops, Token, edtf, ends_with_a_fourth_place, lex, words,
+    },
     normalize_with,
     tables::{Era, Frame, Lang, Open, Span, Unit, UnitOpen, UnknownEnd, lang_for},
 };
@@ -382,11 +388,11 @@ impl OpenTemplate {
     /// its own tokens ([`keeps_tokens`]).
     ///
     /// A phrase written onto its operand ("pre-1850") is one token only there. A
-    /// hyphen written onto a year of three digits is no range sign ("185-"), and
-    /// a phrase after an operand may end one that the operand opens ("from 1985"
-    /// before "onwards"), which is a row of its own.
+    /// hyphen written onto three digits is a year's last digit too ("185-",
+    /// "AD 185-"), which rule 23 holds. A phrase after an operand may end one that the operand
+    /// opens ("from 1985" before "onwards"), which is a row of its own.
     fn keeps_tokens(&self, operand: &str, lang: &Lang) -> bool {
-        let [before, after] = &self.around;
+        let [before, _] = &self.around;
         let own = tokens_of(&[operand], lang);
         if before.ends_with('-') {
             let text = self.parts(operand).concat();
@@ -395,15 +401,12 @@ impl OpenTemplate {
                 .split_first()
                 .is_some_and(|(_, rest)| same_tokens(rest, &own));
         }
-        let three_digits = own
-            .last()
-            .and_then(Token::number)
-            .is_some_and(|(digits, suffix)| digits.width == 3 && suffix.is_none());
         let ends_frame = lang.open_frames.iter().any(|(frame, _)| {
             let opens = |token: &Token<'_>| token.is_row(frame.before, Stops::EndIgnored);
             before.is_empty() && self.phrase == frame.after.join(" ") && own.iter().any(opens)
         });
-        let is_another = ends_frame || (three_digits && after.starts_with(HYPHENS));
+        let text = self.parts(operand).concat();
+        let is_another = ends_frame || ends_with_a_fourth_place(&lex(&text, lang));
         !is_another && keeps_tokens(&self.parts(operand), lang)
     }
 }
@@ -1175,7 +1178,8 @@ enum Level {
 
 /// The level of a word, if it composes. One EDTF value does not, whatever
 /// hyphens it holds ("-0044"). A word of two tables has the tighter level:
-/// Russian "до" ends a range and says "before".
+/// Russian "до" ends a range and says "before". A year of three digits and one
+/// hyphen is left open too, with a mark or without ("185-", "185-?", N2).
 fn level(word: &[Token<'_>], lang: &Lang) -> Option<Level> {
     let holds = |row: &[&str], stops| matches!(word, [token] if token.is_row(row, stops));
     let ranges = |&(lead, sep): &(Option<&str>, &str)| {
@@ -1183,7 +1187,11 @@ fn level(word: &[Token<'_>], lang: &Lang) -> Option<Level> {
             .chain([sep])
             .any(|end| holds(&[end], Stops::Kept))
     };
-    if edtf(word).is_some() {
+    let written = edtf(word);
+    let hyphens = word.iter().filter(|token| token.is_hyphen()).count();
+    if hyphens == 1 && written.is_some_and(|year| year.form == Form::Hyphens) {
+        Some(Level::Open)
+    } else if written.is_some() {
         None
     } else if word.iter().any(Token::is_hyphen) || lang.range_pairs.iter().any(ranges) {
         Some(Level::Range)
@@ -3605,6 +3613,76 @@ pub fn check_between(observation: &BetweenObservation) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 23. A hyphen for each unknown digit of a year (N2)
+
+/// One year with unknown digits, in each way it is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct HyphenatedYear<'text> {
+    /// With an `X` for each unknown digit: "185X".
+    pub masked: &'text str,
+    /// With a hyphen for each: "185-".
+    pub hyphenated: &'text str,
+    /// Its three known digits left open, where it has three: "185 -".
+    pub left_open: Option<&'text str>,
+}
+
+/// Every text that holds one year, with a hyphen for each unknown digit of it.
+///
+/// They are the year alone, at each end of every range form with the year
+/// `other`, on each side of every "or" and "and", under every before/after
+/// phrase, and at the end of every date form of the language on the `day`th of
+/// a month ([`year_forms`]). A part after the year would end a range:
+/// "185- June" is 185 to its June.
+///
+/// Each is to give what the text with an `X` for each digit gives. Where that
+/// reads and the year has three known digits, what the text with those left
+/// open gives follows, if it reads too.
+#[must_use = "an observation asserts nothing until `check_phrase` is given it"]
+pub fn observe_hyphenated_year(
+    year: HyphenatedYear<'_>,
+    other: &str,
+    day: u8,
+    options: Options,
+) -> Vec<PhraseObservation> {
+    let language = options.language;
+    let texts = |written: &str| {
+        let forms = year_forms(language, day).into_iter();
+        let mut all: Vec<String> = forms
+            .filter(|form| form.place == YearPlace::Word && form.after.is_empty())
+            .map(|form| form.with(written))
+            .collect();
+        for [left, right] in [[written, other], [other, written]] {
+            all.extend(range_forms(left, right, language));
+            all.extend(or_forms(left, right, language));
+            all.extend(and_forms(left, right, language));
+        }
+        all.extend(open_forms(written, language));
+        all
+    };
+    let answer = |text: &str| Answer::of(&normalize_with(text, options));
+    let left_open = year.left_open.map(texts).unwrap_or_default();
+    let open_answers = left_open.iter().map(|text| answer(text).strings());
+    texts(year.masked)
+        .into_iter()
+        .zip(texts(year.hyphenated))
+        .zip(open_answers.chain(iter::repeat(Vec::new())))
+        .map(|((masked, phrase), open)| {
+            let expected = match answer(&masked) {
+                Answer::Read(readings) => Answer::Read([readings, open].concat()),
+                refused @ Answer::Refused(_) => refused,
+            };
+            let given = answer(&phrase);
+            PhraseObservation {
+                phrase,
+                expected,
+                answer: given,
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod planted {
     //! Each check's assertions, pinned: one fabricated bad observation per
@@ -4792,10 +4870,20 @@ mod planted {
                 "{input:?}"
             );
         }
-        // A hyphen written onto three digits is no range sign, and a dash is.
+        // A hyphen written onto three digits is the fourth too, and a dash is not.
         let short = observe_open("185", en()).expect("a year is an operand");
         let signed = |input: &str| short.iter().any(|form| form.input == input);
         assert!(!signed("185-") && signed("185 -") && signed("185\u{2013}"));
+        // An era beside the three digits makes no difference.
+        let in_era = observe_open("AD 214", en()).expect("a year is an operand");
+        check_open_composes(&in_era);
+        let signed_era = |input: &str| in_era.iter().any(|form| form.input == input);
+        assert!(!signed_era("AD 214-") && signed_era("AD 214 -"));
+        // So that text is an open date itself, which is no operand.
+        for input in ["185-", "185-?", "100-%"] {
+            assert_eq!(observe_open(input, en()), None, "{input}");
+        }
+        assert!(observe_open("18--", en()).is_some());
         // "onwards" ends the phrase that "from" opens.
         let opened = observe_open("circa from 1985", en()).expect("the text has a reading");
         check_open_composes(&opened);
@@ -6375,6 +6463,58 @@ mod planted {
             assert!(inputs.contains(&input), "{input:?}");
         }
         assert_eq!(observe_roman("xiv", en()), None);
+    }
+
+    #[test]
+    fn a_hyphenated_year_is_read_in_every_text_with_one_year() {
+        for options in [en(), ru()] {
+            let year = HyphenatedYear {
+                masked: "185X",
+                hyphenated: "185-",
+                left_open: Some("185 -"),
+            };
+            let observed = observe_hyphenated_year(year, "1900", 12, options);
+            let expected = |phrase: &str| {
+                let found = observed.iter().find(|one| one.phrase == phrase);
+                found.map(|one| one.expected.clone())
+            };
+            assert_eq!(expected("185-"), Some(read(&["185X", "0185/.."])));
+            assert_eq!(expected("185--1900"), Some(read(&["185X/1900"])));
+            assert_eq!(
+                expected("1900-185-"),
+                Some(Answer::Refused(NoMatchReason::ImpossibleDate))
+            );
+            let lang = lang_for(options.language);
+            for name in named_parts(lang) {
+                assert_eq!(expected(&format!("{name} 185-")), Some(refusal()));
+            }
+            for (month, _) in lang.months {
+                let day = format!("12 {month} 185-");
+                assert!(expected(&day).is_none_or(|answer| answer == refusal()));
+            }
+            // A part after the year, or a date in digits, is another text.
+            let (month, _) = lang.months.first().expect("a language has months");
+            assert_eq!(expected(&format!("185- {month}")), None);
+            assert_eq!(expected("3/185-"), None);
+            let lists = lang.or_words.iter().chain(lang.and_words);
+            for form in lists.map(|word| list_form("1900", word, "185-")) {
+                assert!(matches!(expected(&form), Some(Answer::Read(all)) if all.len() == 2));
+            }
+            for form in open_forms("185-", options.language) {
+                assert!(expected(&form).is_some(), "{form:?}");
+            }
+            let century = HyphenatedYear {
+                masked: "18XX",
+                hyphenated: "18--",
+                left_open: None,
+            };
+            let one_reading = observe_hyphenated_year(century, "1900", 12, options);
+            assert_eq!(one_reading.len(), observed.len());
+            assert_eq!(
+                one_reading.first().map(|one| &one.expected),
+                Some(&read(&["18XX"]))
+            );
+        }
     }
 
     /// Rule 10 over `letters`, whose one form gave `answer`.

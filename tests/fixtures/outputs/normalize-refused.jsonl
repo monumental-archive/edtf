@@ -3,6 +3,7 @@
 {"lang":"en","input":"-0000","reason":"outOfGrammar"}
 {"lang":"en","input":"0 BC","reason":"outOfGrammar"}
 {"lang":"en","input":"0000 BC","reason":"outOfGrammar"}
+{"lang":"en","input":"1-85","reason":"outOfGrammar"}
 {"lang":"en","input":"100000","reason":"outOfGrammar"}
 {"lang":"en","input":"1000000000000000000 AD","reason":"outOfGrammar"}
 {"lang":"en","input":"12 April 1985 at 23:20","reason":"outOfGrammar"}
@@ -11,7 +12,6 @@
 {"lang":"en","input":"12 or January 1940","reason":"outOfGrammar"}
 {"lang":"en","input":"13/04/1985 - 04/13/1985","reason":"impossibleDate"}
 {"lang":"en","input":"170,000,000","reason":"outOfGrammar"}
-{"lang":"en","input":"185-","reason":"outOfGrammar"}
 {"lang":"en","input":"1850 (?~)","reason":"outOfGrammar"}
 {"lang":"en","input":"1851-1852; printed 1853-1854","reason":"outOfGrammar"}
 {"lang":"en","input":"1861-67 (later print)","reason":"outOfGrammar"}
@@ -22,6 +22,7 @@
 {"lang":"en","input":"1864, printed ca. 1864","reason":"outOfGrammar"}
 {"lang":"en","input":"1864-1872, printed 1870s","reason":"outOfGrammar"}
 {"lang":"en","input":"1870s, printed ca. 1880s","reason":"outOfGrammar"}
+{"lang":"en","input":"18––","reason":"outOfGrammar"}
 {"lang":"en","input":"1900-1903, cast before 1929","reason":"outOfGrammar"}
 {"lang":"en","input":"1900/present","reason":"outOfGrammar"}
 {"lang":"en","input":"1900; 1973","reason":"outOfGrammar"}
@@ -59,6 +60,7 @@
 {"lang":"en","input":"June 0","reason":"outOfGrammar"}
 {"lang":"en","input":"June 00","reason":"outOfGrammar"}
 {"lang":"en","input":"June 0000 BC","reason":"outOfGrammar"}
+{"lang":"en","input":"June 185-","reason":"outOfGrammar"}
 {"lang":"en","input":"June 2004, the day approximate","reason":"outOfGrammar"}
 {"lang":"en","input":"June-July-1940","reason":"outOfGrammar"}
 {"lang":"en","input":"a day in about Spring 1849?","reason":"outOfGrammar"}

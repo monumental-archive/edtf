@@ -303,16 +303,29 @@ pub(crate) enum Kind {
     Space,
 }
 
+/// How a text writes the EDTF that core reads from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Form {
+    /// As EDTF.
+    Typed,
+    /// As EDTF once its letters are folded (N18).
+    Folded,
+    /// As a library writes a year whose last digits are not known, a hyphen
+    /// for each: "18--" (N2).
+    Hyphens,
+}
+
 /// EDTF that begins at a token.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Written {
     /// How many tokens it is written with: several where a sign ("-0044"),
-    /// a qualifier ("1984?") or an interval's own hyphens are tokens too.
+    /// a qualifier ("1984?"), an interval's own hyphens or those for unknown
+    /// digits ("18--") are tokens too.
     pub len: usize,
     /// The value core reads.
     pub value: Edtf,
-    /// Whether core reads it only once its letters are folded (N18).
-    pub folded: bool,
+    /// How the text writes it.
+    pub form: Form,
 }
 
 /// One token of an input.
@@ -758,6 +771,34 @@ pub(crate) fn edtf<'list>(tokens: &'list [Token<'_>]) -> Option<&'list Written> 
     first.written.iter().find(|w| w.len == tokens.len())
 }
 
+/// Whether the last of `tokens` is the last hyphen of a year that has one for
+/// each unknown digit ("18--", N2).
+pub(crate) fn ends_with_hyphenated_year(tokens: &[Token<'_>]) -> bool {
+    let mut from_last = (1..=YEAR_WIDTH).zip(tokens.iter().rev());
+    tokens.last().is_some_and(Token::is_hyphen)
+        && from_last.any(|(len, token)| {
+            let mut texts = token.written.iter();
+            texts.any(|text| text.len == len && text.form == Form::Hyphens)
+        })
+}
+
+/// Whether the last of `tokens` is a hyphen written onto a number of three
+/// digits ("June 185-"), which makes a year of them with its last digit unknown
+/// (N2).
+///
+/// Three digits after a comma are the last group of a longer number.
+pub(crate) fn ends_with_a_fourth_place(tokens: &[Token<'_>]) -> bool {
+    let [.., number, hyphen] = tokens else {
+        return false;
+    };
+    let is_digit = |c| class(c) == Class::Digit;
+    let before = number.typed.trim_end_matches(is_digit);
+    let known = number.typed.strip_prefix(before).unwrap_or_default();
+    hyphen.is_hyphen()
+        && known.chars().count() == 3
+        && !before.ends_with(|c| class(c) == Class::Comma)
+}
+
 // ---------------------------------------------------------------------------
 // Text, compared with a table
 
@@ -812,18 +853,45 @@ fn digits(text: &str) -> Option<Digits> {
 /// The one place text is read as EDTF (N18).
 ///
 /// It is tried as typed, then folded: the language's lookalike letters read
-/// as the EDTF letters they stand for, and ASCII letters upper-cased. The
-/// flag says whether the fold was needed.
-fn read_edtf(text: &str, lang: &Lang) -> Option<(Edtf, bool)> {
+/// as the EDTF letters they stand for, and ASCII letters upper-cased. Last, it
+/// is tried as a year with a hyphen for each unknown digit (N2).
+fn read_edtf(text: &str, lang: &Lang) -> Option<(Edtf, Form)> {
     let typed: String = text.chars().map(ascii).collect();
     if let Ok(value) = Edtf::parse(&typed) {
-        return Some((value, false));
+        return Some((value, Form::Typed));
     }
     let folded: String = typed.chars().map(|c| lang.edtf_letter(c)).collect();
-    if folded == typed {
-        return None;
+    if let Ok(value) = Edtf::parse(&folded) {
+        return Some((value, Form::Folded));
     }
-    Some((Edtf::parse(&folded).ok()?, true))
+    hyphenated_year(&typed).filter(|(_, rest)| rest.chars().all(is_symbol))?;
+    Some((Edtf::parse(&typed.replace('-', "X")).ok()?, Form::Hyphens))
+}
+
+/// How many digits a year has in EDTF, known or not.
+const YEAR_WIDTH: usize = 4;
+
+/// The year of four places that `text` starts with, digits first and a hyphen
+/// for each digit that is not known ("18--"), and what follows it (N2). A mark
+/// may stand before it, as before a year of EDTF ("~18--").
+///
+/// A number or a letter after the hyphens leaves the last of them a range
+/// sign: "185-190 BC" has no such year.
+fn hyphenated_year(text: &str) -> Option<(&str, &str)> {
+    let (_, after_marks) = cut_while(text, is_symbol);
+    let (known, from) = cut_while(after_marks, |c| class(c) == Class::Digit);
+    let unknown = YEAR_WIDTH
+        .checked_sub(digits(known)?.width)
+        .filter(|&count| count > 0)?;
+    let hyphens = from.chars().take(unknown).take_while(|&c| is_hyphen(c));
+    let width: usize = hyphens.clone().map(char::len_utf8).sum();
+    let (year, rest) =
+        text.split_at_checked(text.len().checked_sub(from.len())?.checked_add(width)?)?;
+    let ends = rest
+        .chars()
+        .next()
+        .is_none_or(|c| is_hyphen(c) || is_symbol(c) || class(c) == Class::Open);
+    (hyphens.count() == unknown && ends).then_some((year, rest))
 }
 
 /// Whether `text`, without one symbol before it and one after it, is
@@ -1147,11 +1215,14 @@ impl<'text> Lexer<'text, '_> {
     /// Whether `unit`, its trailing symbols aside, is a date unit (N4).
     ///
     /// Core reads it as one date with a month, season or sub-year code. It
-    /// never ends at a hyphen that opens a number suffix.
+    /// never ends at a hyphen that opens a number suffix, or that stands for an
+    /// unknown digit of a year: "1018-10--" is 1018 to 10XX.
     fn is_unit(&self, unit: &str, rest: &str) -> bool {
         let date = unmarked(unit);
+        let last = date.rsplit(is_hyphen).next().unwrap_or_default();
         date.contains(is_hyphen)
             && !self.opens_suffix(rest)
+            && hyphenated_year(&[last, rest].concat()).is_none()
             && !collides(date)
             && matches!(
                 read_edtf(date, self.lang),
@@ -1258,7 +1329,8 @@ impl<'text> Lexer<'text, '_> {
 /// A text ends where an arm may cut: before a hyphen or at the word's end,
 /// with its trailing symbols or without them. A date that is no unit holds
 /// one hyphen token at most, its sign ("-0044", "Y-17000"), so two ends are
-/// enough; a `whole` word may be an interval, which holds more.
+/// enough; a `whole` word may be an interval, which holds more, and a year may
+/// have a hyphen for each unknown digit ([`hyphenated_year`]).
 fn written(text: &str, tokens: &[Token<'_>], whole: bool, lang: &Lang) -> Vec<Written> {
     let len = tokens.len();
     let hyphens = tokens
@@ -1268,8 +1340,18 @@ fn written(text: &str, tokens: &[Token<'_>], whole: bool, lang: &Lang) -> Vec<Wr
         .filter(|(_, token)| token.is_hyphen())
         .map(|(at, _)| at);
     let mut ends: Vec<usize> = hyphens.chain(iter::once(len)).take(2).collect();
-    if whole && !ends.contains(&len) {
-        ends.push(len);
+    // Its digits are one token, and each of its hyphens and marks is one.
+    let open_year = hyphenated_year(text).map(|(year, _)| {
+        let signs = year.chars().filter(|&c| is_hyphen(c) || is_symbol(c));
+        let end = signs.count().saturating_add(1);
+        let after_year = tokens.iter().skip(end);
+        let marks = after_year.take_while(|token| matches!(token.kind, Kind::Symbol(_)));
+        marks.count().saturating_add(end)
+    });
+    for end in [whole.then_some(len), open_year].into_iter().flatten() {
+        if !ends.contains(&end) {
+            ends.push(end);
+        }
     }
     let read = |count: usize| {
         let width = tokens
@@ -1278,11 +1360,11 @@ fn written(text: &str, tokens: &[Token<'_>], whole: bool, lang: &Lang) -> Vec<Wr
             .map(|token| token.typed.len())
             .sum();
         let (edtf, _) = text.split_at_checked(width)?;
-        let (value, folded) = read_edtf(edtf, lang).filter(|_| !collides(edtf))?;
+        let (value, form) = read_edtf(edtf, lang).filter(|_| !collides(edtf))?;
         Some(Written {
             len: count,
             value,
-            folded,
+            form,
         })
     };
     ends.into_iter()
@@ -1633,9 +1715,9 @@ fn whole_word<'list, 'text>(
 }
 
 /// Whether `before` ends with a comma after a token that can end a date: one
-/// with a number, the name of a month or of a part of a year, or what is
-/// already said of a date. EDTF's own mark may follow the date
-/// ("2004-06-11~").
+/// with a number, the last hyphen of a year with unknown digits, the name of a
+/// month or of a part of a year, or what is already said of a date. EDTF's own
+/// mark may follow the date ("2004-06-11~").
 fn follows_date(before: &[Token<'_>], lang: &Lang) -> bool {
     let apart = |token: &Token<'_>| token.is_blank() || matches!(token.kind, Kind::Symbol(_));
     let Some(at) = before.iter().rposition(|token| !apart(token)) else {
@@ -1664,6 +1746,7 @@ fn follows_date(before: &[Token<'_>], lang: &Lang) -> bool {
                     }
             ) || table_value(last, lang.months).is_some()
                 || grouping(last, lang).is_some()
+                || ends_with_hyphenated_year(date)
         })
 }
 
@@ -1890,13 +1973,13 @@ mod tests {
     }
 
     /// Every EDTF text the first token opens: its tokens, its value and
-    /// whether its letters were folded.
-    fn opened(tokens: &[Token<'_>]) -> Vec<(usize, String, bool)> {
+    /// how the text writes it.
+    fn opened(tokens: &[Token<'_>]) -> Vec<(usize, String, Form)> {
         let texts = tokens.first().map(|token| token.written.as_slice());
         texts
             .unwrap_or_default()
             .iter()
-            .map(|w| (w.len, w.value.to_string(), w.folded))
+            .map(|w| (w.len, w.value.to_string(), w.form))
             .collect()
     }
 
@@ -2108,6 +2191,105 @@ mod tests {
     }
 
     #[test]
+    fn a_hyphenated_year_has_four_places_digits_first() {
+        for (text, expected) in [
+            ("18--", ("18--", "")),
+            ("185-", ("185-", "")),
+            ("1---", ("1---", "")),
+            ("18\u{2010}\u{2212}", ("18\u{2010}\u{2212}", "")),
+            ("18--?", ("18--", "?")),
+            ("18--(?)", ("18--", "(?)")),
+            ("~18--", ("~18--", "")),
+            ("18---1900", ("18--", "-1900")),
+        ] {
+            assert_eq!(hyphenated_year(text), Some(expected), "{text}");
+        }
+        for text in [
+            "1985",
+            "1985-",
+            "18-",
+            "1-85",
+            "1-8-",
+            "----",
+            "-18--",
+            "18\u{2013}\u{2013}",
+            "185-190",
+            "18--x",
+        ] {
+            assert_eq!(hyphenated_year(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_hyphenated_year_is_edtf_at_its_digits() {
+        let text = String::from;
+        let bare = |len, year: &str| vec![(len, String::from(year), Form::Hyphens)];
+        for (input, expected) in [
+            ("18--", bare(3, "18XX")),
+            ("185-", bare(2, "185X")),
+            ("1---", bare(4, "1XXX")),
+            ("1---1900", vec![]),
+            ("1----1900", bare(4, "1XXX")),
+            (
+                "1---?",
+                vec![
+                    (4, text("1XXX"), Form::Hyphens),
+                    (5, text("1XXX?"), Form::Hyphens),
+                ],
+            ),
+            ("185-190", vec![]),
+        ] {
+            assert_eq!(opened(&en(input)), expected, "{input}");
+        }
+        let marked = en("1900-1---?");
+        let texts = [(4, "1XXX"), (5, "1XXX?")].map(|(len, edtf)| (len, text(edtf), Form::Hyphens));
+        assert_eq!(marked.get(2..).map(opened), Some(texts.to_vec()));
+        // It may follow a hyphen, and a unit leaves it its digits.
+        for input in ["1018-10--", "1018-~10--"] {
+            let tokens = en(input);
+            let year = tokens.iter().rposition(|token| token.number().is_some());
+            let from = year.and_then(|at| tokens.get(at..));
+            assert_eq!(from.map(opened), Some(bare(3, "10XX")), "{input}");
+        }
+        assert_eq!(cut(&en("1985-04--1990")), ["1985-04", "-", "-", "1990"]);
+        for (input, ends) in [
+            ("18--", true),
+            ("circa 1---", true),
+            ("1900-185-", true),
+            ("18-", false),
+            ("18--?", false),
+            ("18---", false),
+            ("18XX", false),
+            ("1985", false),
+            ("", false),
+        ] {
+            assert_eq!(ends_with_hyphenated_year(&en(input)), ends, "{input}");
+        }
+    }
+
+    #[test]
+    fn a_hyphen_after_three_digits_is_a_fourth_place() {
+        for input in ["185-", "June 185-", "AD 185-", "185\u{2010}", "1900-185-"] {
+            assert!(ends_with_a_fourth_place(&en(input)), "{input}");
+        }
+        for input in [
+            "",
+            "-",
+            "185",
+            "185 -",
+            "185\u{2013}",
+            "185 BC-",
+            "18--",
+            "1850-",
+            "185?-",
+            "June-",
+            "year 170,000-",
+        ] {
+            assert!(!ends_with_a_fourth_place(&en(input)), "{input}");
+        }
+    }
+
+    #[test]
     fn a_typographic_dash_is_the_tokens_of_a_spaced_hyphen() {
         let kinds = |input: &str| -> Vec<Kind> { ru(input).into_iter().map(|t| t.kind).collect() };
         for dash in ["\u{2012}", "\u{2013}", "\u{2014}", "\u{2015}"] {
@@ -2217,7 +2399,7 @@ mod tests {
                     fields: None
                 })
             );
-            assert_eq!(opened(&tokens), [(1, String::from(input), false)]);
+            assert_eq!(opened(&tokens), [(1, String::from(input), Form::Typed)]);
         }
         // A comma after one separates it, as after any word.
         assert_eq!(cut(&en("1984/2004,")), ["1984/2004", "[,]"]);
@@ -2227,30 +2409,39 @@ mod tests {
     fn edtf_written_with_several_tokens_is_known_at_its_first() {
         let text = String::from;
         for (input, expected) in [
-            ("1985", vec![(1, text("1985"), false)]),
-            ("-0044", vec![(2, text("-0044"), false)]),
+            ("1985", vec![(1, text("1985"), Form::Typed)]),
+            ("-0044", vec![(2, text("-0044"), Form::Typed)]),
             (
                 "-0044~",
-                vec![(2, text("-0044"), false), (3, text("-0044~"), false)],
+                vec![
+                    (2, text("-0044"), Form::Typed),
+                    (3, text("-0044~"), Form::Typed),
+                ],
             ),
             (
                 "1984??",
-                vec![(1, text("1984"), false), (2, text("1984?"), false)],
+                vec![
+                    (1, text("1984"), Form::Typed),
+                    (2, text("1984?"), Form::Typed),
+                ],
             ),
-            ("y-17000", vec![(3, text("Y-17000"), true)]),
+            ("y-17000", vec![(3, text("Y-17000"), Form::Folded)]),
             // A colliding code is no EDTF token, marked or not (N13).
-            ("1914-21?", vec![(1, text("1914"), false)]),
+            ("1914-21?", vec![(1, text("1914"), Form::Typed)]),
             (
                 "1985-21?",
-                vec![(1, text("1985-21"), false), (2, text("1985-21?"), false)],
+                vec![
+                    (1, text("1985-21"), Form::Typed),
+                    (2, text("1985-21?"), Form::Typed),
+                ],
             ),
             // An interval's own hyphens may still separate a range.
             (
                 "1985-04-12/1990-05-06",
                 vec![
-                    (1, text("1985-04"), false),
-                    (3, text("1985-04-12/1990"), false),
-                    (7, text("1985-04-12/1990-05-06"), false),
+                    (1, text("1985-04"), Form::Typed),
+                    (3, text("1985-04-12/1990"), Form::Typed),
+                    (7, text("1985-04-12/1990-05-06"), Form::Typed),
                 ],
             ),
             ("19", vec![]),
@@ -2260,7 +2451,7 @@ mod tests {
         let range = en("1914-1918");
         assert_eq!(
             range.get(2..).map(opened),
-            Some(vec![(1, text("1918"), false)])
+            Some(vec![(1, text("1918"), Form::Typed)])
         );
         // After a hyphen stands a range's end, which is one date: a longer
         // interval is read at a word's start only.
@@ -2268,8 +2459,8 @@ mod tests {
         assert_eq!(
             after_hyphen.get(2..).map(opened),
             Some(vec![
-                (1, text("1985-04"), false),
-                (3, text("1985-04-12/1990"), false)
+                (1, text("1985-04"), Form::Typed),
+                (3, text("1985-04-12/1990"), Form::Typed)
             ])
         );
         // What stands inside a word opens nothing.
@@ -2418,15 +2609,15 @@ mod tests {
         assert_eq!(
             opened(&whole),
             [
-                (2, String::from("1985~"), false),
-                (4, String::from("1985~-04/1990"), false)
+                (2, String::from("1985~"), Form::Typed),
+                (4, String::from("1985~-04/1990"), Form::Typed)
             ]
         );
         assert_eq!(
             whole.get(1..).map(opened),
             Some(vec![
-                (1, String::from("1985"), false),
-                (3, String::from("1985-04/1990"), false)
+                (1, String::from("1985"), Form::Typed),
+                (3, String::from("1985-04/1990"), Form::Typed)
             ])
         );
         assert_eq!(kind(&en("ca.june"), 0), Some(Kind::Word));
@@ -2540,10 +2731,10 @@ mod tests {
         assert_eq!(kind(&en("%June"), 0), kind(&en("June%"), 1));
         // The marked text is EDTF, and so is what the symbol leaves of it.
         let marked = en("?-1985");
-        assert_eq!(opened(&marked), [(3, String::from("-1985?"), false)]);
+        assert_eq!(opened(&marked), [(3, String::from("-1985?"), Form::Typed)]);
         assert_eq!(
             marked.get(1..).map(opened),
-            Some(vec![(2, String::from("-1985"), false)])
+            Some(vec![(2, String::from("-1985"), Form::Typed)])
         );
         // No text begins after a symbol that ends a date.
         let ended = en("1985?-1990");
@@ -2868,11 +3059,11 @@ mod tests {
         // runs into it.
         assert_eq!(
             opened(&en("-1985-30 BC")),
-            [(2, String::from("-1985"), false)]
+            [(2, String::from("-1985"), Form::Typed)]
         );
         assert_eq!(
             opened(&en("-2000/-1985-30 BC")),
-            [(2, String::from("-2000/"), false)]
+            [(2, String::from("-2000/"), Form::Typed)]
         );
     }
 
@@ -2917,14 +3108,14 @@ mod tests {
         assert_eq!(
             opened(&en("1985-04-12/1990-05-06 BC")),
             [
-                (1, String::from("1985-04"), false),
-                (3, String::from("1985-04-12/1990"), false)
+                (1, String::from("1985-04"), Form::Typed),
+                (3, String::from("1985-04-12/1990"), Form::Typed)
             ]
         );
         // A text before the word is left as it is.
         assert_eq!(
             opened(&en("1985-04 44 BC")),
-            [(1, String::from("1985-04"), false)]
+            [(1, String::from("1985-04"), Form::Typed)]
         );
     }
 

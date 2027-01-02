@@ -74,7 +74,8 @@ other script are letters here, because neither language writes dates with
 them.
 
 Letters are compared in lower case. Text is given to core as typed, its
-hyphens and digits in ASCII, and then with its letters folded (N18).
+hyphens and digits in ASCII, then with its letters folded (N18), and then, where
+it is a year with a hyphen for each unknown digit, as that year (N2).
 
 ## 3. Decisions
 
@@ -205,6 +206,32 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   "the decade of the 1900s" does not say which ten years; and "1900 to 1909"
   alone is an interval, which begins in one year and ends in the other, where
   `190X` is one year of the ten.
+  **A hyphen for each digit that is not known writes the same mask**, as a
+  library catalogue does (#683). A year of four places, digits first and hyphens
+  after, is the year with those digits unspecified: "18--" is `18XX`, "185-" is
+  `185X` and "1---" is `1XXX`. It has one to three hyphens, each any hyphen of
+  the repertoire (section 2); a dash is not one, so "18––" is refused. It is a
+  year wherever `18XX` is read as one: with a qualifier ("18--?" is `18XX?`,
+  "circa 18--" is `18XX~`), as an end of a range ("18-- to 1900" is `18XX/1900`,
+  "185--1860" is `185X/1860`) and as an alternative ("18-- or 19--" is
+  `[18XX,19XX]`). The text is not EDTF, so a solidus after it is N4's:
+  "18--/19--" is `18XX/19XX` or `[18XX,19XX]`. **Three digits and one hyphen are
+  also that year left open** (N8), and each reading is reported (N14), the mask
+  first: "185-" is `185X` or `0185/..`. A qualifier lands in each as it does
+  without the other: "circa 185-" is `185X~` or `0185~/..`. In a longer text
+  only the reading that reads there is left: "185- to 1900" is `185X/1900` and
+  "before 185-" is `[..1849]`, while both are an alternative, so "185- or 1860"
+  is `[185X,1860]` or `[0185/..,1860]`. **It reads where the year with an `X`
+  reads, and nowhere else**: beside a month, a day, a season or an era that year
+  is refused, so "June 18--" and "spring 18--" are, and with three digits the
+  open reading is not reported alone, since the other has no form (N14): "June
+  185-", "12 June 185-" and "spring 185-" are refused. Where a number follows
+  the hyphen, spaced or not, the hyphen is a range sign: "185-190" and "185-
+  190" are `0185/0190`. Four digits and a sign are not this form: "1900-" is an
+  open date (N8) and "1900-05" a month. Recorded so it is not re-proposed: a
+  hyphen for a digit anywhere in the year ("1-85"), since the convention writes
+  the known digits first; and the square brackets a catalogue puts round a
+  supplied date ("[18--]"), since `[` and `]` are EDTF's set.
 
 - **N3 — an era belongs to the year, and BC years are astronomical:**
   EDTF/ISO 8601-2 uses astronomical numbering: year 0 exists and is 1 BC.
@@ -343,7 +370,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   unit end at a hyphen that opens one of the language's number suffixes
   (any `ordinal_suffixes` or `decade_suffixes` entry starting with `-`,
   read from the tables): that hyphen is part of the number's token, so
-  "1000-11-й век" is `1000/10XX`, not the month `1000-11`. A word of the
+  "1000-11-й век" is `1000/10XX`, not the month `1000-11`. Nor at one that
+  stands for an unknown digit of a year (N2): "1018-10--" is `1018/10XX`, not
+  the month `1018-10`, and no range is cut there. A word of the
   tables is read for its value, and neither its agreement with its
   neighbours nor an ordinal suffix against its number is checked:
   "12 августе 1985" is `1985-08-12`, and "19nd century" and "19-я век" are
@@ -594,9 +623,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   **A range sign with nothing after it starts a period**, in every language:
   "1900-", "1900–" and "1900 -" are `1900/..`, and "June 1940 -" is
   `1940-06/..`. A date left open is still running, which 10.2 a writes `..`.
-  A hyphen written onto a year of three digits is no such sign, since it may
-  stand for the fourth: "185-" is refused. A dash, or a sign after a blank, is
-  a range's: "185–" and "185 -" are `0185/..`.
+  A hyphen written onto a year of three digits is such a sign and also stands
+  for the fourth digit: "185-" is `185X` or `0185/..` (N2). A dash, or a sign
+  after a blank, is a range's alone: "185–" and "185 -" are `0185/..`.
 
   **"present" and "now" are the open end wherever the end of a range is read**,
   after a range word and after a range sign (N4): "1900 to present", "from 1900
@@ -1318,8 +1347,12 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   two items gives what a range sign gives there, then what an "or" gives, alone
   and under each before/after phrase (N4); a lower and an upper bound joined
   by "and" are the range between them (N8, N14);
-  and a year with any end of one or two digits has the range N4 reads, with the
-  date N13 names beside it, in every range form and across a solidus. The rules
+  a year with any end of one or two digits has the range N4 reads, with the
+  date N13 names beside it, in every range form and across a solidus; and a year
+  with a hyphen for each unknown digit reads as the year with an `X` for each,
+  and after that, where it has three known digits and the first reads, as that
+  year left open, alone, at the end of every date form in words, and in every
+  range form, list and before/after phrase, with every qualifier (N2). The rules
   of an era and of a hyphen run over every form of `year_forms`, the one
   list of the date forms that hold a year. A range or a list that writes an
   era, the word "century", a century's ordinal, a decade's century or the
