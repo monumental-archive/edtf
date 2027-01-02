@@ -324,7 +324,7 @@ mod tests {
 
     #[test]
     fn normalize_names_too_many_readings() {
-        let seven = ["01/02/1985"; 7].join(" or ");
+        let seven = ["1900s"; 7].join(" or ");
         assert_eq!(
             normalize(&seven, None).as_deref(),
             Some("{\"kind\":\"noMatch\",\"reason\":\"tooManyReadings\",\"decision\":\"N19\"}")
