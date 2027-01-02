@@ -115,7 +115,8 @@ use crate::{
     Century, Language, NoMatchReason, Note, NumericOrder, Options, Outcome,
     engine::{MAX_COMBINATIONS, has_month, is_number, list_sides, proved_order, states_era},
     lexer::{
-        DASHES, Form, HYPHENS, Kind, Stops, Token, edtf, ends_with_a_fourth_place, lex, words,
+        DASHES, Form, HYPHENS, Kind, Stops, Token, edtf, ends_with_a_fourth_place, is_beside_comma,
+        lex, words,
     },
     normalize_with,
     tables::{Era, Frame, Lang, Open, Span, Unit, UnitOpen, UnknownEnd, lang_for},
@@ -411,7 +412,9 @@ impl OpenTemplate {
         });
         let text = self.parts(operand).concat();
         let is_another = ends_frame || ends_with_a_fourth_place(&lex(&text, lang));
-        !is_another && keeps_tokens(&self.parts(operand), lang)
+        !is_another
+            && keeps_tokens(&self.parts(operand), lang)
+            && !parts_a_sign(&self.parts(operand), lang)
     }
 }
 
@@ -1270,6 +1273,18 @@ fn tokens_of<'text>(parts: &[&'text str], lang: &Lang) -> Vec<Token<'text>> {
         .collect()
 }
 
+/// Whether the text `parts` make, pasted together, has a comma of one beside a
+/// hyphen of another, across which that is no range sign (N14): "1985," and "-".
+fn parts_a_sign(parts: &[&str], lang: &Lang) -> bool {
+    let signs = |text: &str| {
+        let tokens = lex(text, lang);
+        let beside =
+            |&(at, token): &(usize, &Token<'_>)| token.is_hyphen() && is_beside_comma(&tokens, at);
+        (0..).zip(&tokens).filter(beside).count()
+    };
+    signs(&parts.concat()) > parts.iter().map(|part| signs(part)).sum()
+}
+
 /// Whether the text `parts` make, pasted together, has the parts' own
 /// tokens. A text that lexes otherwise is another text: "1985" and "XX"
 /// around a hyphen write one date.
@@ -1373,7 +1388,10 @@ where
 fn whole_range_forms(left: &str, right: &str, lang: &Lang) -> Vec<String> {
     range_templates(lang.range_pairs)
         .into_iter()
-        .filter(|[before, between]| keeps_tokens(&[before, left, between, right], lang))
+        .filter(|[before, between]| {
+            let parts = [before, left, between, right];
+            keeps_tokens(&parts, lang) && !parts_a_sign(&parts, lang)
+        })
         .map(|[before, between]| format!("{before}{left}{between}{right}"))
         .collect()
 }
@@ -5978,6 +5996,37 @@ mod planted {
         ] {
             assert_eq!(cut_at_commas(item, lang), expected, "{item}");
         }
+    }
+
+    #[test]
+    fn a_sign_beside_the_comma_of_a_part_is_not_compared() {
+        let lang = lang_for(Language::English);
+        for (parts, expected) in [
+            (["1985,", "-", "1990"], true),
+            (["1985", " - ", ", 1990"], true),
+            (["1985", "-", "1990,"], false),
+            // The comma beside a sign of the part itself is its own.
+            (["before ", "january, -0500", ""], false),
+        ] {
+            assert_eq!(parts_a_sign(&parts, lang), expected, "{parts:?}");
+        }
+        // So a date with a comma after it is an operand, and the end of a range
+        // that a word writes.
+        let forms = observe_open("1985,", en()).expect("a year is an operand");
+        assert!(!forms.is_empty() && forms.iter().all(|form| !form.input.ends_with('-')));
+        check_open_composes(&forms);
+        let ranges = observe_range_forms("1985,", "1990", en()).expect("both are dates");
+        let texts: Vec<&str> = ranges.iter().map(|form| form.0.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "from 1985, to 1990",
+                "between 1985, and 1990",
+                "1985, to 1990",
+                "1985, through 1990",
+            ]
+        );
+        check_range_forms_agree(&ranges);
     }
 
     #[test]
