@@ -489,6 +489,17 @@ proptest! {
     }
 
     #[test]
+    fn a_season_of_two_adjacent_years_has_its_readings(
+        (options, season) in any_options().prop_flat_map(|options| {
+            (Just(options), select(lang_for(options.language).seasons))
+        }),
+        year in -9999_i16..=9998
+    ) {
+        let observation = observe_cross_year_season(&season, year, options);
+        check_cross_year_season(&observation.expect("both years are written"));
+    }
+
+    #[test]
     fn alternatives_share_a_stated_year((options, left, right) in lists()) {
         if let Some(observation) = observe_shared_year(&left, &right, options) {
             check_shared_year(&observation);

@@ -362,10 +362,11 @@ fn explicit_no_date() {
 }
 
 #[test]
-fn ranges_inherit_years_and_winters_stay_honest() {
+fn ranges_inherit_years_and_seasons_stay_honest() {
     // N16 / N17 through the Russian tables.
     ok("с июня по июль 1940", "1940-06/1940-07", 0);
-    ambiguous("зима 1941-1942 гг.", &["1941-24", "1941-24/1942"]);
+    ambiguous("зима 1941-1942 гг.", &["1941-24/1942-24", "1941-24/1942"]);
+    ambiguous("лето 1941-42 гг.", &["1941-22/1942-22", "1941-22/1942"]);
     // N4: BC starts refuse elided end years in Russian too.
     no_match("с 500 до н. э. по 18");
     // A typed `XXXX` year inherits as a prose month does (N9, N16), and
