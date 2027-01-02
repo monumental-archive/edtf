@@ -20,8 +20,8 @@ use alloc::vec::Vec;
 
 use crate::types::{
     Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, ParseError, Qualifier, Range,
-    RangeItem, RangeSpan, Set, SetElement, SetKind, Time, TimeShift, ValueError, Year, YearKind,
-    date_level, endpoint_level,
+    RangeItem, RangeOperand, RangeSpan, Set, SetElement, SetKind, Time, TimeShift, ValueError,
+    Year, YearKind, date_level, endpoint_level,
 };
 
 /// What was read of a text: the level of the text, and the value.
@@ -68,10 +68,10 @@ pub(crate) fn parse(input: &str) -> Result<Read<Edtf>, ParseError> {
         parse_set(input).map(Read::from)
     } else if let Some((start, end)) = input.split_once('/') {
         parse_interval(input, start, end).map(|read| read.map(Edtf::Interval))
-    } else if let Some((date, time)) = input.split_once('T') {
-        parse_datetime(input, date, time).map(|value| Read::from(Edtf::DateTime(value)))
     } else if input.contains("..") {
         parse_range(input).map(Read::from)
+    } else if let Some((date, time)) = input.split_once('T') {
+        parse_datetime(input, date, time).map(|value| Read::from(Edtf::DateTime(value)))
     } else {
         read_date(input, 0).map(|read| read.map(Edtf::Date))
     }
@@ -674,8 +674,7 @@ fn parse_list<T>(
 /// each as it is read on its own (D9), or range notation.
 ///
 /// An element that holds a solidus is an interval, so a `..` in it belongs
-/// to its endpoint (ISO 8601-2 §10.6). The dates of range notation are dates
-/// alone.
+/// to its endpoint (ISO 8601-2 §10.6).
 fn parse_set_element(whole: &str, element: &str) -> Result<SetElement, ParseError> {
     if let Some((start, end)) = element.split_once('/') {
         parse_interval(whole, start, end).map(|read| SetElement::Interval(read.value))
@@ -698,24 +697,27 @@ fn parse_range_item(whole: &str, element: &str) -> Result<Option<RangeItem>, Par
     let end_off = offset_in(whole, end);
     let item = match (start, end) {
         ("", "") => return Err(err(base, "'..' alone is not an element")),
-        ("", date) => RangeItem::OnOrBefore(parse_date_at(date, end_off)?),
-        (date, "") => RangeItem::OnOrAfter(parse_date_at(date, base)?),
+        ("", operand) => RangeItem::OnOrBefore(parse_operand(whole, operand)?),
+        (operand, "") => RangeItem::OnOrAfter(parse_operand(whole, operand)?),
         _ if end.contains("..") => {
             return Err(err(end_off, "an element cannot contain multiple '..'"));
         }
         _ => {
-            let from = parse_date_at(start, base)?;
-            let to = parse_date_at(end, end_off)?;
-            RangeItem::Between(RangeSpan::new(from, to).map_err(|e| {
-                // A span of the start alone breaks only the start's own rules
-                // (D27), which are asked first: a start that breaks one is
-                // what was refused.
-                let start_refused = RangeSpan::new(from, from).is_err();
-                at(e, if start_refused { base } else { end_off })
-            })?)
+            let (from, to) = (parse_operand(whole, start)?, parse_operand(whole, end)?);
+            RangeItem::Between(RangeSpan::new(from, to).map_err(|e| at(e, end_off))?)
         }
     };
     Ok(Some(item))
+}
+
+/// Parse what a `..` of `whole` applies to: a date or a date-time, each as
+/// it is read on its own (ISO 8601-2 §6.3, §3.2.2).
+fn parse_operand(whole: &str, operand: &str) -> Result<RangeOperand, ParseError> {
+    if let Some((date, time)) = operand.split_once('T') {
+        parse_datetime(whole, date, time).map(RangeOperand::DateTime)
+    } else {
+        parse_date_at(operand, offset_in(whole, operand)).map(RangeOperand::Date)
+    }
 }
 
 #[cfg(test)]
@@ -958,21 +960,10 @@ mod tests {
             "an element cannot contain multiple '..'",
             12,
         );
-        assert_err(
-            "{1980,1985..1986~}",
-            "range endpoints cannot be qualified",
-            12,
-        );
-        // A start that breaks a rule of its own is where the error sits,
-        // whether or not the end breaks one too.
-        let qualified = "range endpoints cannot be qualified";
-        assert_err("{1980,1985~..1986}", qualified, 6);
-        assert_err("{1980,1985~..1986~}", qualified, 6);
-        assert_err(
-            "{1980,1985..1986-01}",
-            "range endpoints must share precision",
-            12,
-        );
+        assert_err("{1980,1985-13..1986}", month, 11);
+        assert_err("{1980,1985..1986-04-12T24:00:00}", ValueError::HOUR, 23);
+        assert_err("{1980,..1985-04-12T24:00:00}", ValueError::HOUR, 19);
+        assert_err("{1980,1985-13-12T10:00:00..}", month, 11);
         assert_err("{1980,1986..1985}", "range end precedes range start", 12);
     }
 

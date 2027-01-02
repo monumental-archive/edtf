@@ -1233,6 +1233,31 @@ fn assert_readings(input: &str, expected: &[&str]) {
     );
 }
 
+/// A range's ends are any date (D27): each is read before or after as an
+/// interval's end is, its own qualifier carried through (N8). A time of day
+/// has no unit to step by, and a typed value takes no qualifier (N18).
+#[test]
+fn a_range_of_any_dates_is_read_as_it_is_written() {
+    ok("before [1800~..1829~]", "[..1799~]");
+    ok("on or after [198X..1990]", "[1980..]");
+    ok("after [1985..1990-05]", "[1990-06..]");
+    ok("no later than [2001-21..2001-23]", "[..2001-23]");
+    ok("before 1985..1990~", "[..1984]");
+    ok("1914 or 1985~..1990", "[1914,1985~..1990]");
+    ok(
+        "1914 or ..1985-04-12T23:20:30",
+        "[1914,..1985-04-12T23:20:30]",
+    );
+    for input in [
+        "before [2001-21..2001-23]",
+        "before [1985-04-12T23:20:30..1990]",
+        "after [1985..1990-04-12T23:20:30]",
+        "circa 1985~..1990",
+    ] {
+        no_match(input);
+    }
+}
+
 #[test]
 fn a_one_range_set_is_a_span_operand() {
     // A one-element set of either kind is its element; a range element is a

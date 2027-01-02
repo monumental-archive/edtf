@@ -55,7 +55,8 @@ use alloc::{
 };
 
 use edtf_core::{
-    Date, Edtf, IntervalEndpoint, Qualifier, RangeItem, Set, SetElement, SetKind, Year, YearKind,
+    Date, Edtf, IntervalEndpoint, Qualifier, RangeItem, RangeOperand, Set, SetElement, SetKind,
+    Year, YearKind,
 };
 
 use crate::{
@@ -806,17 +807,17 @@ fn one_of(elements: Vec<SetElement>) -> Option<String> {
     Some(value.to_string())
 }
 
-/// The date a set element names that a stated year could scope. A range's
-/// ends cannot hold unspecified digits (core refuses them), and an interval
-/// or a datetime neither gives nor takes a year (N16), so they have none.
+/// The date a set element names that a stated year could scope. A span
+/// between two ends, an interval and a datetime neither give nor take a year
+/// (N16), so they have none.
 const fn element_date(element: &SetElement) -> Option<Date> {
     match *element {
         SetElement::Date(date)
-        | SetElement::Range(RangeItem::OnOrBefore(date) | RangeItem::OnOrAfter(date)) => Some(date),
-        SetElement::DateTime(_)
-        | SetElement::Interval(_)
-        | SetElement::Range(RangeItem::Between(_))
-        | _ => None,
+        | SetElement::Range(
+            RangeItem::OnOrBefore(RangeOperand::Date(date))
+            | RangeItem::OnOrAfter(RangeOperand::Date(date)),
+        ) => Some(date),
+        SetElement::DateTime(_) | SetElement::Interval(_) | SetElement::Range(_) | _ => None,
     }
 }
 

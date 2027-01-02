@@ -511,17 +511,17 @@ const fn element_bounds(element: &SetElement) -> Bounds {
 /// The days one item of range notation runs between.
 const fn item_bounds(item: &RangeItem) -> Bounds {
     match item {
-        RangeItem::OnOrBefore(d) => Bounds {
+        RangeItem::OnOrBefore(x) => Bounds {
             earliest: Bound::NegativeInfinity,
-            latest: Bound::Date(d.span().1),
+            latest: date_bounds(&x.date()).latest,
         },
-        RangeItem::OnOrAfter(d) => Bounds {
-            earliest: Bound::Date(d.span().0),
+        RangeItem::OnOrAfter(x) => Bounds {
+            earliest: date_bounds(&x.date()).earliest,
             latest: Bound::PositiveInfinity,
         },
         RangeItem::Between(r) => Bounds {
-            earliest: Bound::Date(r.start().span().0),
-            latest: Bound::Date(r.end().span().1),
+            earliest: date_bounds(&r.start().date()).earliest,
+            latest: date_bounds(&r.end().date()).latest,
         },
     }
 }

@@ -78,7 +78,8 @@ gets a documented note.
   unspecified-digit shapes.
 - **Level 2**: exponential years, significant digits (`S`), sub-year codes
   25–41, sets (`{…}`/`[…]`), `..` ranges inside them and on their own
-  (`..1984`, `1984..`, `1670..1673`), group and individual
+  (`..1984`, `1984..`, `1670..1673`) over any date or date-time
+  (`1800~..1829~`, `198X..1990`), group and individual
   qualification, unspecified digits anywhere, `..`-bounded interval endpoints.
 - **The level of a text, and of a value**: `level` answers for the text given,
   by the features it uses as written, on every surface. `?1985` qualifies the
@@ -99,8 +100,9 @@ gets a documented note.
   values an expression denotes — `{1667,1668,1670..1672}` expands exactly
   as ISO 8601-2 §6.4 does, `156X` yields its ten years, `1985-0X-31` its
   five valid months, `XXXX-XX-XX` streams ~3.65M days without allocating.
-  Intervals, alone or in a set, and `..`-open elements are honestly
-  `Unenumerable` (semantics: D24–D29 in the spec notes).
+  Intervals, alone or in a set, `..`-open elements and ranges between
+  anything but two plain dates of one precision are honestly `Unenumerable`
+  (semantics: D24–D29 in the spec notes).
 - **Canonical formatting**: `Display` renders the spec-preferred form
   (ISO 8601-2 §8.2.4) — `?2004-?06-?11` normalizes to `2004-06-11?`.
 - **Strict profile boundaries**: everything Annex A excludes is rejected —

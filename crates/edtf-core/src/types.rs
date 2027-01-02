@@ -122,18 +122,6 @@ impl ValueError {
     pub(crate) const SET_EMPTY: &'static str = "set must contain at least one element";
     /// ISO 8601-2 6.3: a range is one or more of its three forms.
     pub(crate) const RANGE_EMPTY: &'static str = "range must contain at least one item";
-    /// D27: a range endpoint is unmasked.
-    pub(crate) const RANGE_MASKED: &'static str =
-        "range endpoints cannot contain unspecified digits";
-    /// D27: a range endpoint is unqualified.
-    pub(crate) const RANGE_QUALIFIED: &'static str = "range endpoints cannot be qualified";
-    /// D27: a season has no successor.
-    pub(crate) const RANGE_SEASON: &'static str = "range endpoints cannot be seasons";
-    /// D27: a range endpoint is one concrete year.
-    pub(crate) const RANGE_SIGNIFICANT: &'static str =
-        "range endpoints cannot carry significant digits";
-    /// D27, ISO 8601-2 6.3 c: both ends of a range share precision.
-    pub(crate) const RANGE_PRECISION: &'static str = "range endpoints must share precision";
     /// D18: a range's end does not precede its start.
     pub(crate) const RANGE_ORDER: &'static str = "range end precedes range start";
 
@@ -1009,13 +997,51 @@ pub enum SetKind {
     OneMember,
 }
 
-/// `a..b`: every value between the two, inclusive (ISO 8601-2 §6.3 c).
+/// What range notation applies to: a date, or a date with time of day.
+///
+/// ISO 8601-2 §6.3 applies `..` to any date and time expression (§3.2.2),
+/// so each is what it is on its own, with every qualifier and unspecified
+/// digit it may have there. An interval is none: a `..` beside its end is
+/// that end's (§10.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "ISO 8601-2:2019 6.3 applies to a date and time expression, and of those Annex A has (A.4.2, A.4.3, A.4.4) 10.6 leaves it a date and a date and time"
+)]
+pub enum RangeOperand {
+    /// A single date.
+    Date(Date),
+    /// A date with time of day.
+    DateTime(DateTime),
+}
+
+impl RangeOperand {
+    /// The date this is, or the one its time of day is on.
+    #[must_use = "this only reads the date, and has no other effect"]
+    pub const fn date(&self) -> Date {
+        match self {
+            Self::Date(d) => *d,
+            Self::DateTime(dt) => dt.date,
+        }
+    }
+}
+
+impl From<Date> for RangeOperand {
+    fn from(date: Date) -> Self {
+        Self::Date(date)
+    }
+}
+
+/// `a..b`: everything between the two, inclusive (ISO 8601-2 §6.3 c).
+///
+/// A qualifier on an end is that end's alone. Which ranges expand to values
+/// is [`Edtf::values`]'s question (decision D27).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RangeSpan {
-    /// The first value.
-    start: Date,
-    /// The last value.
-    end: Date,
+    /// The first end.
+    start: RangeOperand,
+    /// The last end.
+    end: RangeOperand,
 }
 
 impl RangeSpan {
@@ -1023,60 +1049,26 @@ impl RangeSpan {
     ///
     /// # Errors
     ///
-    /// [`ValueError`] unless both ends denote one concrete calendar value of
-    /// the same precision — unmasked, unqualified, not a season, without
-    /// significant digits (decision D27) — and the end does not precede the
-    /// start (D18).
-    pub fn new(start: Date, end: Date) -> Result<Self, ValueError> {
-        range_endpoint(&start)?;
-        range_endpoint(&end)?;
-        if start.precision() != end.precision() {
-            return Err(ValueError::new(ValueError::RANGE_PRECISION));
-        }
-        if out_of_order(&start, &end) {
+    /// [`ValueError`] when the latest day `end` can be is before the
+    /// earliest day `start` can be (D18).
+    pub fn new(start: RangeOperand, end: RangeOperand) -> Result<Self, ValueError> {
+        if out_of_order(&start.date(), &end.date()) {
             return Err(ValueError::new(ValueError::RANGE_ORDER));
         }
         Ok(Self { start, end })
     }
 
-    /// The first value.
-    #[must_use = "this only reads the first value, and has no other effect"]
-    pub const fn start(&self) -> Date {
+    /// The first end.
+    #[must_use = "this only reads the first end, and has no other effect"]
+    pub const fn start(&self) -> RangeOperand {
         self.start
     }
 
-    /// The last value.
-    #[must_use = "this only reads the last value, and has no other effect"]
-    pub const fn end(&self) -> Date {
+    /// The last end.
+    #[must_use = "this only reads the last end, and has no other effect"]
+    pub const fn end(&self) -> RangeOperand {
         self.end
     }
-}
-
-/// A `..` range endpoint must denote a single concrete calendar value at
-/// year, month or day precision (decision D27).
-///
-/// Every expansion example in
-/// ISO 8601-2 §6.3 c/§6.4 uses plain dates, a mask-carrying endpoint would
-/// make the range a relation between value *sets*, seasons have no
-/// spec-defined successor, and a qualifier on an endpoint has no defined
-/// spread over the expanded members.
-///
-/// # Errors
-///
-/// [`ValueError`] naming the first of those rules `d` breaks.
-fn range_endpoint(d: &Date) -> Result<(), ValueError> {
-    let message = if d.has_unspecified() {
-        ValueError::RANGE_MASKED
-    } else if d.is_uncertain() || d.is_approximate() {
-        ValueError::RANGE_QUALIFIED
-    } else if d.precision() == Precision::Season {
-        ValueError::RANGE_SEASON
-    } else if d.year.significant_digits.is_some() {
-        ValueError::RANGE_SIGNIFICANT
-    } else {
-        return Ok(());
-    };
-    Err(ValueError::new(message))
 }
 
 /// One item of range notation (ISO 8601-2 §6.3).
@@ -1088,22 +1080,23 @@ fn range_endpoint(d: &Date) -> Result<(), ValueError> {
     reason = "ISO 8601-2:2019 6.3 defines three forms, on or before (a), on or after (b) and all between (c)"
 )]
 pub enum RangeItem {
-    /// `..date` — this date or any earlier one.
-    OnOrBefore(Date),
-    /// `date..` — this date or any later one.
-    OnOrAfter(Date),
-    /// `a..b` — every value between the two, inclusive.
+    /// `..a` — this date, or date and time, or any earlier one.
+    OnOrBefore(RangeOperand),
+    /// `a..` — this date, or date and time, or any later one.
+    OnOrAfter(RangeOperand),
+    /// `a..b` — everything between the two, inclusive.
     Between(RangeSpan),
 }
 
 impl RangeItem {
-    /// The date of an open-sided item. A span's ends are unqualified and
-    /// unmasked (D27), so a question about those marks is never asked of
-    /// them.
-    const fn open_date(&self) -> Option<&Date> {
+    /// Whether the date of an operand satisfies `f`.
+    fn any_date<F>(&self, f: F) -> bool
+    where
+        F: Fn(&Date) -> bool,
+    {
         match self {
-            Self::OnOrBefore(d) | Self::OnOrAfter(d) => Some(d),
-            Self::Between(_) => None,
+            Self::OnOrBefore(x) | Self::OnOrAfter(x) => f(&x.date()),
+            Self::Between(span) => f(&span.start.date()) || f(&span.end.date()),
         }
     }
 }
@@ -1119,7 +1112,7 @@ pub enum SetElement {
     DateTime(DateTime),
     /// A time interval (A.4.4). A `..` in it belongs to its endpoint (§10.6).
     Interval(Interval),
-    /// Range notation: `..date`, `date..` or `a..b`.
+    /// Range notation: `..a`, `a..` or `a..b`.
     Range(RangeItem),
 }
 
@@ -1276,9 +1269,9 @@ impl Edtf {
                 SetElement::Date(d) => f(d),
                 SetElement::DateTime(dt) => f(&dt.date),
                 SetElement::Interval(iv) => iv.any_date(&f),
-                SetElement::Range(item) => item.open_date().is_some_and(&f),
+                SetElement::Range(item) => item.any_date(&f),
             }),
-            Self::Range(r) => r.items.iter().any(|i| i.open_date().is_some_and(&f)),
+            Self::Range(r) => r.items.iter().any(|item| item.any_date(&f)),
         }
     }
 

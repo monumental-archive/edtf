@@ -13,8 +13,8 @@
 use core::fmt::{self, Display, Formatter, Write as _};
 
 use crate::types::{
-    Date, DateTime, Edtf, Interval, IntervalEndpoint, Qualifier, Range, RangeItem, Set, SetElement,
-    SetKind, Time, Year, YearKind,
+    Date, DateTime, Edtf, Interval, IntervalEndpoint, Qualifier, Range, RangeItem, RangeOperand,
+    Set, SetElement, SetKind, Time, Year, YearKind,
 };
 
 impl Display for Edtf {
@@ -200,9 +200,18 @@ impl Display for SetElement {
 impl Display for RangeItem {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::OnOrBefore(d) => write!(f, "..{d}"),
-            Self::OnOrAfter(d) => write!(f, "{d}.."),
+            Self::OnOrBefore(x) => write!(f, "..{x}"),
+            Self::OnOrAfter(x) => write!(f, "{x}.."),
             Self::Between(span) => write!(f, "{}..{}", span.start(), span.end()),
+        }
+    }
+}
+
+impl Display for RangeOperand {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Date(d) => d.fmt(f),
+            Self::DateTime(dt) => dt.fmt(f),
         }
     }
 }

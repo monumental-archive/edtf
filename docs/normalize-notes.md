@@ -97,8 +97,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   century modifier collapses to the whole century, because a range end is
   a "sometime in" date (A.4.4) and a part's edge would state a year the
   prose never gave; and a **qualified part** ("circa early 19th century")
-  falls back to the century's mask, `18XX~`, true but looser, because a
-  range inside a set cannot carry a qualifier (D27). A qualified BC century
+  falls back to the century's mask, `18XX~`, true but looser, though core
+  reads a range with qualified ends (D27). A qualified BC century
   or BC century part is refused, as N2 writes it without a mask.
 
 - **N2 — century arithmetic:** the *n*th century runs
@@ -551,8 +551,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   may be an alternative ("1914 or 1985/1990", "1914 or [1667,1668]"); an
   interval with two dated ends is a span, so it is a before/after operand
   by its start or its end (N8), and so is a range that stands alone when it
-  is one `a..b`; a set or a range of several elements, an open-sided one, a
-  datetime or an interval with an open or unknown end is no operand, and
+  is one `a..b` between two dates; a set or a range of several elements, an
+  open-sided one, one with a time of day at an end, a datetime or an interval
+  with an open or unknown end is no operand, and
   none of these, nor any range that stands alone, is a range end. Letters of the
   prose's script that look exactly like EDTF letters are read as those letters,
   from a row of the language's table (`edtf_letters`): Russian х, у, е, т in

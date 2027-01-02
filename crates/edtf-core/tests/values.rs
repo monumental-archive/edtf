@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Pinned enumeration semantics: every Clause 6 expansion example, the
-//! §9.2.2 mask denotations, §4.4.3 sweeps, the D24–D29 decisions, and the
-//! D27 parse-time range-endpoint rules (docs/spec-notes.md).
+//! §9.2.2 mask denotations, §4.4.3 sweeps, and the D24–D29 decisions
+//! (docs/spec-notes.md).
 
 use core::error::Error;
 
@@ -324,44 +324,43 @@ fn unbounded_set_elements_are_not_enumerable() {
     }
 }
 
-// --------------------------------------------------- D27 parse-time rules
+// ------------------------------------------------ ranges that expand (D27)
 
+/// Both ends of each are any date (6.3), and the standard expands none of
+/// them: it gives a value between two single values of one precision alone.
 #[test]
-fn d27_rejects_degenerate_range_endpoints_at_parse_time() {
+fn a_range_between_anything_but_two_single_values_is_not_enumerable() {
     for input in [
-        // mixed precision (§6.3 c: sides "should be of the same precision")
-        "{1984..1985-04}",
-        "{2004-02-01..2005}",
-        // masked endpoints (a range between value sets has no §6.3 meaning)
-        "{156X..1600}",
-        "{1984-10-1X..1984-11-01}",
-        // season endpoints (no spec-defined successor)
-        "{2001-21..2001-24}",
-        // qualified endpoints (no defined spread over expanded members)
+        "[1800~..1829~]",
+        "[198X..1990]",
+        "[2001-21..2001-23]",
+        "[1985..1990-05]",
+        "[1950S2..2000]",
+        "[1985-04-12T23:20:30..1985-04-13T01:00:00]",
+        // One end is enough, whichever it is.
         "{1670?..1672}",
-        "{1670..~1672}",
         "{1984-10-10..1984-11-01%}",
-        // significant-digit endpoints (each denotes a set, not a value)
-        "{1950S2..1960}",
+        "{1984-10-1X..1984-11-01}",
+        "{1984..199X}",
+        "{1984-10..1985-24}",
+        "{1950..1960S4}",
+        "{1985-04-12T23:20:30..1985-04-13}",
+        "{1985-04-12..1985-04-13T01:00:00}",
+        "{2004-02-01..2005}",
+        "1985~..1990",
+        // The first element that cannot be enumerated names the reason.
+        "[1985~..1990,2000..]",
     ] {
-        assert!(
-            Edtf::parse(input).is_err(),
-            "{input} must be rejected (D27)"
+        assert_eq!(
+            unenumerable(input),
+            Ok(Some(Unenumerable::RangeWithoutValues)),
+            "{input}"
         );
     }
-}
-
-#[test]
-fn d27_keeps_every_spec_exemplified_range_valid() {
-    for input in [
-        "{1667,1668,1670..1672}",
-        "[1760-01,1760-02,1760-12..]",
-        "{..1983-12-31,1984-10-10..1984-11-01,1984-11-05..}",
-        "{-0100..0100}",
-        "{Y10000..Y10002}",
-    ] {
-        assert!(Edtf::parse(input).is_ok(), "{input} must stay valid");
-    }
+    assert_eq!(
+        unenumerable("[2000..,1985~..1990]"),
+        Ok(Some(Unenumerable::UnboundedSetElement))
+    );
 }
 
 #[test]
@@ -379,5 +378,12 @@ fn unenumerable_reasons_display() {
             .expect("the input has no enumeration")
             .to_string(),
         "'..'-open elements denote unbounded value sets"
+    );
+    assert_eq!(
+        unenumerable("[1985..1990-05]")
+            .expect("the input parses")
+            .expect("the input has no enumeration")
+            .to_string(),
+        "range ends do not name single values of one precision"
     );
 }

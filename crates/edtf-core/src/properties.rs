@@ -28,7 +28,7 @@ use alloc::{
 
 use crate::{
     Bound, BoundDate, Bounds, Date, DateField, Edtf, Interval, IntervalEndpoint, Modality,
-    ParseError, Qualifier, RangeItem, Relation, SetElement, Unenumerable,
+    ParseError, Qualifier, RangeItem, RangeOperand, RangeSpan, Relation, SetElement, Unenumerable,
 };
 
 #[cfg(test)]
@@ -165,9 +165,10 @@ pub struct ValueObservation {
     pub bound_day_numbers: Option<(i128, i128)>,
     /// Its bounds as displayed, when both are days.
     pub bound_texts: Option<(String, String)>,
-    /// What the structure says `values()` answers (D24-D25): an interval,
-    /// a set holding one, or a set or a range holding an unbounded element,
-    /// is unenumerable.
+    /// What the structure says `values()` answers (D24, D25, D27): an
+    /// interval, a set holding one, or a set or a range holding an unbounded
+    /// element or a span whose ends are not two single values of one
+    /// precision, is unenumerable.
     pub expected_unenumerable: Option<Unenumerable>,
     /// What `values()` answered, up to the observation's cap.
     pub values: Result<Vec<EnumeratedObservation>, Unenumerable>,
@@ -209,20 +210,11 @@ pub fn observe_value(value: &Edtf, cap: usize) -> ValueObservation {
                 }),
             set.elements().iter().find_map(|element| match element {
                 SetElement::Interval(_) => Some(Unenumerable::Interval),
-                SetElement::Range(item) => {
-                    is_open(item).then_some(Unenumerable::UnboundedSetElement)
-                }
+                SetElement::Range(item) => item_refusal(item),
                 SetElement::Date(_) | SetElement::DateTime(_) => None,
             }),
         ),
-        Edtf::Range(range) => (
-            (false, false),
-            range
-                .items()
-                .iter()
-                .any(is_open)
-                .then_some(Unenumerable::UnboundedSetElement),
-        ),
+        Edtf::Range(range) => ((false, false), range.items().iter().find_map(item_refusal)),
         Edtf::Date(_) | Edtf::DateTime(_) => ((false, false), None),
     };
     let enumeration = value.values();
@@ -385,9 +377,40 @@ const fn unknown_ends_of(interval: &Interval) -> (bool, bool) {
     )
 }
 
-/// Whether an item of range notation has an open side.
-const fn is_open(item: &RangeItem) -> bool {
-    matches!(item, RangeItem::OnOrBefore(_) | RangeItem::OnOrAfter(_))
+/// Why an item of range notation has no values, if it has none: a side of it
+/// is open (D25), or its ends are not two single values of one precision
+/// (D27).
+fn item_refusal(item: &RangeItem) -> Option<Unenumerable> {
+    match item {
+        RangeItem::OnOrBefore(_) | RangeItem::OnOrAfter(_) => {
+            Some(Unenumerable::UnboundedSetElement)
+        }
+        RangeItem::Between(span) => {
+            (!is_of_single_values(span)).then_some(Unenumerable::RangeWithoutValues)
+        }
+    }
+}
+
+/// Whether the ends of a span are two single values of one precision: dates
+/// with the same components, each a plain calendar one.
+fn is_of_single_values(span: &RangeSpan) -> bool {
+    let (RangeOperand::Date(start), RangeOperand::Date(end)) = (span.start(), span.end()) else {
+        return false;
+    };
+    let plain =
+        |field: DateField| field.qualifier() == Qualifier::default() && !field.has_unspecified();
+    let components = |date: Date| {
+        let year = date.year();
+        let single = year.value().is_some()
+            && year.significant_digits().is_none()
+            && year.qualifier() == Qualifier::default()
+            && date
+                .month()
+                .is_none_or(|month| plain(month) && month.value() <= Some(12))
+            && date.day().is_none_or(plain);
+        single.then_some((date.month().is_some(), date.day().is_some()))
+    };
+    components(start).is_some_and(|of_start| components(end) == Some(of_start))
 }
 
 /// Observe one enumerated value.
@@ -414,7 +437,7 @@ fn observe_enumerated(value: Edtf) -> EnumeratedObservation {
 /// where an interval, the value itself or a member of a set, has an Unknown
 /// endpoint (D30); two day bounds are ordered, ordered as their Julian Day
 /// Numbers, and display.
-/// `values()` refuses exactly where the structure says (D24-D25), and
+/// `values()` refuses exactly where the structure says (D24, D25, D27), and
 /// says why; every value it yields round-trips, is concrete and lies
 /// within the bounds; a single date's values start at its earliest day,
 /// ascend, and end at its latest day. A value can equal itself, and a
@@ -1109,6 +1132,7 @@ mod planted {
             "{1985,1990..1991}",
             "[..1985]",
             "?1985",
+            "[1985~..1990]",
         ] {
             check_text(&observe_text(text));
             check_value(&value(text));
@@ -1305,6 +1329,33 @@ mod planted {
         let mut seen = value("1985");
         seen.values = Err(Unenumerable::Interval);
         check_value(&seen);
+    }
+
+    /// The structure gives a span values only between two plain calendar
+    /// dates of the same components (D27).
+    #[test]
+    fn a_span_is_of_single_values_or_has_none() {
+        for (text, single) in [
+            ("1985..1990", true),
+            ("1985-01..1985-12", true),
+            ("1985-04-12..1985-04-13", true),
+            ("1985..1990-05", false),
+            ("1985-04..1985-04-12", false),
+            ("1985?..1990", false),
+            ("1985..1990~", false),
+            ("198X..1990", false),
+            ("1950S2..2000", false),
+            ("2001-21..2001-23", false),
+            ("2001-~04..2001-05", false),
+            ("2001-0X..2001-12", false),
+            ("2001-04-~01..2001-04-02", false),
+            ("2001-04-0X..2001-04-12", false),
+            ("1985-04-12T23:20:30..1985-04-13", false),
+            ("1985-04-12..1985-04-13T23:20:30", false),
+        ] {
+            let refused = (!single).then_some(Unenumerable::RangeWithoutValues);
+            assert_eq!(value(text).expected_unenumerable, refused, "{text}");
+        }
     }
 
     #[test]

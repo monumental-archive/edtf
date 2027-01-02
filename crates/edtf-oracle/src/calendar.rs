@@ -115,9 +115,11 @@ const fn grouping(code: i64) -> Option<(i64, i64)> {
     })
 }
 
-/// A date's components as written, without its qualifiers.
+/// The components of a date, or of the date of a date and time, as written
+/// and without its qualifiers.
 fn components(text: &str) -> (Year, Option<String>, Option<String>) {
-    let plain = text.replace(['?', '~', '%'], "");
+    let date = text.split_once('T').map_or(text, |(date, _)| date);
+    let plain = date.replace(['?', '~', '%'], "");
     if plain.starts_with('Y') {
         return (year(&plain), None, None);
     }
@@ -146,8 +148,8 @@ fn within(year: i64, month: Option<&str>, day: Option<&str>) -> Option<(Day, Day
     Some((first, days.next_back().unwrap_or(first)))
 }
 
-/// The first and last day the date `text` can be; `None` where no completion
-/// of its unspecified digits is a day.
+/// The first and last day `text`, a date or a date and time, can be on;
+/// `None` where no completion of its unspecified digits is a day.
 fn span(text: &str) -> Option<(Day, Day)> {
     let (written, month, day) = components(text);
     let sign = if written.negative { -1 } else { 1 };
@@ -190,8 +192,9 @@ pub(crate) fn has_a_completion(text: &str) -> bool {
     !text.contains('X') || span(text).is_some()
 }
 
-/// Whether the end can be as late as the start (D18). `text` is two dates
-/// with a solidus or a double dot between them.
+/// Whether the end can be as late as the start (D18), by days (D23). `text`
+/// is two dates with a solidus between them, or two dates or dates and times
+/// with a double dot.
 pub(crate) fn is_in_order(text: &str) -> bool {
     text.split_once('/')
         .or_else(|| text.split_once(".."))

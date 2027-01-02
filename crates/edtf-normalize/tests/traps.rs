@@ -168,8 +168,7 @@ fn century_parts_are_decade_rounded_one_of_ranges() {
 
 #[test]
 fn a_qualified_century_part_falls_back_to_the_mask() {
-    // A range inside a set cannot carry a qualifier (D27): the part is
-    // dropped for the century's mask, true but looser (N1).
+    // The part is dropped for the century's mask, true but looser (N1).
     ok("circa early 19th century", "18XX~", 1);
     let outcome = normalize("circa early 19th century");
     assert!(

@@ -607,7 +607,8 @@ fn one_of_range(outcome: &Outcome) -> Option<(i64, i64)> {
     };
     match (set.kind(), set.elements()) {
         (SetKind::OneMember, &[SetElement::Range(RangeItem::Between(range))]) => {
-            Some((range.start().year().exact()?, range.end().year().exact()?))
+            let (first, last) = (range.start().date(), range.end().date());
+            Some((first.year().exact()?, last.year().exact()?))
         }
         _ => None,
     }
