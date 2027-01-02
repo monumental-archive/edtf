@@ -5,6 +5,8 @@
 {"lang":"en","input":"-1985/4","out":[{"edtf":"-1985-04","level":1,"notes":[]}]}
 {"lang":"en","input":"04/04/1985","out":[{"edtf":"1985-04-04","level":0,"notes":[{"name":"numericOrderIrrelevant","decision":"N5"}]}]}
 {"lang":"en","input":"1 AD","out":[{"edtf":"0001","level":0,"notes":[]}]}
+{"lang":"en","input":"10 - AD 50","out":[{"edtf":"0010/0050","level":0,"notes":[{"name":"eraDistributed","decision":"N20"}]}]}
+{"lang":"en","input":"10 to AD 50","out":[{"edtf":"0010/0050","level":0,"notes":[{"name":"eraDistributed","decision":"N20"}]}]}
 {"lang":"en","input":"10-5 BC","out":[{"edtf":"-0009/-0004","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"10-50 AD","out":[{"edtf":"0010/0050","level":0,"notes":[{"name":"eraDistributed","decision":"N20"}]}]}
 {"lang":"en","input":"10/7/2008","out":[{"edtf":"2008-07-10","level":0,"reading":"day-month-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5"}]},{"edtf":"2008-10-07","level":0,"reading":"month-day-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5"}]}]}
@@ -136,6 +138,7 @@
 {"lang":"en","input":"19c?","out":[{"edtf":"18XX?","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"19th century","out":[{"edtf":"18XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"19th century?","out":[{"edtf":"18XX?","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"en","input":"19th or 20th century","out":[{"edtf":"[18XX,19XX]","level":2,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"1st century BC","out":[{"edtf":"[-0099..0000]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"bcCentury","decision":"N2"}]}]}
 {"lang":"en","input":"1st century","out":[{"edtf":"00XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"20000 BC","out":[{"edtf":"Y-19999","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
@@ -151,9 +154,11 @@
 {"lang":"en","input":"2nd century ce","out":[{"edtf":"01XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"31/12/1985","out":[{"edtf":"1985-12-31","level":0,"notes":[{"name":"numericUnambiguous","decision":"N5"}]}]}
 {"lang":"en","input":"3rd-2nd century BC","out":[{"edtf":"-02XX/-01XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"centuryMask","decision":"N2"},{"name":"astronomicalYear","decision":"N3"}]}]}
+{"lang":"en","input":"40 or AD 50","out":[{"edtf":"[0040,0050]","level":2,"notes":[{"name":"eraDistributed","decision":"N20"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"5/1/1972 - 6/2/1972","out":[{"edtf":"1972-01-05/1972-02-06","level":0,"reading":"day-month-year to day-month-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5"},{"name":"numericOrderAmbiguous","decision":"N5"}]},{"edtf":"1972-05-01/1972-06-02","level":0,"reading":"month-day-year to month-day-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5"},{"name":"numericOrderAmbiguous","decision":"N5"}]}]}
 {"lang":"en","input":"5/1/1972 or 6/2/1980","out":[{"edtf":"[1972-01-05,1980-02-06]","level":2,"reading":"day-month-year or day-month-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5"},{"name":"orAlternatives","decision":"N14"}]},{"edtf":"[1972-05-01,1980-06-02]","level":2,"reading":"month-day-year or month-day-year","notes":[{"name":"numericOrderAmbiguous","decision":"N5"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"500 BC June","out":[{"edtf":"-0499-06","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
+{"lang":"en","input":"500 BC or 490","out":[{"edtf":"[-0499,0490]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"500 BC to 400","out":[{"edtf":"-0499/0400","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"500 June BC","out":[{"edtf":"-0499-06","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"500 a d","out":[{"edtf":"0500","level":0,"notes":[]}]}
@@ -162,16 +167,22 @@
 {"lang":"en","input":"500 bc","out":[{"edtf":"-0499","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"500 bce","out":[{"edtf":"-0499","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"500 ce","out":[{"edtf":"0500","level":0,"notes":[]}]}
+{"lang":"en","input":"500 or 490 AD","out":[{"edtf":"[0500,0490]","level":2,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
+{"lang":"en","input":"500 or 490 BC","out":[{"edtf":"[-0499,-0489]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"orAlternatives","decision":"N14"}]}]}
+{"lang":"en","input":"500 or 495 or 490 BC","out":[{"edtf":"[-0499,-0494,-0489]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"500-400 BC","out":[{"edtf":"-0499/-0399","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"500-400 BCE","out":[{"edtf":"-0499/-0399","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"500–400 BC","out":[{"edtf":"-0499/-0399","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"5th century BC to 3rd century BC","out":[{"edtf":"-04XX/-02XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"astronomicalYear","decision":"N3"},{"name":"centuryMask","decision":"N2"},{"name":"astronomicalYear","decision":"N3"}]}]}
+{"lang":"en","input":"5th or 4th century BC","out":[{"edtf":"[-04XX,-03XX]","level":2,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"7/2008","out":[{"edtf":"2008-07","level":0,"notes":[]}]}
 {"lang":"en","input":"80's","out":[{"edtf":"188X","level":1,"reading":"the 1880s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"198X","level":1,"reading":"the 1980s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
 {"lang":"en","input":"80s 19th century","out":[{"edtf":"188X","level":1,"notes":[{"name":"decadeOfCentury","decision":"N6"}]}]}
 {"lang":"en","input":"80s","out":[{"edtf":"188X","level":1,"reading":"the 1880s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"198X","level":1,"reading":"the 1980s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
 {"lang":"en","input":"?1914-21 or 1930","out":[{"edtf":"[1914?-21,1930]","level":2,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"},{"name":"orAlternatives","decision":"N14"}]},{"edtf":"[1914?/1921,1930]","level":2,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"?1914-21","out":[{"edtf":"1914?-21","level":2,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1914?/1921","level":1,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
+{"lang":"en","input":"AD 5 - 10","out":[{"edtf":"0005/0010","level":0,"notes":[{"name":"eraDistributed","decision":"N20"}]}]}
+{"lang":"en","input":"AD 50 or 60","out":[{"edtf":"[0050,0060]","level":2,"notes":[{"name":"eraDistributed","decision":"N20"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"Autumn 1872","out":[{"edtf":"1872-23","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
 {"lang":"en","input":"Circa 1840s","out":[{"edtf":"184X~","level":1,"notes":[]}]}
 {"lang":"en","input":"Fall 1872","out":[{"edtf":"1872-23","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
@@ -185,6 +196,7 @@
 {"lang":"en","input":"January-0500","out":[{"edtf":"-0500-01","level":1,"reading":"hyphen as the year's sign","notes":[]},{"edtf":"0500-01/0500","level":0,"reading":"hyphen as a range separator","notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
 {"lang":"en","input":"June 20000 BC","out":[{"edtf":"Y-19999-06","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"en","input":"June 500 BC","out":[{"edtf":"-0499-06","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
+{"lang":"en","input":"June 500 or July 490 BC","out":[{"edtf":"[-0499-06,-0489-07]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"June or Y17000","out":[{"edtf":"[Y17000-06,Y17000]","level":2,"notes":[{"name":"endpointYearDistributed","decision":"N16"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"June-July -0500","out":[{"edtf":"-0500-06/-0500-07","level":1,"notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
 {"lang":"en","input":"June-July 1940","out":[{"edtf":"1940-06/1940-07","level":0,"notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
@@ -201,6 +213,7 @@
 {"lang":"en","input":"active 17-19th Centuries","out":[{"edtf":"16XX/18XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"active 1910-30","out":[{"edtf":"1910-30","level":2,"reading":"sub-year code 30 (sub-year grouping)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1910/1930","level":0,"reading":"year range 1910/1930","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
 {"lang":"en","input":"active 1985","out":[{"edtf":"1985","level":0,"notes":[]}]}
+{"lang":"en","input":"active late 17th-19th centuries","out":[{"edtf":"16XX/18XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"modifierDropped","decision":"N1"},{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"ad 500","out":[{"edtf":"0500","level":0,"notes":[]}]}
 {"lang":"en","input":"after 1670..1673","out":[{"edtf":"[1674..]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"after 1928","out":[{"edtf":"[1929..]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
@@ -229,6 +242,7 @@
 {"lang":"en","input":"before 1928","out":[{"edtf":"[..1927]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"before 1985","out":[{"edtf":"[..1984]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"before 19th century","out":[{"edtf":"[..1799]","level":2,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"en","input":"before 500 or 490 BC","out":[{"edtf":"[..-0500,-0489]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"beforeAfter","decision":"N8"},{"name":"eraDistributed","decision":"N20"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"en","input":"before January 10000 BC","out":[{"edtf":"[..Y-10000-12]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"before January 1928","out":[{"edtf":"[..1927-12]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"before June 500 BC","out":[{"edtf":"[..-0499-05]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"beforeAfter","decision":"N8"}]}]}
@@ -291,6 +305,8 @@
 {"lang":"en","input":"early 19 century","out":[{"edtf":"[1800..1829]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
 {"lang":"en","input":"early 19th century?","out":[{"edtf":"[1800?..1829?]","level":2,"notes":[{"name":"centuryPart","decision":"N1"},{"name":"qualifierDistributed","decision":"N10"}]}]}
 {"lang":"en","input":"early 2nd century BC","out":[{"edtf":"[-0199..-0170]","level":2,"notes":[{"name":"centuryPart","decision":"N1"},{"name":"astronomicalYear","decision":"N3"}]}]}
+{"lang":"en","input":"early or mid 19th century","out":[{"edtf":"[1800..1829,1830..1869]","level":2,"notes":[{"name":"centuryPart","decision":"N1"},{"name":"orAlternatives","decision":"N14"}]}]}
+{"lang":"en","input":"early to mid 19th century","out":[{"edtf":"18XX/18XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"modifierDropped","decision":"N1"},{"name":"centuryMask","decision":"N2"},{"name":"modifierDropped","decision":"N1"}]}]}
 {"lang":"en","input":"eighteenth century","out":[{"edtf":"17XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"eighth century","out":[{"edtf":"07XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"eleventh century","out":[{"edtf":"10XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
@@ -302,6 +318,8 @@
 {"lang":"en","input":"fifth century","out":[{"edtf":"04XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"first century","out":[{"edtf":"00XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"first half 19 century","out":[{"edtf":"[1800..1849]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
+{"lang":"en","input":"first or second half of the 19th century","out":[{"edtf":"[1800..1849,1850..1899]","level":2,"notes":[{"name":"centuryPart","decision":"N1"},{"name":"orAlternatives","decision":"N14"}]}]}
+{"lang":"en","input":"first to second half of the 19th century","out":[{"edtf":"18XX/18XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"modifierDropped","decision":"N1"},{"name":"centuryMask","decision":"N2"},{"name":"modifierDropped","decision":"N1"}]}]}
 {"lang":"en","input":"fourteenth century","out":[{"edtf":"13XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"fourth century","out":[{"edtf":"03XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"from 1914 to 1918 or 1920","out":[{"edtf":"[1914/1918,1920]","level":2,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
@@ -315,6 +333,7 @@
 {"lang":"en","input":"jun 1985","out":[{"edtf":"1985-06","level":0,"notes":[]}]}
 {"lang":"en","input":"june 1985","out":[{"edtf":"1985-06","level":0,"notes":[]}]}
 {"lang":"en","input":"late 19 century","out":[{"edtf":"[1870..1899]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
+{"lang":"en","input":"late 19th to early 20th century","out":[{"edtf":"18XX/19XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"modifierDropped","decision":"N1"},{"name":"centuryMask","decision":"N2"},{"name":"modifierDropped","decision":"N1"}]}]}
 {"lang":"en","input":"later than 1928","out":[{"edtf":"[1929..]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"later than 1985","out":[{"edtf":"[1986..]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"latter half 19 century","out":[{"edtf":"[1850..1899]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
@@ -398,6 +417,8 @@
 {"lang":"ru","input":"-0500 июнь","out":[{"edtf":"-0500-06","level":1,"notes":[]}]}
 {"lang":"ru","input":"04.04.1985","out":[{"edtf":"1985-04-04","level":0,"notes":[{"name":"numericOrderIrrelevant","decision":"N5"}]}]}
 {"lang":"ru","input":"04.12.1985 - 04.15.1985","out":[{"edtf":"1985-04-12/1985-04-15","level":0,"notes":[{"name":"numericUnambiguous","decision":"N5"},{"name":"numericUnambiguous","decision":"N5"}]}]}
+{"lang":"ru","input":"10-е - 11-е века","out":[{"edtf":"09XX/10XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"centuryMask","decision":"N2"}]}]}
+{"lang":"ru","input":"10-е или 11-е века","out":[{"edtf":"[09XX,10XX]","level":2,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"ru","input":"10/7/2008","out":[{"edtf":"2008-07-10","level":0,"notes":[{"name":"numericResolvedByLocale","decision":"N5"}]}]}
 {"lang":"ru","input":"12 авг 1985","out":[{"edtf":"1985-08-12","level":0,"notes":[]}]}
 {"lang":"ru","input":"12 август 1985","out":[{"edtf":"1985-08-12","level":0,"notes":[]}]}
@@ -526,23 +547,30 @@
 {"lang":"ru","input":"1985-04-12т23:20:30Z","out":[{"edtf":"1985-04-12T23:20:30Z","level":0,"notes":[{"name":"edtfLettersNormalized","decision":"N18"}]}]}
 {"lang":"ru","input":"198Х","out":[{"edtf":"198X","level":1,"notes":[{"name":"edtfLettersNormalized","decision":"N18"}]}]}
 {"lang":"ru","input":"198х","out":[{"edtf":"198X","level":1,"notes":[{"name":"edtfLettersNormalized","decision":"N18"}]}]}
+{"lang":"ru","input":"20-е или 21-е века","out":[{"edtf":"[19XX,20XX]","level":2,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"ru","input":"20000 г. до н. э.","out":[{"edtf":"Y-19999","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"ru","input":"31.12.1985","out":[{"edtf":"1985-12-31","level":0,"notes":[{"name":"numericUnambiguous","decision":"N5"}]}]}
 {"lang":"ru","input":"500 до н э","out":[{"edtf":"-0499","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"ru","input":"500 до нашей эры","out":[{"edtf":"-0499","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"ru","input":"500 до нэ","out":[{"edtf":"-0499","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"}]}]}
+{"lang":"ru","input":"500 или 490 гг. до н. э.","out":[{"edtf":"[-0499,-0489]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"ru","input":"500 н э","out":[{"edtf":"0500","level":0,"notes":[]}]}
 {"lang":"ru","input":"500 нашей эры","out":[{"edtf":"0500","level":0,"notes":[]}]}
 {"lang":"ru","input":"500 нэ","out":[{"edtf":"0500","level":0,"notes":[]}]}
 {"lang":"ru","input":"500–400 гг. до н. э.","out":[{"edtf":"-0499/-0399","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"astronomicalYear","decision":"N3"}]}]}
 {"lang":"ru","input":"7/2008","out":[{"edtf":"2008-07","level":0,"notes":[]}]}
+{"lang":"ru","input":"80-е - 90-е годы XX века","out":[{"edtf":"198X/199X","level":1,"notes":[{"name":"decadeOfCentury","decision":"N6"},{"name":"romanCentury","decision":"N15"},{"name":"decadeOfCentury","decision":"N6"},{"name":"romanCentury","decision":"N15"}]}]}
 {"lang":"ru","input":"80-е годы XIX века","out":[{"edtf":"188X","level":1,"notes":[{"name":"decadeOfCentury","decision":"N6"},{"name":"romanCentury","decision":"N15"}]}]}
 {"lang":"ru","input":"80-е годы","options":{"defaultCentury":1900},"out":[{"edtf":"198X","level":1,"notes":[{"name":"defaultCenturyApplied","decision":"N6"}]}]}
+{"lang":"ru","input":"80-е или 19-й век","out":[{"edtf":"[188X,18XX]","level":2,"reading":"the 1880s","notes":[{"name":"decadeAmbiguity","decision":"N6"},{"name":"centuryMask","decision":"N2"},{"name":"orAlternatives","decision":"N14"}]},{"edtf":"[198X,18XX]","level":2,"reading":"the 1980s","notes":[{"name":"decadeAmbiguity","decision":"N6"},{"name":"centuryMask","decision":"N2"},{"name":"orAlternatives","decision":"N14"}]}]}
+{"lang":"ru","input":"80-е или 90-е годы XX века","out":[{"edtf":"[198X,199X]","level":2,"notes":[{"name":"decadeOfCentury","decision":"N6"},{"name":"romanCentury","decision":"N15"},{"name":"orAlternatives","decision":"N14"}]}]}
+{"lang":"ru","input":"80-е или XIX век","out":[{"edtf":"[188X,18XX]","level":2,"reading":"the 1880s","notes":[{"name":"decadeAmbiguity","decision":"N6"},{"name":"centuryMask","decision":"N2"},{"name":"romanCentury","decision":"N15"},{"name":"orAlternatives","decision":"N14"}]},{"edtf":"[198X,18XX]","level":2,"reading":"the 1980s","notes":[{"name":"decadeAmbiguity","decision":"N6"},{"name":"centuryMask","decision":"N2"},{"name":"romanCentury","decision":"N15"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"ru","input":"80-е","out":[{"edtf":"188X","level":1,"reading":"the 1880s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"198X","level":1,"reading":"the 1980s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
 {"lang":"ru","input":"80-х","out":[{"edtf":"188X","level":1,"reading":"the 1880s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"198X","level":1,"reading":"the 1980s","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
 {"lang":"ru","input":"?1914-21","out":[{"edtf":"1914?-21","level":2,"reading":"sub-year code 21 (spring)","notes":[{"name":"seasonRangeCollision","decision":"N13"}]},{"edtf":"1914?/1921","level":1,"reading":"year range 1914/1921","notes":[{"name":"elidedEndYear","decision":"N4"},{"name":"seasonRangeCollision","decision":"N13"}]}]}
 {"lang":"ru","input":"I век до н. э.","out":[{"edtf":"[-0099..0000]","level":2,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"bcCentury","decision":"N2"},{"name":"romanCentury","decision":"N15"}]}]}
 {"lang":"ru","input":"II век до н. э.","out":[{"edtf":"-01XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"astronomicalYear","decision":"N3"},{"name":"romanCentury","decision":"N15"}]}]}
+{"lang":"ru","input":"V или IV вв. до н. э.","out":[{"edtf":"[-04XX,-03XX]","level":2,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"astronomicalYear","decision":"N3"},{"name":"romanCentury","decision":"N15"},{"name":"eraDistributed","decision":"N20"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"ru","input":"V–IV вв. до н. э.","out":[{"edtf":"-04XX/-03XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"astronomicalYear","decision":"N3"},{"name":"romanCentury","decision":"N15"},{"name":"eraDistributed","decision":"N20"},{"name":"centuryMask","decision":"N2"},{"name":"astronomicalYear","decision":"N3"},{"name":"romanCentury","decision":"N15"}]}]}
 {"lang":"ru","input":"XIX век","out":[{"edtf":"18XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"romanCentury","decision":"N15"}]}]}
 {"lang":"ru","input":"XVII—XIX вв.","out":[{"edtf":"16XX/18XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"romanCentury","decision":"N15"},{"name":"centuryMask","decision":"N2"},{"name":"romanCentury","decision":"N15"}]}]}
@@ -617,6 +645,7 @@
 {"lang":"ru","input":"начала 19 век","out":[{"edtf":"[1800..1829]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
 {"lang":"ru","input":"начале 19 век","out":[{"edtf":"[1800..1829]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
 {"lang":"ru","input":"начало 19 век","out":[{"edtf":"[1800..1829]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
+{"lang":"ru","input":"начало или середина XIX века","out":[{"edtf":"[1800..1829,1830..1869]","level":2,"notes":[{"name":"centuryPart","decision":"N1"},{"name":"romanCentury","decision":"N15"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"ru","input":"начиная с 1985","out":[{"edtf":"1985/..","level":1,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"ru","input":"не позднее 1985","out":[{"edtf":"[..1985]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"ru","input":"не позже 1985","out":[{"edtf":"[..1985]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
@@ -649,6 +678,7 @@
 {"lang":"ru","input":"осенью 1985","out":[{"edtf":"1985-23","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
 {"lang":"ru","input":"осенью","out":[{"edtf":"XXXX-23","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"ru","input":"от 1914 до 1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
+{"lang":"ru","input":"первая или вторая половина XIX века","out":[{"edtf":"[1800..1849,1850..1899]","level":2,"notes":[{"name":"centuryPart","decision":"N1"},{"name":"romanCentury","decision":"N15"},{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"ru","input":"первая половина 19 век","out":[{"edtf":"[1800..1849]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
 {"lang":"ru","input":"первой половине 19 век","out":[{"edtf":"[1800..1849]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
 {"lang":"ru","input":"первой половины 19 век","out":[{"edtf":"[1800..1849]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
@@ -662,11 +692,13 @@
 {"lang":"ru","input":"примерно 1985","out":[{"edtf":"1985~","level":1,"notes":[]}]}
 {"lang":"ru","input":"ранее 1985","out":[{"edtf":"[..1984]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"ru","input":"раньше 1985","out":[{"edtf":"[..1984]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
+{"lang":"ru","input":"с 10-х по 11-е века","out":[{"edtf":"09XX/10XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"},{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"ru","input":"с 1914 до 1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"ru","input":"с 1914 по 1918 или 1920","out":[{"edtf":"[1914/1918,1920]","level":2,"notes":[{"name":"orAlternatives","decision":"N14"}]}]}
 {"lang":"ru","input":"с 1914 по 1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"ru","input":"с 1985","out":[{"edtf":"1985/..","level":1,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"ru","input":"с 500 по 400 г. до н. э.","out":[{"edtf":"-0499/-0399","level":1,"notes":[{"name":"astronomicalYear","decision":"N3"},{"name":"eraDistributed","decision":"N20"},{"name":"astronomicalYear","decision":"N3"}]}]}
+{"lang":"ru","input":"с 80-х по 90-е годы XX века","out":[{"edtf":"198X/199X","level":1,"notes":[{"name":"decadeOfCentury","decision":"N6"},{"name":"romanCentury","decision":"N15"},{"name":"decadeOfCentury","decision":"N6"},{"name":"romanCentury","decision":"N15"}]}]}
 {"lang":"ru","input":"с июня по июль 1940","out":[{"edtf":"1940-06/1940-07","level":0,"notes":[{"name":"endpointYearDistributed","decision":"N16"}]}]}
 {"lang":"ru","input":"сен 1985","out":[{"edtf":"1985-09","level":0,"notes":[]}]}
 {"lang":"ru","input":"сент 1985","out":[{"edtf":"1985-09","level":0,"notes":[]}]}

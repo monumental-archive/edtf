@@ -21,7 +21,8 @@
 //! The rules, as `docs/normalize-notes.md` states them:
 //!
 //! 1. Range forms agree ([`check_range_forms_agree`]).
-//! 2. "Or" composes where every alternative states its year, or is refused
+//! 2. "Or" composes where every alternative reads alone, states its year and
+//!    takes no era of another, or is refused
 //!    exactly when the alternatives' readings combine in more ways than can
 //!    be listed ([`check_or_composes`], N14, N19).
 //! 3. Before and after compose: a form gives exactly what its row's meaning
@@ -53,8 +54,9 @@
 //!     turn of the year, or that season of the first year through the second;
 //!     a spring or an autumn is the second alone ([`check_cross_year_season`],
 //!     N17).
-//! 15. An era written after the end of a range is the era of both ends
-//!     ([`check_shared_era`], N20).
+//! 15. What a range or a list writes once reads as if every item had it: an
+//!     era, the word "century", the ordinal after a part of a century, and the
+//!     century of a decade ([`check_written_once`], N1, N2, N6, N20).
 //! 16. One text has one numeric order: two all-numeric dates joined by a
 //!     range sign or "or" are both read day first or both month first, in
 //!     every reading ([`check_one_order`], N5).
@@ -75,7 +77,7 @@ use edtf_core::{
 
 use crate::{
     Century, Language, NoMatchReason, Note, NumericOrder, Options, Outcome,
-    engine::{MAX_COMBINATIONS, proved_order},
+    engine::{MAX_COMBINATIONS, proved_order, states_era},
     lexer::{DASHES, HYPHENS, Kind, Stops, Token, edtf, lex, words},
     normalize_with,
     tables::{Era, Lang, Open, lang_for},
@@ -860,6 +862,38 @@ fn leaves_year_out(alternative: &str, options: Options) -> bool {
         .any(|element| element_date(&element).is_some_and(|date| month_without_year(&date)))
 }
 
+/// Whether an alternative that states a year or a century and no era stands
+/// before one that states an era, which may be its era too (N20).
+fn may_take_an_era(listed: &[String], options: Options) -> bool {
+    let lang = lang_for(options.language);
+    let has_era = |alternative: &String| {
+        lex(alternative, lang)
+            .iter()
+            .any(|token| states_era(token, lang))
+    };
+    listed
+        .iter()
+        .skip_while(|alternative| has_era(alternative) || leaves_year_out(alternative, options))
+        .any(has_era)
+}
+
+/// Whether an alternative with a number that has a decade suffix stands before
+/// one that has one too and a century, which may say what the first is (N6).
+fn may_take_a_century(listed: &[String], options: Options) -> bool {
+    let lang = lang_for(options.language);
+    let texts: Vec<Vec<Token<'_>>> = listed.iter().map(|text| lex(text, lang)).collect();
+    let in_form = |text: &Vec<Token<'_>>| text.iter().any(Token::has_decade_suffix);
+    let has_century = |text: &Vec<Token<'_>>| {
+        let is_word = |token: &Token<'_>| lang.century_words.contains(&token.word());
+        text.iter().any(is_word)
+    };
+    texts
+        .iter()
+        .skip_while(|text| !in_form(text))
+        .skip(1)
+        .any(|text| in_form(text) && has_century(text))
+}
+
 /// The EDTF of "one of `elements`": each written once, in order, and one
 /// date, date and time or interval alone as itself (N14).
 fn one_of(elements: Vec<SetElement>) -> Option<String> {
@@ -931,7 +965,8 @@ fn combinations(listed: &[String], orders: [Options; 2]) -> usize {
 ///
 /// `None` unless each reads alone, in the numeric order the two settle
 /// together (N5), as one reading a one-of set can hold, and every alternative
-/// of both, as written, states its year.
+/// of both, as written, reads alone, states its year and takes no era of
+/// another: what it takes from the rest of its list rule 15 holds.
 ///
 /// A side can read as a set of dated dates and still hold an alternative
 /// without a year: "12 January or 0957" is `[0957-01-12,0957]`. What such an
@@ -943,9 +978,13 @@ pub fn observe_or(left: &str, right: &str, options: Options) -> Option<OrObserva
         .into_iter()
         .flat_map(|side| alternatives(side, options.language))
         .collect();
-    if listed
-        .iter()
-        .any(|alternative| leaves_year_out(alternative, options))
+    let depends_on_the_list = |alternative: &String| {
+        let alone = Answer::of(&normalize_with(alternative, options));
+        alone.strings().is_empty() || leaves_year_out(alternative, options)
+    };
+    if listed.iter().any(depends_on_the_list)
+        || may_take_an_era(&listed, options)
+        || may_take_a_century(&listed, options)
     {
         return None;
     }
@@ -1718,7 +1757,8 @@ fn with_year(dates: &[Date], year: i64) -> Answer {
 /// gives.
 ///
 /// `None` unless every alternative of both sides reads alone as one date, in
-/// the numeric order the list settles (N5), some without a year and some not.
+/// the numeric order the list settles (N5), some without a year and some not,
+/// and none takes an era of another, which rule 15 holds.
 /// The dates are unqualified: a qualifier at the edge of a list scopes all of
 /// it (N14), not the one alternative.
 #[must_use = "an observation asserts nothing until `check_shared_year` is given it"]
@@ -1731,6 +1771,9 @@ pub fn observe_shared_year(
         .into_iter()
         .flat_map(|side| alternatives(side, options.language))
         .collect();
+    if may_take_an_era(&listed, options) {
+        return None;
+    }
     let orders = in_one_text(&[left, right], options)?;
     let dates: Vec<Date> = in_either_order(orders, |under| {
         listed
@@ -2035,67 +2078,162 @@ pub fn check_cross_year_season(observation: &CrossYearObservation) {
 }
 
 // ---------------------------------------------------------------------------
-// 15. An era after the end of a range scopes both ends (N20)
+// 15. What is written once is every item's (N1, N2, N6, N20)
 
-/// A range with an era after its end, beside the range with that era on both
-/// ends.
+/// One item of a range or a list, where another item says a part of it too.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct SharedEraObservation {
+pub struct SharedItem {
+    /// It without that part, as the text writes it: "500", "3rd", "early".
+    pub once: String,
+    /// It with that part: "500 bc", "3rd century", "early 19th century".
+    pub whole: String,
+}
+
+impl SharedItem {
+    /// An item that leaves nothing out.
+    fn full(whole: String) -> Self {
+        Self {
+            once: whole.clone(),
+            whole,
+        }
+    }
+}
+
+/// A text that writes something once, beside the text that writes it on every
+/// item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct WrittenOnceObservation {
     /// "500 bc-400 bc", read.
     pub stated: Answer,
     /// "500-400 bc", and what it reads as.
-    pub shared: (String, Answer),
+    pub once: (String, Answer),
 }
 
-/// Every range form of `start` and `end`, which have no era, with each era of
-/// the language's table after the end, and with it on both ends.
-///
-/// `whole` is the start as it is written beside an era of its own: an ordinal
-/// that leaves its century word to the end ("3rd" of "3rd-2nd century") takes
-/// the word then. A form that is another text than its parts ([`keeps_tokens`])
-/// or one date ([`is_joined_date`]) is left out.
-#[must_use = "an observation asserts nothing until `check_shared_era` is given it"]
-pub fn observe_shared_era(
-    start: &str,
-    whole: &str,
-    end: &str,
-    options: Options,
-) -> Vec<SharedEraObservation> {
-    let lang = lang_for(options.language);
+/// `once` and `stated`, read.
+fn written_once(once: &str, stated: &str, options: Options) -> WrittenOnceObservation {
     let read = |input: &str| Answer::of(&normalize_with(input, options));
+    WrittenOnceObservation {
+        stated: read(stated),
+        once: (once.into(), read(once)),
+    }
+}
+
+/// Every "or" list of `items`.
+fn once_in_lists(items: &[SharedItem], options: Options) -> Vec<WrittenOnceObservation> {
+    let listed = |word: &str, text: fn(&SharedItem) -> &str| {
+        let texts: Vec<&str> = items.iter().map(text).collect();
+        texts.join(&format!(" {word} "))
+    };
+    lang_for(options.language)
+        .or_words
+        .iter()
+        .map(|word| {
+            let once = listed(word, |item| &item.once);
+            written_once(&once, &listed(word, |item| &item.whole), options)
+        })
+        .collect()
+}
+
+/// Every range form of two items; none of more.
+///
+/// A form that is another text than its parts ([`keeps_tokens`]) or one date
+/// ([`is_joined_date`]) is left out.
+fn once_in_ranges(items: &[SharedItem], options: Options) -> Vec<WrittenOnceObservation> {
+    let [start, end] = items else {
+        return Vec::new();
+    };
+    let lang = lang_for(options.language);
+    range_templates(lang.range_pairs)
+        .into_iter()
+        .filter_map(|[before, between]| {
+            let parts = [&before, &start.once, &between, &end.once].map(String::as_str);
+            let once = parts.concat();
+            let same = keeps_tokens(&parts, lang) && !is_joined_date(&once, options);
+            let stated = format!("{before}{}{between}{}", start.whole, end.whole);
+            same.then(|| written_once(&once, &stated, options))
+        })
+        .collect()
+}
+
+/// Every range form and every "or" list of `items`, as they are written and
+/// with every item whole.
+#[must_use = "an observation asserts nothing until `check_written_once` is given it"]
+pub fn observe_written_once(items: &[SharedItem], options: Options) -> Vec<WrittenOnceObservation> {
+    let mut observed = once_in_ranges(items, options);
+    observed.extend(once_in_lists(items, options));
+    observed
+}
+
+/// Every range form and every "or" list of `items`, which have no era, with
+/// each era of the language's table once.
+///
+/// It stands after the last item, or before its year where it may lead one, or
+/// before the year that opens a list.
+///
+/// A range that an era opens is left out: N4 reads its end as a shortened year
+/// where it can be one.
+#[must_use = "an observation asserts nothing until `check_written_once` is given it"]
+pub fn observe_shared_era(items: &[SharedItem], options: Options) -> Vec<WrittenOnceObservation> {
+    let (Some((first, later)), Some((last, earlier))) = (items.split_first(), items.split_last())
+    else {
+        return Vec::new();
+    };
+    let led = |item: &SharedItem| item.whole.bytes().all(|byte| byte.is_ascii_digit());
     let mut observed = Vec::new();
-    for (row, _) in lang.eras {
-        let era = row.join(" ");
-        let last = format!("{end} {era}");
-        for [before, between] in range_templates(lang.range_pairs) {
-            let shared = format!("{before}{start}{between}{last}");
-            if keeps_tokens(&[&before, start, &between, &last], lang)
-                && !is_joined_date(&shared, options)
-            {
-                observed.push(SharedEraObservation {
-                    stated: read(&format!("{before}{whole} {era}{between}{last}")),
-                    shared: (shared.clone(), read(&shared)),
-                });
-            }
+    for (row, era) in lang_for(options.language).eras {
+        let phrase = row.join(" ");
+        let after = |item: &SharedItem| format!("{} {phrase}", item.whole);
+        let before = |item: &SharedItem| format!("{phrase} {}", item.whole);
+        let led_last = (era.leads && led(last)).then(|| before(last));
+        for end in iter::once(after(last)).chain(led_last) {
+            let mut shared: Vec<SharedItem> = earlier
+                .iter()
+                .map(|item| SharedItem {
+                    once: item.once.clone(),
+                    whole: after(item),
+                })
+                .collect();
+            shared.push(SharedItem::full(end));
+            observed.extend(observe_written_once(&shared, options));
+        }
+        if era.leads && led(first) {
+            let mut shared = vec![SharedItem::full(before(first))];
+            // A decade of a century has no place for an era, and keeps none.
+            let takes_one = |text: &String| {
+                matches!(Answer::of(&normalize_with(text, options)), Answer::Read(_))
+            };
+            shared.extend(later.iter().map(|item| {
+                SharedItem {
+                    once: item.whole.clone(),
+                    whole: Some(after(item))
+                        .filter(takes_one)
+                        .unwrap_or_else(|| item.whole.clone()),
+                }
+            }));
+            observed.extend(once_in_lists(&shared, options));
         }
     }
     observed
 }
 
-/// Rule 15: a range with an era after its end is the range with that era on
-/// both ends, or is refused as that one is.
+/// Rule 15: a text that writes something once is the text that writes it on
+/// every item, or is refused as that one is.
 ///
 /// # Panics
 ///
 /// When the two differ.
-pub fn check_shared_era(observations: &[SharedEraObservation]) {
-    for SharedEraObservation {
+pub fn check_written_once(observations: &[WrittenOnceObservation]) {
+    for WrittenOnceObservation {
         stated,
-        shared: (input, answer),
+        once: (input, answer),
     } in observations
     {
-        assert_eq!(answer, stated, "the era is not both ends': {input:?}");
+        assert_eq!(
+            answer, stated,
+            "what is written once is not every item's: {input:?}"
+        );
     }
 }
 
@@ -2842,6 +2980,30 @@ mod planted {
     }
 
     #[test]
+    fn an_or_side_that_takes_something_from_the_rest_is_not_observed() {
+        for (left, right) in [
+            ("1985", "44 bc"),
+            ("500 or 490 bc", "480"),
+            ("19th or 20th century", "1985"),
+        ] {
+            assert_eq!(observe_or(left, right, en()), None, "{left} or {right}");
+        }
+        assert!(observe_or("44 bc", "1985", en()).is_some());
+        // Under a default century "80-е" reads alone, and beside "90-е годы XX
+        // века" it is of that century.
+        let in_the_1800s = Options {
+            default_century: Century::new(1800),
+            ..ru()
+        };
+        let observed = |right| observe_or("80-\u{435}", right, in_the_1800s);
+        assert_eq!(observed("90-\u{435} XX \u{432}\u{435}\u{43a}\u{430}"), None);
+        assert!(observed("XX \u{432}\u{435}\u{43a}").is_some());
+        assert!(observed("90-\u{435}").is_some());
+        assert_eq!(observe_shared_year("1985 or june", "1985 bc", en()), None);
+        assert!(observe_shared_year("june", "44 bc", en()).is_some());
+    }
+
+    #[test]
     fn an_or_side_holding_an_alternative_without_a_year_is_not_observed() {
         // N16: alone, "12 january OR,0957" is a set in which every date has a
         // year, but "12 january" took it from the other alternative.
@@ -3395,40 +3557,93 @@ mod planted {
         }]);
     }
 
-    #[test]
-    fn a_range_with_an_era_after_it_is_observed_beside_both_ends() {
-        let observed = observe_shared_era("1985", "1985", "4", en());
-        let input = String::from("1985 to 4 bc");
-        let answer = read(&["-1984/-0003"]);
-        assert!(observed.contains(&SharedEraObservation {
-            stated: answer.clone(),
-            shared: (input, answer),
-        }));
-        // Joined by a hyphen alone they are a month and its year (N5).
-        let holds = |text: &str| observed.iter().any(|one| one.shared.0 == text);
-        assert!(holds("1985 - 4 bc") && !holds("1985-4 bc"));
-        // Two numbers that are no month and year are a range there too.
-        let joined = (String::from("500-400 bc"), read(&["-0499/-0399"]));
-        assert!(
-            observe_shared_era("500", "500", "400", en())
-                .iter()
-                .any(|one| one.shared == joined)
-        );
-        // An ordinal leaves its century word to the end.
-        let centuries = observe_shared_era("1st", "1st century", "2nd century", en());
-        let common = SharedEraObservation {
-            stated: read(&["00XX/01XX"]),
-            shared: (String::from("1st-2nd century ad"), read(&["00XX/01XX"])),
-        };
-        assert!(centuries.contains(&common));
+    /// Items, each as it is written once and whole.
+    fn items(texts: &[[&str; 2]]) -> Vec<SharedItem> {
+        texts
+            .iter()
+            .map(|[once, whole]| SharedItem {
+                once: (*once).into(),
+                whole: (*whole).into(),
+            })
+            .collect()
+    }
+
+    /// Whether `observed` holds `input`, and it and the text with every item
+    /// whole both read as `edtf`.
+    fn reads_both(observed: &[WrittenOnceObservation], input: &str, edtf: &str) -> bool {
+        observed.contains(&WrittenOnceObservation {
+            stated: read(&[edtf]),
+            once: (input.into(), read(&[edtf])),
+        })
     }
 
     #[test]
-    #[should_panic(expected = "the era is not both ends': \"500-400 bc\"")]
+    fn a_range_with_an_era_after_it_is_observed_beside_both_ends() {
+        let observed = observe_shared_era(&items(&[["1985", "1985"], ["4", "4"]]), en());
+        assert!(reads_both(&observed, "1985 to 4 bc", "-1984/-0003"));
+        // Joined by a hyphen alone they are a month and its year (N5).
+        let holds = |text: &str| observed.iter().any(|one| one.once.0 == text);
+        assert!(holds("1985 - 4 bc") && !holds("1985-4 bc"));
+        // Two numbers that are no month and year are a range there too.
+        let joined = observe_shared_era(&items(&[["500", "500"], ["400", "400"]]), en());
+        assert!(reads_both(&joined, "500-400 bc", "-0499/-0399"));
+        // An ordinal leaves its century word to the end.
+        let ordinals = items(&[["1st", "1st century"], ["2nd century", "2nd century"]]);
+        let centuries = observe_shared_era(&ordinals, en());
+        assert!(reads_both(&centuries, "1st-2nd century ad", "00XX/01XX"));
+    }
+
+    #[test]
+    fn a_list_with_an_era_once_is_observed_wherever_the_era_stands() {
+        let years = items(&[["40", "40"], ["50", "50"], ["60", "60"]]);
+        let observed = observe_shared_era(&years, en());
+        for (input, edtf) in [
+            ("40 or 50 or 60 bc", "[-0039,-0049,-0059]"),
+            ("40 or 50 or 60 ce", "[0040,0050,0060]"),
+            ("40 or 50 or ad 60", "[0040,0050,0060]"),
+            ("ad 40 or 50 or 60", "[0040,0050,0060]"),
+        ] {
+            assert!(reads_both(&observed, input, edtf), "{input}");
+        }
+        // BC leads no year, no era leads a century, and three items are no range.
+        for none in ["bc 40", "ad 40 to"] {
+            assert!(
+                !observed.iter().any(|one| one.once.0.contains(none)),
+                "{none}"
+            );
+        }
+        let century = items(&[["40", "40"], ["1st century", "1st century"]]);
+        let beside = observe_shared_era(&century, en());
+        assert!(!beside.iter().any(|one| one.once.0.contains("ad 1st")));
+        assert_eq!(observe_shared_era(&[], en()), []);
+        // A decade of a century keeps its reading beside an era that opens the
+        // list: it has no place for one.
+        let decade = observe_shared_era(&items(&[["40", "40"], ["30s 1st c", "30s 1st c"]]), en());
+        assert!(reads_both(&decade, "ad 40 or 30s 1st c", "[0040,003X]"));
+    }
+
+    #[test]
+    fn a_century_written_once_is_observed_in_lists_and_ranges() {
+        let parts = items(&[
+            ["early", "early 19th century"],
+            ["mid 19th century", "mid 19th century"],
+        ]);
+        let observed = observe_written_once(&parts, en());
+        let list = "[1800..1829,1830..1869]";
+        assert!(reads_both(&observed, "early or mid 19th century", list));
+        assert!(reads_both(
+            &observed,
+            "early to mid 19th century",
+            "18XX/18XX"
+        ));
+    }
+
+    #[test]
+    #[should_panic(expected = "what is written once is not every item's: \"500-400 bc\"")]
     fn a_range_whose_start_leaves_its_era_out_fails() {
-        check_shared_era(&[SharedEraObservation {
+        check_written_once(&[WrittenOnceObservation {
             stated: read(&["-0499/-0399"]),
-            shared: (
+            once: (
                 String::from("500-400 bc"),
                 Answer::Refused(NoMatchReason::ImpossibleDate),
             ),

@@ -3,6 +3,7 @@
 {"lang":"en","input":"100000","reason":"outOfGrammar"}
 {"lang":"en","input":"1000000000000000000 AD","reason":"outOfGrammar"}
 {"lang":"en","input":"12 January 85","reason":"outOfGrammar"}
+{"lang":"en","input":"12 or 13 January 5 BC","reason":"outOfGrammar"}
 {"lang":"en","input":"12-15 January 5 BC","reason":"outOfGrammar"}
 {"lang":"en","input":"13/04/1985 - 04/13/1985","reason":"impossibleDate"}
 {"lang":"en","input":"1851-1852; printed 1853-1854","reason":"outOfGrammar"}
@@ -34,7 +35,6 @@
 {"lang":"en","input":"February 30, 1985","reason":"impossibleDate"}
 {"lang":"en","input":"June-July-1940","reason":"outOfGrammar"}
 {"lang":"en","input":"a day in about Spring 1849?","reason":"outOfGrammar"}
-{"lang":"en","input":"active late 17th-19th centuries","reason":"outOfGrammar"}
 {"lang":"en","input":"after approx Summer 1928","reason":"outOfGrammar"}
 {"lang":"en","input":"attic. 1802","reason":"outOfGrammar"}
 {"lang":"en","input":"attica 1802","reason":"outOfGrammar"}

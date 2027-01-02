@@ -96,7 +96,12 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   precision; and inside **range endpoints** ("конец XIX - начало XX века") a
   century modifier collapses to the whole century, because a range end is
   a "sometime in" date (A.4.4) and a part's edge would state a year the
-  prose never gave. A **qualified part keeps its part**: it is the same set
+  prose never gave. **A shortened text reads as its spelled-out form reads**:
+  "late 19th to early 20th century" is what "late 19th century to early 20th
+  century" is, `18XX/19XX`, and "early to mid 19th century" is `18XX/18XX`
+  (N2 says which word is whose). Recorded so it is not re-proposed: a part
+  kept as an interval's end (`1870/1929`) says that the period began in 1870.
+  A **qualified part keeps its part**: it is the same set
   with the qualifier on both ends of the range, by N10's rule that a
   qualifier scoping the whole phrase goes to every dated end. "circa early
   19th century" → `[1800~..1829~]`, "early 19th century?" →
@@ -134,6 +139,36 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   what a mask says at level 1;
   `-00XX` for the 1st leaves out the year 1 BC; and ISO's century form
   (`-01`, 4.4.1.8) is not in Annex A.
+  **The word "century" after the last ordinal is the word of every earlier
+  ordinal that lacks it**, in an "or" list as in a range, with or without a
+  part before each: "19th-20th century" is `18XX/19XX`, "19th or 20th
+  century" is `[18XX,19XX]`, and "5th or 4th century BC", with N20,
+  `[-04XX,-03XX]`. A year is no ordinal and keeps its own reading ("1850 or
+  19th century" is `[1850,18XX]`). **One text reads one written form one
+  way**, as it does a numeric order (N5): Russian writes a decade suffix after
+  a decade ("80-е", "80-х") and after an ordinal ("10-е века"). Where the
+  last item's number has one, every earlier item whose number has one is read
+  as the last is, and takes what follows it. The case does not count, since no
+  agreement is checked (N4): "с … по …" takes two. So "10-е или 11-е века" is
+  `[09XX,10XX]`, "10-е - 11-е века" and "с 10-х по 11-е века" are
+  `09XX/10XX`, and the century of a decade is shared by the same rule (N6).
+  Where the last item's number has no decade suffix, an earlier decade keeps
+  its readings: "80-е или XIX век" and "80-е или 19-й век" are `[188X,18XX]`
+  or `[198X,18XX]`. A part alone, beside an
+  ordinal that has a part, takes the ordinal too: "early or mid 19th
+  century" is `[1800..1829,1830..1869]`. So does one that leaves the end of
+  its name to the other: in "first or second half of the 19th century"
+  "first" is the first half, `[1800..1849,1850..1899]`, and no 1st century.
+  Recorded so it is not re-proposed: "19th-20th century" as one year
+  somewhere in the two centuries; "to" and a dash write a span and "or" writes
+  one of its alternatives, and each is read as written; the suffix compared
+  by its letters, which case changes within one form; a number with a
+  decade's suffix as an ordinal wherever a century word ends the list ("80-е
+  или XIX век" as `[79XX,18XX]`), where nothing in the text says the two are
+  one form; both readings for "10-е или 11-е века", whose decades make the
+  range an impossible date, which would refuse it (N14); and N6 left to decide
+  the earlier item, which gives "the 1810s or the 11th century" for two
+  centuries.
 
 - **N3 — an era belongs to the year, and BC years are astronomical:**
   EDTF/ISO 8601-2 uses astronomical numbering: year 0 exists and is 1 BC.
@@ -160,7 +195,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   any width: "15/03/44 BC" → `-0043-03-15`. **Two numbers joined by a solidus
   or a hyphen keep N5's rule, with an era or without: the year has four
   digits.** Two that N5 does not read are a range where a hyphen joins them
-  ("44-3 BC"), and an era after the end of a range is the start's too (N20).
+  ("44-3 BC"), and an era after the end of a range or a list is every item's
+  (N20).
   **An era may stand before the year where the language writes it so**; each
   row of the table says whether its phrase may. In English the rows for AD
   (`ad`, `a d`, `anno domini`) may: "AD 500" and "A.D. 500" are `0500`, and
@@ -335,7 +371,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   an option error. The two-digit ISO 8601-1 century (`19` for the 1900s) is
   rejected: it reads as "the 19th century", which is the 1800s. A decade
   tied to an explicit century is not ambiguous at all: "60-е годы XIX века" → `186X`
-  (`DecadeOfCentury`), the idiom behind «шестидесятники». python-edtf is
+  (`DecadeOfCentury`), the idiom behind «шестидесятники». A century written
+  once after the last decade is that of each earlier decade, in whatever case
+  (N2): "80-е или 90-е годы XX века" is `[198X,199X]` and "с 80-х по 90-е годы
+  XX века" is `198X/199X`. python-edtf is
   internally inconsistent here ("1800s" → `18XX` but "c1900s" → `190X~`) —
   recorded, not adopted.
 
@@ -554,7 +593,9 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   `[..1914,1914]`): ISO 8601-2 6.2 asks only for "one member of the set",
   dropping a contained element would need a rule across precisions and
   qualifiers that ISO does not give, and the set says what the prose says.
-  Year inheritance (N16) and qualifiers apply before the set is built ("circa
+  What is written once for the whole list is each alternative's: an era (N20),
+  the word "century" (N2), and, before the set is built, a year (N16) and a
+  qualifier (N10) ("circa
   1863 or 1864" → `[1863~,1864~]`, "circa 1914-1918 or 1920" →
   `[1914~/1918~,1920~]`); a period neither gives nor takes a year ("June or
   1914-1918" → `[XXXX-06,1914/1918]`). An alternative with several readings
@@ -721,7 +762,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   sets gives one input two answers; and the first 64 alone would drop readings
   without saying so.
 
-- **N20 — an era after a range scopes both ends:** an era phrase written
+- **N20 — an era after a range or a list scopes every item** (amended,
+  #668): an era phrase written
   after the end of a range is the start's too when the start has none:
   "500-400 BC", "from 500 to 400 BC", "500–400 гг. до н. э." and "с 500 по
   400 г. до н. э." are `-0499/-0399`, N3's arithmetic on both ends, in every
@@ -737,8 +779,7 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   ("400-500 BC") the input is an impossible date (N14).
   **What states its own era has nothing shared with it**: a start with a
   minus sign ("-1985-4 BC" → `-1985/-0003`), and a range with its era on the
-  start alone ("500 BC to 400" → `-0499/0400`). An era that leads the year of
-  the end ("10 - AD 50") is not after the range, and is that year's alone. Nor
+  start alone ("500 BC to 400" → `-0499/0400`). Nor
   is an era shared with a start that states no year: the year N16 lends it has
   the era already ("January 12 - 5 BC" → `-0004-01-12/-0004`), and a bare
   number before an end with a month may be a day, so "12-15 January 5 BC" is
@@ -755,6 +796,22 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   (`-1984-04`); a sub-year code is EDTF's notation and no prose, so in
   "1985-30 BC" the second number is a year, `-1984/-0029`. A qualifier over
   the range goes to both ends ("circa 500-400 BC" → `-0499~/-0399~`).
+  **The rule is one for a range and for an "or" list.** An era after the last
+  alternative is that of every earlier one that states a year or a century and
+  no era: "500 or 490 BC" is `[-0499,-0489]`, "June 500 or July 490 BC" is
+  `[-0499-06,-0489-07]` and "before 500 or 490 BC" is `[..-0500,-0489]`, each
+  noted `EraDistributed` as in a range. An era on an earlier alternative alone
+  is not shared forward: "500 BC or 490" is `[-0499,0490]`. **The era serves
+  them whichever side of its year it is written on**: "40 or AD 50" is
+  `[0040,0050]` and "10 - AD 50" is `0010/0050`, and the year may open its
+  date ("500 or 490 BC June" → `[-0499,-0489-06]`). **An era that opens a list
+  or a range serves all of it**: "AD 50 or 60" is `[0050,0060]` and "AD 5 - 10"
+  is `0005/0010`, where an end that N4 reads as a shortened year stays one
+  ("AD 1914 - 18" → `1914/1918`). **There is one reading**, as for a mark
+  after a list (N10): a writer who means a year after year zero beside one
+  before it writes its era.
+  Recorded so it is not re-proposed: two readings, the shared era and the era
+  on the last year alone, would make every BC list ambiguous.
   Recorded so it is not re-proposed: an era on the start alone can mean a span
   across year zero, and nothing in the prose says it does not; the reversed
   reading cannot hold for any input, so it is not reported beside this one;
@@ -767,9 +824,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
 - `tests/traps.rs` / `tests/traps_ru.rs` — the acceptance trap lists; every
   expected output is re-parsed in core and its level asserted.
 - `src/properties.rs` — the composition rules, each asserted once
-  (#368): range forms agree; "A or B", where every alternative states its
-  year, is the one-of set of A and B (N14), each read in the numeric order
-  the two settle together (N5), or is refused exactly when its
+  (#368): range forms agree; "A or B", where every alternative reads alone,
+  states its year and takes no era of another, is the one-of set of A and B
+  (N14), each read in the numeric order the two settle together (N5), or is
+  refused exactly when its
   readings are too many to list (N19);
   before and after compose: a form gives what its meaning gives over the
   operand's readings, each with its qualifiers, and is refused where that
@@ -790,9 +848,11 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   season word with two adjacent years has the readings of N17; and two
   all-numeric dates in one text are read in one order (N5). The rules
   of an era and of a hyphen run over every form of `year_forms`, the one
-  list of the date forms that hold a year. A range with an era after its end
-  is the range with that era on both ends, for every era phrase and every
-  range form (N20). The proptest engine
+  list of the date forms that hold a year. A range or an "or" list that
+  writes an era, the word "century", a century's ordinal or a decade's century
+  once is the text that writes it on every item, for every era phrase, century
+  word, part of a century, decade, range form and "or" word (N1, N2, N6, N20).
+  The proptest engine
   (`src/properties/proptests.rs`) builds its atoms from every row of every
   language's tables and its compositions from every range pair, "or" word
   and before/after phrase, so a new row or language is covered without a

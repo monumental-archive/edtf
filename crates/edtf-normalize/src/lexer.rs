@@ -254,7 +254,7 @@ pub(crate) struct Token<'text> {
 
 impl<'text> Token<'text> {
     /// `typed` as a token, before any EDTF text is known to begin at it.
-    fn new(kind: Kind, typed: &'text str) -> Self {
+    pub(crate) fn new(kind: Kind, typed: &'text str) -> Self {
         let folded = if let Kind::Phrase(row) = kind {
             row.join(" ")
         } else {
@@ -341,6 +341,22 @@ impl<'text> Token<'text> {
         prefix(self.typed, lang).is_some()
     }
 
+    /// Whether it is a number with a decade suffix ("10-е", "80-х").
+    pub(crate) fn has_decade_suffix(&self) -> bool {
+        let suffix = self.number().and_then(|(_, suffix)| suffix);
+        suffix.is_some_and(|written| written.decade)
+    }
+
+    /// Its number with the suffix of `said`, where both have a decade suffix:
+    /// "10-х" beside "11-е" is written in one form, so it is "10-е" (N2).
+    pub(crate) fn in_form_of(&self, said: &Self) -> Option<Self> {
+        if !(self.has_decade_suffix() && said.has_decade_suffix()) {
+            return None;
+        }
+        let ((digits, _), (_, suffix)) = self.number().zip(said.number())?;
+        Some(Self::new(Kind::Number { digits, suffix }, self.typed))
+    }
+
     /// What it is with an era written after it: nothing, where it can hold
     /// no year or has an era already.
     pub(crate) fn in_era(&self, bc: bool) -> Option<Kind> {
@@ -351,15 +367,15 @@ impl<'text> Token<'text> {
         })
     }
 
-    /// The era written after its year, if it holds one: whether it is BC.
-    pub(crate) const fn era_after(&self) -> Option<bool> {
+    /// The era written beside its year, if it holds one.
+    pub(crate) const fn era(&self) -> Option<Era> {
         if let Kind::InEra {
             bc,
-            leads: false,
+            leads,
             fields: _,
         } = self.kind
         {
-            Some(bc)
+            Some(Era { bc, leads })
         } else {
             None
         }
@@ -1066,6 +1082,28 @@ fn cut_codes<'text>(tokens: Vec<Token<'text>>, lang: &Lang) -> Vec<Token<'text>>
     lexer.tokens
 }
 
+/// `item`, which has no era, with an era written after it: its tokens as
+/// [`lex`] cuts the longer text, where the last year and the era are one.
+pub(crate) fn before_era<'text>(item: &[Token<'text>], bc: bool, lang: &Lang) -> Vec<Token<'text>> {
+    let row = lang.eras.iter().find(|(_, era)| era.bc == bc);
+    let era = row.map(|&(words, _)| Token::new(Kind::Phrase(words), ""));
+    let mut tokens = item.to_vec();
+    tokens.push(Token::new(Kind::Space, ""));
+    tokens.extend(era);
+    let mut cut = cut_codes(tokens, lang);
+    let dated = (0..cut.len()).find_map(|at| {
+        let (before, from) = cut.split_at_checked(at)?;
+        let (kind, _) = year_at(before.last(), from, lang)?;
+        Some((at, Token::new(kind, from.first()?.typed)))
+    });
+    if let Some((at, year)) = dated {
+        cut.truncate(at);
+        end_written(&mut cut);
+        cut.push(year);
+    }
+    cut
+}
+
 /// Drop every EDTF text of the last word of `tokens` that runs on past them.
 ///
 /// What follows is no longer the token the text was read with: "-0044 BC" is
@@ -1137,7 +1175,7 @@ fn led_year<'list, 'text>(
 }
 
 /// The era `token` names, if it is a row of the language's table.
-fn era_of(token: &Token<'_>, lang: &Lang) -> Option<Era> {
+pub(crate) fn era_of(token: &Token<'_>, lang: &Lang) -> Option<Era> {
     lang.eras
         .iter()
         .find(|(row, _)| token.is_row(row, Stops::Ignored))
@@ -1894,6 +1932,40 @@ mod tests {
             opened(&en("-2000/-1985-30 BC")),
             [(2, String::from("-2000/"), false)]
         );
+    }
+
+    #[test]
+    fn an_era_put_after_an_item_is_cut_as_if_it_were_typed() {
+        for item in [
+            "500",
+            "1500-1400",
+            "510-08",
+            "1985-04",
+            "1985-30",
+            "june 1985-30",
+            "15/03/44",
+            "500 \u{433}.",
+            "500 \u{438}\u{44e}\u{43d}\u{44f}",
+            "y-17000",
+            "5 \u{432}\u{435}\u{43a}",
+            "5\u{432}",
+        ] {
+            let lang = lang_for(Language::Russian);
+            let typed = format!(
+                "{item} \u{434}\u{43e} \u{43d}\u{430}\u{448}\u{435}\u{439} \u{44d}\u{440}\u{44b}"
+            );
+            let cut = |tokens: Vec<Token<'_>>| -> Vec<(Kind, Vec<Written>)> {
+                tokens
+                    .into_iter()
+                    .map(|token| (token.kind, token.written))
+                    .collect()
+            };
+            assert_eq!(
+                cut(before_era(&lex(item, lang), true, lang)),
+                cut(lex(&typed, lang)),
+                "{item}"
+            );
+        }
     }
 
     #[test]

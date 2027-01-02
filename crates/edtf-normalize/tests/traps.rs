@@ -156,8 +156,99 @@ fn an_era_after_a_range_scopes_both_ends() {
     );
 }
 
-/// Whether the one reading of `input` notes that the start of its range took
-/// the era of its end.
+/// N2, N20: an era and the word "century" written once after a list, or a
+/// range, are every item's that has none.
+#[test]
+fn what_follows_a_list_holds_for_every_item() {
+    for (input, expected) in [
+        ("500 or 490 BC", "[-0499,-0489]"),
+        ("500 or 495 or 490 BC", "[-0499,-0494,-0489]"),
+        ("June 500 or July 490 BC", "[-0499-06,-0489-07]"),
+        ("before 500 or 490 BC", "[..-0500,-0489]"),
+        ("40 or 50 AD", "[0040,0050]"),
+        // On either side of the last year, and before the first.
+        ("40 or AD 50", "[0040,0050]"),
+        ("AD 50 or 60", "[0050,0060]"),
+        ("AD 50 or 60 or 70", "[0050,0060,0070]"),
+        ("before AD 50 or 60", "[..0049,0060]"),
+        // The last item's year may open its date, or a phrase follow it.
+        ("500 or 490 BC June", "[-0499,-0489-06]"),
+        ("500 or 490 BC or later", "[-0499,-0489..]"),
+        // A range is an alternative too.
+        ("500-490 or 480 BC", "[-0499/-0489,-0479]"),
+        ("5th or 4th century BC", "[-04XX,-03XX]"),
+        (
+            "late 5th or early 4th century BC",
+            "[-0429..-0400,-0399..-0370]",
+        ),
+    ] {
+        ok(input, expected, 2);
+        assert!(shares_an_era(input), "{input}");
+    }
+    for (input, expected) in [
+        // An era is not shared forward, and the common era says nothing of
+        // what reads without it.
+        ("500 BC or 490", "[-0499,0490]"),
+        ("500 BC or 490 BC", "[-0499,-0489]"),
+        ("500 or 490 AD", "[0500,0490]"),
+        ("19th or 20th century", "[18XX,19XX]"),
+        ("17-18th or 19th century", "[16XX/17XX,18XX]"),
+        ("early or mid 19th century", "[1800..1829,1830..1869]"),
+        ("early 18th or mid-19th century", "[1700..1729,1830..1869]"),
+        // "first" leaves out "half": it is no 1st century.
+        (
+            "first or second half of the 19th century",
+            "[1800..1849,1850..1899]",
+        ),
+    ] {
+        ok(input, expected, 2);
+        assert!(!shares_an_era(input), "{input}");
+    }
+    for (input, expected) in [("10 - AD 50", "0010/0050"), ("10 to AD 50", "0010/0050")] {
+        ok(input, expected, 0);
+        assert!(shares_an_era(input), "{input}");
+    }
+    // Opened by an era, an end that is no shortened year takes it (N4).
+    ok("AD 10 - 50", "0010/0050", 0);
+    ok("AD 5 - 10", "0005/0010", 0);
+    refused("500 or BC 490", NoMatchReason::OutOfGrammar);
+}
+
+/// N1, N2: a range with the century word once reads as the range with it on
+/// both ends, notes included.
+#[test]
+fn a_shortened_range_of_centuries_reads_as_its_spelled_out_form() {
+    for (input, whole, expected) in [
+        (
+            "late 19th to early 20th century",
+            "late 19th century to early 20th century",
+            "18XX/19XX",
+        ),
+        (
+            "early to mid 19th century",
+            "early 19th century to mid 19th century",
+            "18XX/18XX",
+        ),
+        (
+            "first to second half of the 19th century",
+            "first half of the 19th century to second half of the 19th century",
+            "18XX/18XX",
+        ),
+    ] {
+        ok(input, expected, 1);
+        assert_eq!(normalize(input), normalize(whole), "{input}");
+        assert!(
+            matches!(normalize(input), Outcome::Normalized(n)
+                if n.notes.contains(&Note::ModifierDropped)),
+            "{input}"
+        );
+    }
+    // A part takes no ordinal from an end that has no part.
+    refused("first half-19th century", NoMatchReason::OutOfGrammar);
+}
+
+/// Whether the one reading of `input` notes that an item of its range or list
+/// took the era another states.
 fn shares_an_era(input: &str) -> bool {
     matches!(normalize(input), Outcome::Normalized(n) if n.notes.contains(&Note::EraDistributed))
 }

@@ -191,6 +191,41 @@ fn an_era_after_a_range_scopes_both_ends() {
     no_match("хххх - 5 век до н. э.");
 }
 
+/// N2, N20: and so is one after a list every alternative's, with the century
+/// word.
+#[test]
+fn what_follows_a_list_holds_for_every_item() {
+    ok("500 или 490 гг. до н. э.", "[-0499,-0489]", 2);
+    ok("V или IV вв. до н. э.", "[-04XX,-03XX]", 2);
+    ok("начало или середина XIX века", "[1800..1829,1830..1869]", 2);
+    ok(
+        "первая или вторая половина XIX века",
+        "[1800..1849,1850..1899]",
+        2,
+    );
+    // One text reads one form one way: "-е" is the last item's (N2, N6).
+    ok("10-е или 11-е века", "[09XX,10XX]", 2);
+    ok("20-е или 21-е века", "[19XX,20XX]", 2);
+    ok("10-е - 11-е века", "09XX/10XX", 1);
+    ok("80-е или 90-е годы XX века", "[198X,199X]", 2);
+    ok("80-е годы или 90-е годы XX века", "[198X,199X]", 2);
+    ok("80-е - 90-е годы XX века", "198X/199X", 1);
+    // In any case: "с … по …" takes two.
+    ok("с 10-х по 11-е века", "09XX/10XX", 1);
+    ok("с 80-х по 90-е годы XX века", "198X/199X", 1);
+    ok("80-х - 90-х годов XX века", "198X/199X", 1);
+    ok("80-х или 90-е годы XX века", "[198X,199X]", 2);
+    // A decade that states its century has it, and no ordinal is a decade.
+    ok("1880-е или 90-е годы XX века", "[188X,199X]", 2);
+    no_match("5-е или 90-е годы XX века");
+    // Beside a number without a decade suffix it keeps its readings (N6).
+    for input in ["80-е или XIX век", "80-е или 19-й век"] {
+        ambiguous(input, &["[188X,18XX]", "[198X,18XX]"]);
+    }
+    // "хххх" is EDTF's masked year beside a century too (N18).
+    ok("хххх или 5 век", "[XXXX,04XX]", 2);
+}
+
 #[test]
 fn year_marker_before_era() {
     // "44 г. до н. э." — the standard textbook form (N3).

@@ -209,8 +209,9 @@ pub enum Note {
     /// EDTF letters are read in either case or script and written as
     /// upper-case Latin ("198х" → `198X`) (N18).
     EdtfLettersNormalized,
-    /// The start of a range without an era took the one written after the
-    /// end ("500-400 BC" → `-0499/-0399`) (N20).
+    /// An item of a range or an "or" list without an era took the one written
+    /// once for all ("500-400 BC" → `-0499/-0399`, "500 or 490 BC" →
+    /// `[-0499,-0489]`) (N20).
     EraDistributed,
 }
 
@@ -328,7 +329,9 @@ impl Note {
             Self::EdtfLettersNormalized => {
                 "EDTF letters read in either case or script; written as upper-case Latin"
             }
-            Self::EraDistributed => "era written after the end of a range applied to its start too",
+            Self::EraDistributed => {
+                "era written once in a range or a list applied to each item without one"
+            }
         }
     }
 }
