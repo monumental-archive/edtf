@@ -571,18 +571,68 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   quadrimester, because "the second third" and "the third third" are not
   written, and 4.8.1's own word is.
 
-- **N8 — before and after take ISO's forms:** one table of phrases, each
-  row carrying its meaning, matched longest phrase first. A prefix phrase
-  is read before its operand, a postfix phrase after it:
+- **N8 — before and after take ISO's forms** (amended, #681): one table of
+  phrases, each row carrying its meaning, matched longest phrase first. A
+  prefix phrase is read before its operand, a postfix phrase after it:
 
   | Meaning | English | Russian | English postfix | Russian postfix | Output |
   | --- | --- | --- | --- | --- | --- |
-  | strictly before | `earlier than`, `prior to`, `before` | `ранее`, `раньше`, `до` | none | none | `[..pred(lo)]` |
-  | on or before | `on or before`, `no later than`, `not later than`, `not after`, `by` | `не позднее`, `не позже` | `or earlier`, `at the latest` | `или раньше`, `или ранее` | `[..hi]` |
-  | period ending | `until` | none | none | none | `../X` |
-  | strictly after | `later than`, `after` | `после`, `позже`, `позднее` | none | none | `[succ(hi)..]` |
-  | on or after | `on or after`, `no earlier than`, `not earlier than`, `not before` | `не ранее`, `не раньше` | `or later`, `at the earliest` | `или позже`, `или позднее` | `[lo..]` |
-  | period starting | `since` | `начиная с`, `с` | none | none | `X/..` |
+  | strictly before | `earlier than`, `prior to`, `before`, `pre-`, `ante` | `ранее`, `раньше`, `до` | none | none | `[..pred(lo)]` |
+  | on or before | `on or before`, `no later than`, `not later than`, `not after`, `by` | `не позднее`, `не позже` | `or earlier`, `and earlier`, `and before`, `at the latest` | `или раньше`, `или ранее` | `[..hi]` |
+  | period ending | `until`, `up to`, `through`, `to` | `по` | none | none | `../X` |
+  | strictly after | `later than`, `after`, `post-`, `post` | `после`, `позже`, `позднее` | none | none | `[succ(hi)..]` |
+  | on or after | `on or after`, `no earlier than`, `not earlier than`, `not before` | `не ранее`, `не раньше` | `or later`, `and later`, `and after`, `at the earliest` | `или позже`, `или позднее` | `[lo..]` |
+  | period starting | `since`, `from` | `начиная с`, `с` | `onwards`, `onward` | none | `X/..` |
+
+  "from X onwards" and "from X onward" are phrases written around their
+  operand, and mean what "X onwards" does. "pre-" and "post-" are written onto
+  their operand with any hyphen of the repertoire: "pre-1850" is `[..1849]` and
+  "post-June 1940" is `[1940-07..]`. With a space or a dash after them, and
+  without their hyphen, they are no phrase ("pre 1850" is refused), while
+  "post 1850" is a row of its own.
+
+  **A range sign with nothing after it starts a period**, in every language:
+  "1900-", "1900–" and "1900 -" are `1900/..`, and "June 1940 -" is
+  `1940-06/..`. A date left open is still running, which 10.2 a writes `..`.
+  A hyphen written onto a year of three digits is no such sign, since it may
+  stand for the fourth: "185-" is refused. A dash, or a sign after a blank, is
+  a range's: "185–" and "185 -" are `0185/..`.
+
+  **"present" and "now" are the open end wherever the end of a range is read**,
+  after a range word and after a range sign (N4): "1900 to present", "from 1900
+  to present", "1900 through now", "1900-present" and "1900 – now" are
+  `1900/..`. The Russian words are `настоящее время`: "с 1900 по настоящее
+  время" is `1900/..`. The start is what the start of any range is. Alone or as
+  a start they name no date, so "present" and "present to 1900" are refused,
+  and so is "1900/present", which is an "or" too (N4).
+
+  "from" and a sign with nothing after it open a range, so neither takes an
+  operand that is a period, whose end is written: "from 1900 to 1950" is that
+  range, and "from 1900-1950", "from 1914 through 1918" and "1900-1950 -" are
+  refused. An interval that is the one element of a set is such a period too
+  ("from [1914/1918]" is refused), and an `a..b` is none, since it is one date
+  of several: "from early 19th century" is `1800/..`. "to" and `по` with a start
+  before them are the range's too (N4).
+
+  **A lower bound and an upper bound joined by "and" are the range between
+  them**, one date of it (6.3 c): "after 1850 and before 1860" is
+  `[1851..1859]` and "not before 1850 and not after 1860" is `[1850..1860]`.
+  Each is a set row of the table, one of each direction, in either order, and
+  it is the bound that its phrase gives alone: "1850 or later and pre-1860" is
+  `[1850..1859]`. Where the two leave nothing between them the text is an
+  impossible date (N14): "after 1860 and before 1850", "after 1850 and before
+  1851". This comes before N14's "and", which holds for any other two sides:
+  "since 1850 and until 1860" is the set `{1850/..,../1860}`, and "after 1850
+  and after 1860" is refused, as is EDTF typed for a bound ("[1850..] and
+  [..1860]"). Two bounds are no side of a longer list.
+
+  Recorded so it is not re-proposed: "-1985" as a period ending in 1985, which
+  is EDTF's year before year zero and is read as that; "X to date", since
+  "date" after "to" is also the word for what follows; "1900-" as an
+  interval with an unknown end (`1900/`), which says that the end is not known
+  (N4), not that there is none; a row for each phrase with "present" ("X to
+  present"), which leaves the next form refused; and "185–" refused as a slip
+  for "185-", since it has one reading by the rules.
 
   **A range in a set has words by its unit**, in English: "some" makes the
   one-of set (6.2) and "every" the set of all members (6.1), and "year",
@@ -612,7 +662,7 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   which English does not tell from the set.
 
   A postfix phrase ends an alternative (N14): it is one only when what
-  follows it is the end of the expression or an "or" word. A comma is
+  follows it is the end of the expression or an "or" or "and" word. A comma is
   passed over as a space is. So "1985 or later or 1990" is two
   alternatives, `[1985..,1990]`, while in "1985 or later than 1990" the
   "or" separates alternatives and "later than 1990" is its own row,
@@ -629,16 +679,16 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   "before 1917" names one year before 1917, so it is the one-of set
   `[..1916]`: ISO 8601-2 6.3 a reads `..1984` as 1984 or a year before it,
   which is the claim "on or before" makes, and "strictly before" ends a
-  unit earlier. "until" and "since" state a period, so they stay open
-  intervals with the current-spec `..` (never python-edtf's old-draft bare
-  slash `/1928`). Standing alone, Russian `до` is exclusive (`по` is the
-  inclusive end); inside a range `с … до …` and `от … до …` stay range
-  words. `lo` and `hi` are the operand's earliest and latest day
-  (`bounds()`), cut to the operand's own precision (year, month or day);
-  `pred` and `succ` step one unit at that precision, through core's
-  `BoundDate::previous_day` and `next_day`, so the leap rule lives in one
-  place: "before 1 March 1900" → `[..1900-02-28]`, "before the 1980s" →
-  `[..1979]`, "no later than the 1980s" → `[..1989]`. An unmasked date is
+  unit earlier. "until", "since" and the other period rows state a period, so
+  they stay open intervals with the current-spec `..` (never python-edtf's
+  old-draft bare slash `/1928`). Standing alone, Russian `до` is exclusive (`по`
+  is the inclusive end); inside a range `с … до …` and `от … до …` stay range
+  words. `lo` and `hi` are the operand's earliest and latest day (`bounds()`),
+  cut to the operand's own precision (year, month or day); `pred` and `succ`
+  step one unit at that precision, through core's `BoundDate::previous_day` and
+  `next_day`, so the leap rule lives in one place: "before 1 March 1900" →
+  `[..1900-02-28]`, "before the 1980s" → `[..1979]`, "no later than the 1980s" →
+  `[..1989]`. An unmasked date is
   its own `lo` and `hi`, as written ("no later than Y17E7" → `[..Y17E7]`);
   a stepped or cut unit takes the canonical year form of its value, four
   digits within ±9999 and `Y`-prefixed beyond (4.7.2):
@@ -679,7 +729,7 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   ("June" is `XXXX-06`, "spring" is `XXXX-21`) or `xxxx` — is refused for the
   four set rows: its units would be read off core's 0000–9999 bounds
   (`[..0000-05]` for "before June"), stating a year the prose never gave.
-  "until" and "since" take it as written ("until June" → `../XXXX-06`), and a
+  The period rows take it as written ("until June" → `../XXXX-06`), and a
   span's year-less end too ("since xxxx to 1900" → `XXXX/..`, "until 1900 to
   xxxx" → `../XXXX`, "since June to July" → `XXXX-06/..`). A span is read by
   one end per set row, so a row refuses it only when the end the row reads is
@@ -715,8 +765,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   year-less date: it has no month for a stated year to scope. Nor is a date
   under `-XXXX`: a year is missing only where nothing of it is stated, and the
   sign states that this one is before year zero. A year-less date is no
-  operand for before, after, on or before, or on or after (N8): only "until"
-  and "since" take it.
+  operand for before, after, on or before, or on or after (N8): only the
+  period rows, as "until" and "since", take it.
   **A part that the prose says is unknown is unspecified** (ISO 8601-2
   4.6.3): "an unknown year" is `XXXX`, "an unknown month in 1985" is
   `1985-XX`, "an unknown day in April 1985" is `1985-04-XX` and "an unknown day
@@ -931,9 +981,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   list is refused: "1863 and before 1850", "1863 and early 19th century",
   "early and mid 19th century", "1960 and [1670,1671]" and "1960 and some year
   from 1670 to 1673". The 1st century BC is such a set (N2), so "2nd and 1st
-  century BC" is refused, as the range is. Recorded so it is not re-proposed:
-  "1960 and 1961" as the interval, which "to" and "between … and" say; a
-  one-of side of "and" read as the set of all members of both
+  century BC" is refused, as the range is. Two sides that are a lower and an
+  upper bound are no list but the range between them (N8). Recorded so it is
+  not re-proposed: "1960 and 1961" as the interval, which "to" and "between …
+  and" say; a one-of side of "and" read as the set of all members of both
   (`{1863,..1849}`), which says every year up to 1849 where the text does not;
   each side of it reported as a reading, which gives as the answer half of
   what "and" claims; and "1960, 1961 and 1962", since a comma is not read
@@ -1265,7 +1316,8 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   season word with two adjacent years has the readings of N17; two
   all-numeric dates in one text are read in one order (N5); a solidus between
   two items gives what a range sign gives there, then what an "or" gives, alone
-  and under each before/after phrase (N4);
+  and under each before/after phrase (N4); a lower and an upper bound joined
+  by "and" are the range between them (N8, N14);
   and a year with any end of one or two digits has the range N4 reads, with the
   date N13 names beside it, in every range form and across a solidus. The rules
   of an era and of a hyphen run over every form of `year_forms`, the one

@@ -60,22 +60,28 @@ impl Span {
 }
 
 /// What a before/after phrase means (N8). Each row of a language's
-/// `open_phrases` and `open_postfixes` carries one.
+/// `open_phrases`, `open_postfixes` and `open_frames` carries one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Open {
-    /// "before", "earlier than", "до": strictly before, `[..pred(lo)]`.
+    /// "before", "earlier than", "pre-", "до": strictly before,
+    /// `[..pred(lo)]`.
     Before,
     /// "no later than", "by", "or earlier", "не позднее": on or before,
     /// `[..hi]`.
     OnOrBefore,
-    /// "until": a period ending, `../X`.
+    /// "until", "up to", "по": a period ending, `../X`.
     Until,
-    /// "after", "later than", "после": strictly after, `[succ(hi)..]`.
+    /// "after", "later than", "post-", "после": strictly after,
+    /// `[succ(hi)..]`.
     After,
     /// "no earlier than", "or later", "не ранее": on or after, `[lo..]`.
     OnOrAfter,
-    /// "since", "начиная с", "с": a period starting, `X/..`.
+    /// "since", "onwards", "начиная с", "с": a period starting, `X/..`.
     Since,
+    /// "from", and a range sign with nothing after it ("1900-"): a period
+    /// starting too. They open a range, so they take no operand that is a
+    /// period, whose end is written: "from 1914-1918" is not `1914/..`.
+    From,
 }
 
 /// What an era phrase says of the year beside it (N3). Each row of a
@@ -224,11 +230,15 @@ pub(crate) struct Lang {
     /// ([`Span::sub_year_code`], N7).
     pub modifiers: &'static [(&'static [&'static str], Span)],
     /// Before/after phrases read before their operand and what each means,
-    /// longest phrase first (N8).
+    /// longest phrase first (N8). One that ends with a hyphen is written onto
+    /// its operand ("pre-1850").
     pub open_phrases: &'static [(&'static [&'static str], Open)],
     /// Before/after phrases read after their operand ("or later") and what
     /// each means, longest phrase first (N8).
     pub open_postfixes: &'static [(&'static [&'static str], Open)],
+    /// Before/after phrases written around their operand ("from … onwards")
+    /// and what each means (N8).
+    pub open_frames: &'static [(Frame, Open)],
     /// Words splitting "X or Y" alternatives (N14).
     pub or_words: &'static [&'static str],
     /// Words joining "X and Y", the members of one set (N14).
@@ -260,6 +270,9 @@ pub(crate) struct Lang {
     /// Range phrase pairs: optional leading marker + separator word
     /// ("from … to …", "с … по …").
     pub range_pairs: &'static [(Option<&'static str>, &'static str)],
+    /// What stands for the end of a range that is still running ("1900 to
+    /// present"), word by word (N8).
+    pub open_ends: &'static [&'static [&'static str]],
     /// Whether centuries may be written as Roman numerals ("XIX век").
     pub roman_centuries: bool,
     /// Letters of the language's script that stand for EDTF letters, in
@@ -525,10 +538,18 @@ static EN: Lang = Lang {
         (&["prior", "to"], Open::Before),
         (&["earlier", "than"], Open::Before),
         (&["later", "than"], Open::After),
+        (&["up", "to"], Open::Until),
         (&["before"], Open::Before),
+        (&["pre-"], Open::Before),
+        (&["ante"], Open::Before),
         (&["after"], Open::After),
+        (&["post-"], Open::After),
+        (&["post"], Open::After),
         (&["until"], Open::Until),
+        (&["through"], Open::Until),
+        (&["to"], Open::Until),
         (&["since"], Open::Since),
+        (&["from"], Open::From),
         (&["by"], Open::OnOrBefore),
     ],
     open_postfixes: &[
@@ -536,6 +557,28 @@ static EN: Lang = Lang {
         (&["at", "the", "latest"], Open::OnOrBefore),
         (&["or", "later"], Open::OnOrAfter),
         (&["or", "earlier"], Open::OnOrBefore),
+        (&["and", "later"], Open::OnOrAfter),
+        (&["and", "after"], Open::OnOrAfter),
+        (&["and", "earlier"], Open::OnOrBefore),
+        (&["and", "before"], Open::OnOrBefore),
+        (&["onwards"], Open::Since),
+        (&["onward"], Open::Since),
+    ],
+    open_frames: &[
+        (
+            Frame {
+                before: &["from"],
+                after: &["onwards"],
+            },
+            Open::Since,
+        ),
+        (
+            Frame {
+                before: &["from"],
+                after: &["onward"],
+            },
+            Open::Since,
+        ),
     ],
     or_words: &["or"],
     and_words: &["and"],
@@ -587,6 +630,7 @@ static EN: Lang = Lang {
         (None, "to"),
         (None, "through"),
     ],
+    open_ends: &[&["present"], &["now"]],
     roman_centuries: false,
     edtf_letters: &[],
     roman_letters: &[],
@@ -885,6 +929,7 @@ static RU: Lang = Lang {
             &["\u{43f}\u{43e}\u{437}\u{434}\u{43d}\u{435}\u{435}"],
             Open::After,
         ),
+        (&["\u{43f}\u{43e}"], Open::Until),
         (&["\u{441}"], Open::Since),
     ],
     open_postfixes: &[
@@ -917,6 +962,7 @@ static RU: Lang = Lang {
             Open::OnOrBefore,
         ),
     ],
+    open_frames: &[],
     or_words: &["\u{438}\u{43b}\u{438}"],
     and_words: &[],
     units: &[],
@@ -932,6 +978,10 @@ static RU: Lang = Lang {
         (Some("\u{43e}\u{442}"), "\u{434}\u{43e}"),
         (Some("\u{441}"), "\u{434}\u{43e}"),
     ],
+    open_ends: &[&[
+        "\u{43d}\u{430}\u{441}\u{442}\u{43e}\u{44f}\u{449}\u{435}\u{435}",
+        "\u{432}\u{440}\u{435}\u{43c}\u{44f}",
+    ]],
     roman_centuries: true,
     // Unicode confusables (18.0.0): х Х у У е Е Т; т is Т's lower case.
     edtf_letters: &[

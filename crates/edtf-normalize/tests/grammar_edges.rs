@@ -704,9 +704,28 @@ fn an_element_another_contains_is_kept() {
 // ---------------------------------------------------------------------------
 // Two-sided ranges
 
+/// N8: a range sign with nothing after it leaves one date open. After a
+/// range, whose end is written, it says nothing.
 #[test]
-fn dangling_hyphen_is_not_a_range() {
-    no_match("1914 -");
+fn a_range_sign_with_no_end_after_it_leaves_one_date_open() {
+    ok("1914 -", "1914/..");
+    ok("1985-04-", "1985-04/..");
+    ok("500 BC -", "-0499/..");
+    ok("c1900-", "1900~/..");
+    ok("1900-?", "1900?/..");
+    ok("1900?-", "1900?/..");
+    ok("19th century -", "18XX/..");
+    ok("1850 or 1900-", "[1850,1900/..]");
+    for input in ["1914-1918-", "1914/1918 -", "1914-21 -", "-", "1914 --"] {
+        no_match(input);
+    }
+    // A hyphen written onto three digits stands for the fourth.
+    ok("185 -", "0185/..");
+    ok("185\u{2013}", "0185/..");
+    ok("185 BC-", "-0184/..");
+    no_match("185-");
+    no_match("June 185-");
+    no_match("circa 185-");
 }
 
 #[test]
@@ -823,7 +842,8 @@ fn sub_year_codes_that_cannot_elide_pass_through_as_edtf() {
 
 #[test]
 fn range_words_need_both_sides() {
-    no_match("to 1900");
+    // With no start before it, "to" is a period ending (N8).
+    ok("to 1900", "../1900");
     no_match("1900 to");
     no_match("- 1914"); // leading hyphen leaves an empty left endpoint
 }

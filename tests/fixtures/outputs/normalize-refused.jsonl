@@ -11,6 +11,7 @@
 {"lang":"en","input":"12 or January 1940","reason":"outOfGrammar"}
 {"lang":"en","input":"13/04/1985 - 04/13/1985","reason":"impossibleDate"}
 {"lang":"en","input":"170,000,000","reason":"outOfGrammar"}
+{"lang":"en","input":"185-","reason":"outOfGrammar"}
 {"lang":"en","input":"1850 (?~)","reason":"outOfGrammar"}
 {"lang":"en","input":"1851-1852; printed 1853-1854","reason":"outOfGrammar"}
 {"lang":"en","input":"1861-67 (later print)","reason":"outOfGrammar"}
@@ -22,6 +23,7 @@
 {"lang":"en","input":"1864-1872, printed 1870s","reason":"outOfGrammar"}
 {"lang":"en","input":"1870s, printed ca. 1880s","reason":"outOfGrammar"}
 {"lang":"en","input":"1900-1903, cast before 1929","reason":"outOfGrammar"}
+{"lang":"en","input":"1900/present","reason":"outOfGrammar"}
 {"lang":"en","input":"1900; 1973","reason":"outOfGrammar"}
 {"lang":"en","input":"1900; printed 1912","reason":"outOfGrammar"}
 {"lang":"en","input":"1909–1","reason":"outOfGrammar"}
@@ -60,6 +62,8 @@
 {"lang":"en","input":"June 2004, the day approximate","reason":"outOfGrammar"}
 {"lang":"en","input":"June-July-1940","reason":"outOfGrammar"}
 {"lang":"en","input":"a day in about Spring 1849?","reason":"outOfGrammar"}
+{"lang":"en","input":"after 1850 and after 1860","reason":"outOfGrammar"}
+{"lang":"en","input":"after 1860 and before 1850","reason":"impossibleDate"}
 {"lang":"en","input":"after approx Summer 1928","reason":"outOfGrammar"}
 {"lang":"en","input":"an unknown day in Q1 1940","reason":"outOfGrammar"}
 {"lang":"en","input":"an unknown day in spring 1849","reason":"outOfGrammar"}
@@ -81,6 +85,9 @@
 {"lang":"en","input":"early spring 1940","reason":"outOfGrammar"}
 {"lang":"en","input":"fifth quarter of the 19th century","reason":"outOfGrammar"}
 {"lang":"en","input":"from 1600 to 1670..1673","reason":"outOfGrammar"}
+{"lang":"en","input":"from 1900-present","reason":"outOfGrammar"}
+{"lang":"en","input":"from 1914 through 1918","reason":"outOfGrammar"}
+{"lang":"en","input":"from 1914-1918","reason":"outOfGrammar"}
 {"lang":"en","input":"from 1914-21? to 1930","reason":"outOfGrammar"}
 {"lang":"en","input":"from 1918 to 1914 or 1920","reason":"impossibleDate"}
 {"lang":"en","input":"from ~1914-21 to 1930","reason":"outOfGrammar"}
@@ -89,6 +96,8 @@
 {"lang":"en","input":"n.d.","reason":"explicitNoDate"}
 {"lang":"en","input":"no date","reason":"explicitNoDate"}
 {"lang":"en","input":"notcirca 1860","reason":"outOfGrammar"}
+{"lang":"en","input":"present to 1900","reason":"outOfGrammar"}
+{"lang":"en","input":"present","reason":"outOfGrammar"}
 {"lang":"en","input":"some year from 1670 to April 1673","reason":"outOfGrammar"}
 {"lang":"en","input":"some year from 1900 to 1998, estimated to be 1950","reason":"outOfGrammar"}
 {"lang":"en","input":"some year up to 1985","reason":"outOfGrammar"}

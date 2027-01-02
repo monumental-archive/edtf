@@ -326,7 +326,7 @@ fn period(language: Language) -> impl Strategy<Value = String> {
             lang_for(language)
                 .open_phrases
                 .iter()
-                .filter(|(_, open)| matches!(open, Open::Until | Open::Since))
+                .filter(|(_, open)| matches!(open, Open::Until | Open::Since | Open::From))
                 .map(|(phrase, _)| format!("{} {start}", phrase.join(" "))),
         );
         all.extend([
@@ -1417,6 +1417,20 @@ proptest! {
         let marks = marked(&operand, options.language);
         if let Some(observation) = observe_open(mark.get(&marks), options) {
             check_open_composes(&observation);
+        }
+    }
+
+    #[test]
+    fn a_range_that_is_still_running_is_open((options, start, _) in pair()) {
+        observe_open_end(&start, options).iter().for_each(check_phrase);
+    }
+
+    #[test]
+    fn two_bounds_are_the_range_between(
+        (options, one, other) in pair(), rows in any::<[u8; 2]>()
+    ) {
+        if let Some(observation) = observe_between([&one, &other], rows.map(usize::from), options) {
+            check_between(&observation);
         }
     }
 
