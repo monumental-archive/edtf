@@ -150,6 +150,7 @@ fn a_year_has_words_that_read_back() {
     ok("12 June 1,500 BC", "-1499-06-12", 1);
     // After a month the first group is its day, as it was.
     ok("June 12,500 BC", "-0499-06-12", 1);
+    ok("June 12 10,000 BC", "-9999-06-12", 1);
     ok("June 12,500", "0500-06-12", 0);
     ok("some year from 12,000 to 13000", "[Y12000..Y13000]", 2);
     ok("every year up to 12,000", "{..Y12000}", 2);
