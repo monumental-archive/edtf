@@ -204,7 +204,8 @@ fn marked(operand: &str, language: Language) -> Vec<String> {
 }
 
 /// An atom, or the EDTF an atom or a before/after form of it emits,
-/// given back as input: an EDTF token is an atom too (N18). The brackets of
+/// given back as input: an EDTF token is an atom too (N18), and so is a year
+/// of which nothing is stated, which no row emits. The brackets of
 /// a set of range notation are taken off as often as they are kept, which
 /// leaves a range that stands alone. Prose emits no set that holds an
 /// interval, so one is drawn beside them.
@@ -222,7 +223,7 @@ fn atom_or_edtf(options: Options) -> BoxedStrategy<String> {
         let text = emitted.into_iter().next().unwrap_or(source);
         bare.then(|| bare_range(&text)).flatten().unwrap_or(text)
     });
-    prop_oneof![12 => emitted, 1 => interval_set()].boxed()
+    prop_oneof![12 => emitted, 1 => interval_set(), 1 => Just(String::from("XXXX"))].boxed()
 }
 
 /// A set of either kind that holds an interval, alone or beside a year.

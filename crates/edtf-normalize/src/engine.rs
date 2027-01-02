@@ -1224,29 +1224,29 @@ fn parse_open(
     Ok((!readings.is_empty()).then(|| readings.concat()))
 }
 
-/// An operand's first and last date, and whether it is one date.
-fn operand_ends(e: &Expr) -> Option<(Date, Date, bool)> {
+/// An operand's first and last date, which are the same where it is one date.
+fn operand_ends(e: &Expr) -> Option<(Date, Date)> {
     let span = |item: &RangeItem| match item {
         RangeItem::Between(s) => match (s.start(), s.end()) {
-            (RangeOperand::Date(a), RangeOperand::Date(b)) => Some((a, b, false)),
+            (RangeOperand::Date(a), RangeOperand::Date(b)) => Some((a, b)),
             _ => None,
         },
         RangeItem::OnOrBefore(_) | RangeItem::OnOrAfter(_) => None,
     };
     let dated = |iv: &Interval| match (iv.start(), iv.end()) {
-        (IntervalEndpoint::Date(a), IntervalEndpoint::Date(b)) => Some((a, b, false)),
+        (IntervalEndpoint::Date(a), IntervalEndpoint::Date(b)) => Some((a, b)),
         _ => None,
     };
     let only = |elements: &[SetElement]| match elements {
-        [SetElement::Date(d)] => Some((*d, *d, true)),
+        [SetElement::Date(d)] => Some((*d, *d)),
         [SetElement::Interval(iv)] => dated(iv),
         [SetElement::Range(item)] => span(item),
         _ => None,
     };
     match e {
-        Expr::Date(d) => Some((*d, *d, true)),
+        Expr::Date(d) => Some((*d, *d)),
         Expr::Interval(iv) => dated(iv),
-        Expr::Part { lo, hi, mask: _ } => Some((*lo, *hi, false)),
+        Expr::Part { lo, hi, mask: _ } => Some((*lo, *hi)),
         Expr::OneOf(elements) => only(elements),
         Expr::Value(Edtf::Set(set)) => only(set.elements()),
         Expr::Value(Edtf::Range(range)) => match range.items() {
@@ -1259,47 +1259,31 @@ fn operand_ends(e: &Expr) -> Option<(Date, Date, bool)> {
 
 /// The before/after expression for one operand (N8).
 ///
-/// `lo` is the operand's earliest day and `hi` its latest, each cut to the
-/// precision of the date it comes from; a step moves one unit at that
-/// precision. Every unit carries the operand's qualifier and `q`.
+/// A period row takes the operand's start or end as written. A set row counts
+/// from a day: `lo` is the operand's earliest and `hi` its latest, each cut to
+/// the precision of the date it comes from, and a step moves one unit at that
+/// precision. Every date carries the operand's qualifier and `q`.
 fn open_expr(open: Open, operand: &Expr, q: Qualifier) -> Option<Expr> {
     // An impossible operand stays impossible under any opening (N14).
     if matches!(operand, Expr::Impossible) {
         return Some(Expr::Impossible);
     }
-    let (start, end, single) = operand_ends(operand)?;
-    // A year-less end ("June" is `XXXX-06`, N9) has no unit of its own:
-    // one read off core's 0000–9999 bounds would state a year the prose
-    // never gave. Each set row reads one end and refuses only when that
-    // end is year-less; "until" and "since" take it as written.
-    let known = |d: Date| (!year_unstated(d.year())).then_some(d);
+    let (start, end) = operand_ends(operand)?;
     let set = |item| Some(Expr::OneOf(vec![SetElement::Range(item)]));
     let period = |from, to| Interval::new(from, to).ok().map(Expr::Interval);
     match open {
-        Open::Before => set(RangeItem::OnOrBefore(
-            step(&known(start)?, false, q)?.into(),
-        )),
-        Open::OnOrBefore => set(RangeItem::OnOrBefore(unit(&known(end)?, true, q)?.into())),
-        Open::After => set(RangeItem::OnOrAfter(step(&known(end)?, true, q)?.into())),
-        Open::OnOrAfter => set(RangeItem::OnOrAfter(unit(&known(start)?, false, q)?.into())),
-        Open::Until => {
-            let last = if single { end } else { unit(&end, true, q)? };
-            period(
-                IntervalEndpoint::Open,
-                IntervalEndpoint::Date(last.qualified(q)),
-            )
-        }
-        Open::Since => {
-            let first = if single {
-                start
-            } else {
-                unit(&start, false, q)?
-            };
-            period(
-                IntervalEndpoint::Date(first.qualified(q)),
-                IntervalEndpoint::Open,
-            )
-        }
+        Open::Before => set(RangeItem::OnOrBefore(step(&start, false, q)?.into())),
+        Open::OnOrBefore => set(RangeItem::OnOrBefore(unit(&end, true, q)?.into())),
+        Open::After => set(RangeItem::OnOrAfter(step(&end, true, q)?.into())),
+        Open::OnOrAfter => set(RangeItem::OnOrAfter(unit(&start, false, q)?.into())),
+        Open::Until => period(
+            IntervalEndpoint::Open,
+            IntervalEndpoint::Date(end.qualified(q)),
+        ),
+        Open::Since => period(
+            IntervalEndpoint::Date(start.qualified(q)),
+            IntervalEndpoint::Open,
+        ),
     }
 }
 
@@ -1317,12 +1301,14 @@ fn unmasked(d: &Date) -> bool {
 
 /// The first (or last) unit of `d` at its own precision, qualified. A
 /// season, or any unmasked date, is its own unit, in its own year form
-/// (`Y17E7` stays `Y17E7`).
+/// (`Y17E7` stays `Y17E7`). A date with no `edge` has no unit, though it is a
+/// season.
 fn unit(d: &Date, last: bool, q: Qualifier) -> Option<Date> {
+    let day = edge(d, last)?;
     if is_season(d) || unmasked(d) {
         return Some(d.qualified(q));
     }
-    cut(edge(d, last)?, d, q)
+    cut(day, d, q)
 }
 
 /// The unit just before `d`'s first (or just after its last), qualified,
@@ -1342,7 +1328,13 @@ fn step(d: &Date, forward: bool, q: Qualifier) -> Option<Date> {
 }
 
 /// The earliest (or latest) calendar day `d` touches.
+///
+/// A date whose year is not stated has none: core bounds `XXXX` by the years
+/// 0000 and 9999, which the prose never gave (N8).
 fn edge(d: &Date, last: bool) -> Option<BoundDate> {
+    if year_unstated(d.year()) {
+        return None;
+    }
     let bounds = Edtf::Date(*d).bounds();
     match if last { bounds.latest } else { bounds.earliest } {
         Bound::Date(day) => Some(day),

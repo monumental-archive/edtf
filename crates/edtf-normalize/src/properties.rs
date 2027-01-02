@@ -28,7 +28,9 @@
 //!    gives over the operand's readings, and is refused where that has no
 //!    form over any of them. Over an operand with a qualifier at its edge it
 //!    gives what the operand without it does, each reading carrying the
-//!    qualifier ([`check_open_composes`], N8, N14).
+//!    qualifier. A period starts or ends at the operand's own start or end,
+//!    as written, and no form states a year where the end it reads states
+//!    none ([`check_open_composes`], N8, N14).
 //! 4. Letter case never changes an answer ([`check_case`], N18).
 //! 5. Every emitted string re-reads as itself ([`check_idempotent`], N13).
 //! 6. Whitespace never changes an answer ([`check_whitespace`]).
@@ -59,8 +61,8 @@ use alloc::{
 };
 
 use edtf_core::{
-    Date, Edtf, IntervalEndpoint, Qualifier, RangeItem, RangeOperand, Set, SetElement, SetKind,
-    Year, YearKind,
+    Date, Edtf, Interval, IntervalEndpoint, Qualifier, RangeItem, RangeOperand, Set, SetElement,
+    SetKind, Year, YearKind,
 };
 
 use crate::{
@@ -269,6 +271,8 @@ pub fn or_forms(left: &str, right: &str, language: Language) -> Vec<String> {
 struct OpenTemplate {
     /// The row's phrase.
     phrase: String,
+    /// What the row means.
+    meaning: Open,
     /// Whether the phrase is read after its operand ("or later").
     after: bool,
     /// The phrase its answers are held to: its own, when it is read before
@@ -293,13 +297,15 @@ impl OpenTemplate {
 /// Every before/after row of the language: the phrases read before their
 /// operand, then those read after it (N8).
 fn open_templates(phrases: &[(&[&str], Open)], postfixes: &[(&[&str], Open)]) -> Vec<OpenTemplate> {
-    let before = phrases.iter().map(|&(row, _)| OpenTemplate {
+    let before = phrases.iter().map(|&(row, meaning)| OpenTemplate {
         phrase: row.join(" "),
+        meaning,
         after: false,
         held_to: Some(row.join(" ")),
     });
     let after = postfixes.iter().map(|&(row, meaning)| OpenTemplate {
         phrase: row.join(" "),
+        meaning,
         after: true,
         held_to: phrases
             .iter()
@@ -922,6 +928,9 @@ pub struct OpenForm {
     /// the operand without the qualifiers at its edges, in
     /// order, each distinct one once.
     pub over_readings: Vec<Answer>,
+    /// What the ends of those readings alone settle ([`settled`]); `None`
+    /// where the row counts from a day of a stated year.
+    pub settled: Option<Answer>,
 }
 
 /// Each before/after form of an operand.
@@ -1018,10 +1027,75 @@ fn reads_as_itself(edtf: &str, options: Options) -> bool {
     Answer::of(&normalize_with(edtf, options)) == Answer::Read(vec![String::from(edtf)])
 }
 
+/// The first and last date of a reading that is one date or one span, a set's
+/// one element among them; `None` for any other, which is no operand (N8).
+fn ends(reading: &Edtf) -> Option<[Date; 2]> {
+    let between = |item: &RangeItem| match item {
+        RangeItem::Between(range) => match (range.start(), range.end()) {
+            (RangeOperand::Date(start), RangeOperand::Date(end)) => Some([start, end]),
+            _ => None,
+        },
+        RangeItem::OnOrBefore(_) | RangeItem::OnOrAfter(_) => None,
+    };
+    let dated = |interval: &Interval| match (interval.start(), interval.end()) {
+        (IntervalEndpoint::Date(start), IntervalEndpoint::Date(end)) => Some([start, end]),
+        _ => None,
+    };
+    match reading {
+        Edtf::Date(date) => Some([*date; 2]),
+        Edtf::DateTime(_) => None,
+        Edtf::Interval(interval) => dated(interval),
+        Edtf::Range(range) => match range.items() {
+            [item] => between(item),
+            _ => None,
+        },
+        Edtf::Set(set) => match set.elements() {
+            [SetElement::Date(date)] => Some([*date; 2]),
+            [SetElement::Interval(interval)] => dated(interval),
+            [SetElement::Range(item)] => between(item),
+            _ => None,
+        },
+    }
+}
+
+/// What the ends of an operand's readings alone settle of a row's answer: a
+/// period is from the start, or to the end, as written, with `qualifier`; and
+/// a row that counts from a day is refused where the end it reads states no
+/// year (N8). `None` where such a row reads a stated year in every reading.
+fn settled(meaning: Open, readings: &[Edtf], qualifier: Qualifier) -> Option<Answer> {
+    let refused = Answer::Refused(NoMatchReason::OutOfGrammar);
+    let Some(spans) = readings.iter().map(ends).collect::<Option<Vec<_>>>() else {
+        return Some(refused);
+    };
+    let periods = |period: fn([Date; 2]) -> String| {
+        let mut distinct: Vec<String> = Vec::new();
+        for span in &spans {
+            let text = period(span.map(|date| date.qualified(qualifier)));
+            if !distinct.contains(&text) {
+                distinct.push(text);
+            }
+        }
+        Some(Answer::Read(distinct))
+    };
+    match meaning {
+        Open::Since => periods(|[start, _]| format!("{start}/..")),
+        Open::Until => periods(|[_, end]| format!("../{end}")),
+        Open::Before | Open::OnOrAfter => spans
+            .iter()
+            .any(|[start, _]| year_less(start))
+            .then_some(refused),
+        Open::After | Open::OnOrBefore => spans
+            .iter()
+            .any(|[_, end]| year_less(end))
+            .then_some(refused),
+    }
+}
+
 /// Every before/after form of `operand`, read.
 ///
 /// Each form that keeps its parts' tokens ([`keeps_tokens`]) carries the
-/// answers its meaning gives over the operand's readings. `None` when the
+/// answers its meaning gives over the operand's readings, and what their ends
+/// settle ([`settled`]). `None` when the
 /// operand holds a before/after phrase or a looser word, when it has no
 /// reading, or when a reading of it without the qualifiers at its edges does
 /// not read back as itself alone. The rule gives those readings to a phrase
@@ -1036,7 +1110,12 @@ pub fn observe_open(operand: &str, options: Options) -> Option<OpenObservation> 
         return None;
     }
     let (bare, qualifier) = unmarked(operand, lang);
-    let alone = Answer::of(&normalize_with(&bare, options)).strings();
+    let outcome = normalize_with(&bare, options);
+    let alone = Answer::of(&outcome).strings();
+    let values: Vec<Edtf> = readings(&outcome)
+        .into_iter()
+        .map(|(value, _)| value)
+        .collect();
     if !alone.iter().all(|edtf| reads_as_itself(edtf, options)) {
         return None;
     }
@@ -1058,6 +1137,7 @@ pub fn observe_open(operand: &str, options: Options) -> Option<OpenObservation> 
                 input,
                 answer,
                 over_readings: answers,
+                settled: settled(template.meaning, &values, qualifier),
             })
         })
         .collect();
@@ -1087,9 +1167,13 @@ fn together(answers: &[Answer]) -> Answer {
 /// century~" is `18XX~` (N1), while "no later than early 19th century~" is
 /// `[..1829~]`.
 ///
+/// What the ends of the readings settle is held by itself, since a phrase is
+/// wrong over the text of a reading wherever it is wrong over the operand.
+///
 /// # Panics
 ///
-/// When a form gives anything else, or drops the operand's qualifier.
+/// When a form gives anything else, drops the operand's qualifier, or is not
+/// what the ends settle.
 pub fn check_open_composes(observation: &OpenObservation) {
     let marked = observation.qualifier != Qualifier::default();
     let compared = |answer: &Answer| match answer {
@@ -1115,6 +1199,15 @@ pub fn check_open_composes(observation: &OpenObservation) {
             "before/after drops the qualifier: {:?} gives {:?}",
             form.input,
             form.answer
+        );
+        assert!(
+            form.settled
+                .as_ref()
+                .is_none_or(|settled| form.answer == *settled),
+            "before/after does not take the end as written: {:?} gives {:?}, not {:?}",
+            form.input,
+            form.answer,
+            form.settled
         );
     }
 }
@@ -2193,6 +2286,7 @@ mod planted {
             input: String::from("1985 or later"),
             answer: read(&["[1985..]"]),
             over_readings: vec![read(&["[1985..]"])],
+            settled: None,
         }));
         let english = lang_for(Language::English);
         assert_eq!(
@@ -2216,6 +2310,7 @@ mod planted {
                 input: String::from("1985 or later"),
                 answer: read(&["[..1985]"]),
                 over_readings: vec![read(&["[1985..]"])],
+                settled: None,
             }],
         });
     }
@@ -2549,6 +2644,7 @@ mod planted {
             input: String::from("before 12/04/1985"),
             answer: read(&["[..1985-04-11]", "[..1985-12-03]"]),
             over_readings: vec![read(&["[..1985-04-11]"]), read(&["[..1985-12-03]"])],
+            settled: None,
         }));
         assert!(
             observation
@@ -2566,6 +2662,7 @@ mod planted {
             input: String::from("no earlier than from 1st century to 10's"),
             answer: read(&["[0000..]"]),
             over_readings: vec![read(&["[0000..]"])],
+            settled: None,
         }));
         for operand in [
             "1914",
@@ -2793,6 +2890,7 @@ mod planted {
             input: String::from("after the 90s"),
             answer: read(&["[Y10000..]"]),
             over_readings: vec![read(&["[Y10000..]"])],
+            settled: None,
         }));
         let shared = observe_shared_year("june", "the 90s", last).expect("one states a year");
         assert_eq!(
@@ -3082,6 +3180,7 @@ mod planted {
                 input: String::from("before x"),
                 answer: read(&["[..1913]"]),
                 over_readings: vec![read(&["[..1913]"]), read(&["[..1899]"])],
+                settled: None,
             }],
         });
     }
@@ -3098,6 +3197,7 @@ mod planted {
                 input: String::from("before x"),
                 answer: read(&["[..1913]", "[..1900]"]),
                 over_readings: vec![read(&["[..1913]"]), read(&["[..1899]"])],
+                settled: None,
             }],
         });
     }
@@ -3114,6 +3214,7 @@ mod planted {
                 input: String::from("no later than early 19th century~"),
                 answer: read(&[answer]),
                 over_readings: vec![read(&["[..1829]"])],
+                settled: None,
             }],
         }
     }
@@ -3160,6 +3261,7 @@ mod planted {
                 input: String::from("no later than 1914?/1918~"),
                 answer: read(&["[..1918]"]),
                 over_readings: vec![read(&["[..1918~]"])],
+                settled: None,
             }],
         });
     }
@@ -3249,6 +3351,7 @@ mod planted {
                 input: String::from("before x"),
                 answer: Answer::Refused(NoMatchReason::OutOfGrammar),
                 over_readings: vec![read(&["[..1913]"])],
+                settled: None,
             }],
         });
     }
@@ -3264,6 +3367,7 @@ mod planted {
                     read(&["[..1913]"]),
                     Answer::Refused(NoMatchReason::OutOfGrammar),
                 ],
+                settled: None,
             }],
         }
     }
@@ -3289,6 +3393,7 @@ mod planted {
                 input: String::from("after x"),
                 answer,
                 over_readings: vec![Answer::Refused(NoMatchReason::OutOfGrammar)],
+                settled: None,
             }],
         }
     }
@@ -3306,6 +3411,103 @@ mod planted {
         check_open_composes(&refused_open(read(&["[Y10000..]"])));
     }
 
+    /// A period row over `198X/1995`, held to the span's start as written.
+    fn period(answer: Answer) -> OpenObservation {
+        OpenObservation {
+            qualifier: Qualifier::default(),
+            forms: vec![OpenForm {
+                input: String::from("since 198X to 1995"),
+                answer: answer.clone(),
+                over_readings: vec![answer],
+                settled: Some(read(&["198X/.."])),
+            }],
+        }
+    }
+
+    #[test]
+    fn a_period_from_the_end_as_written_passes() {
+        check_open_composes(&period(read(&["198X/.."])));
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "before/after does not take the end as written: \"since 198X to 1995\" gives Read([\"1980/..\"]), not Some(Read([\"198X/..\"]))"
+    )]
+    fn a_period_from_a_day_of_the_end_fails() {
+        check_open_composes(&period(read(&["1980/.."])));
+    }
+
+    #[test]
+    fn the_ends_of_a_reading_are_those_of_its_one_date_or_span() {
+        for (edtf, expected) in [
+            ("198X", Some(["198X", "198X"])),
+            ("[198X]", Some(["198X", "198X"])),
+            ("XXXX/1900~", Some(["XXXX", "1900~"])),
+            ("{1914/1918}", Some(["1914", "1918"])),
+            ("1914..1918", Some(["1914", "1918"])),
+            ("[1914..1918]", Some(["1914", "1918"])),
+            ("1985-04-12T23:20:30", None),
+            ("1914/..", None),
+            ("../1914", None),
+            ("1914..", None),
+            ("[..1914]", None),
+            ("1914..1985-04-12T23:20:30", None),
+            ("1914..1918,1920..1921", None),
+            ("[1914,1918]", None),
+        ] {
+            let found = ends(&parsed(edtf)).map(|dates| dates.map(|date| date.to_string()));
+            assert_eq!(
+                found,
+                expected.map(|dates| dates.map(String::from)),
+                "{edtf:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_ends_settle_a_period_and_a_refusal() {
+        let approximate = Qualifier {
+            uncertain: false,
+            approximate: true,
+        };
+        let refused = Some(Answer::Refused(NoMatchReason::OutOfGrammar));
+        let unknown_start = [parsed("XXXX/1900?")];
+        let unknown_end = [parsed("198X/1995"), parsed("198X/XXXX-01")];
+        for (meaning, over_start, over_end) in [
+            (
+                Open::Since,
+                Some(read(&["XXXX~/.."])),
+                Some(read(&["198X~/.."])),
+            ),
+            (
+                Open::Until,
+                Some(read(&["../1900%"])),
+                Some(read(&["../1995~", "../XXXX-01~"])),
+            ),
+            (Open::Before, refused.clone(), None),
+            (Open::OnOrAfter, refused.clone(), None),
+            (Open::After, None, refused.clone()),
+            (Open::OnOrBefore, None, refused.clone()),
+        ] {
+            assert_eq!(
+                settled(meaning, &unknown_start, approximate),
+                over_start,
+                "{meaning:?}"
+            );
+            assert_eq!(
+                settled(meaning, &unknown_end, approximate),
+                over_end,
+                "{meaning:?}"
+            );
+            let no_operand = [parsed("1985"), parsed("[1667,1668]")];
+            assert_eq!(
+                settled(meaning, &no_operand, approximate),
+                refused,
+                "{meaning:?}"
+            );
+        }
+    }
+
     #[test]
     fn before_and_after_that_compose_pass() {
         check_open_composes(&OpenObservation {
@@ -3314,6 +3516,7 @@ mod planted {
                 input: String::from("before x"),
                 answer: read(&["[..1899]", "[..1799]"]),
                 over_readings: vec![read(&["[..1899]"]), read(&["[..1799]"])],
+                settled: None,
             }],
         });
     }
