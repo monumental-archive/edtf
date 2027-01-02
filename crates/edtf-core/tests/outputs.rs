@@ -24,7 +24,7 @@ use alloc::collections::BTreeSet;
 use core::{error::Error, slice};
 use std::path::Path;
 
-use edtf_core::{Bound, BoundDate, Edtf, ParseError, Relation, ValueError};
+use edtf_core::{Bound, BoundDate, Edtf, ParseError, Relation, ValueError, level};
 use record::{Generated, differences, repository, rewriting, write};
 use seeds::edtf_strings;
 use serde::Serialize;
@@ -107,7 +107,7 @@ fn output_lines<'input>(input: &'input str, value: &Edtf) -> [OutputLine<'input>
     let bounds = value.bounds();
     [
         ("canonical", Value::from(value.to_string())),
-        ("level", Value::from(value.level())),
+        ("level", Value::from(level(input))),
         ("min", Value::from(bound_text(bounds.earliest))),
         ("max", Value::from(bound_text(bounds.latest))),
     ]
@@ -213,7 +213,10 @@ impl PostgresDates {
         let conditions = [
             format!("edtf_valid({literal})"),
             format!("edtf_canonical({literal}) = {}", quoted(&value.to_string())),
-            format!("edtf_level({literal}) = {}", value.level()),
+            level(input).map_or_else(
+                || format!("edtf_level({literal}) IS NULL"),
+                |level| format!("edtf_level({literal}) = {level}"),
+            ),
             self.condition("edtf_min", &literal, bounds.earliest),
             self.condition("edtf_max", &literal, bounds.latest),
         ];

@@ -20,6 +20,10 @@
 //! assert_eq!(d.level(), 1);
 //! assert!(d.is_uncertain());
 //!
+//! // A text can be at a higher level than the value it denotes:
+//! assert_eq!(edtf_core::level("?1985"), Some(2));
+//! assert_eq!(Edtf::parse("?1985").unwrap().level(), 1); // `1985?`
+//!
 //! // Every expression maps to earliest/latest calendar-day bounds:
 //! let decade = Edtf::parse("156X").unwrap().bounds();
 //! assert_eq!(
@@ -96,9 +100,16 @@ pub fn is_valid(input: &str) -> bool {
     Edtf::parse(input).is_ok()
 }
 
-/// Parse `input` and return its minimum EDTF conformance level (0, 1 or 2),
-/// or `None` if it is not valid EDTF.
-#[must_use = "the parsed value is not kept: only its level, or that it has none, is returned"]
+/// The level of the text `input` (0, 1 or 2), or `None` if it is not valid
+/// EDTF: the highest level ISO 8601-2:2019 Annex A gives among the features
+/// the text uses, as written.
+///
+/// A system that supports this level reads the text. The value of the text
+/// can be at a lower level, that of its canonical form: [`Edtf::level`]
+/// answers for the value. The two differ where a text qualifies in parts
+/// what it could qualify as a whole: `?1985` is level 2, and its value, whose
+/// canonical form is `1985?`, level 1.
+#[must_use = "the parsed value is not kept: only the text's level, or that it has none, is returned"]
 pub fn level(input: &str) -> Option<u8> {
-    Edtf::parse(input).ok().map(|e| e.level())
+    parser::parse(input).ok().map(|read| read.level)
 }

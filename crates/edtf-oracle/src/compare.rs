@@ -2,14 +2,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The comparison of a parser with the reader: one pure check over what both
-//! answered, which every engine that draws texts drives.
+//! answer, which every engine that draws texts drives.
 
 use alloc::{format, string::String};
 
-/// What the parser and the reader answered for one text.
-///
-/// The reader's two answers are given, and not read here: a parser with known
-/// departures is compared with what they make of the reader's answer.
+use crate::read;
+
+/// What the parser answered for one text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_structs,
@@ -18,8 +17,6 @@ use alloc::{format, string::String};
 pub struct Observation<'text> {
     /// The text.
     pub text: &'text str,
-    /// The level of the text by the reader; `None` where it is refused.
-    pub expected: Option<u8>,
     /// What the parser answered; `None` where it refused the text.
     pub parsed: Option<Accepted>,
 }
@@ -37,9 +34,11 @@ pub struct Accepted {
     pub canonical: String,
     /// The parser's level of the value.
     pub value_level: u8,
-    /// The level of the canonical form by the reader; `None` where it is
-    /// refused.
-    pub expected_value_level: Option<u8>,
+}
+
+/// The level Annex A gives `text`; `None` where the reader refuses it.
+fn annex_level(text: &str) -> Option<u8> {
+    read(text).map(|reading| reading.level())
 }
 
 /// Compare the parser with the reader on one text: both accept it or both
@@ -51,7 +50,7 @@ pub struct Accepted {
 /// The first of those that does not hold, in words that name the text.
 pub fn compare(seen: &Observation<'_>) -> Result<(), String> {
     let text = seen.text;
-    let (level, accepted) = match (seen.expected, &seen.parsed) {
+    let (level, accepted) = match (annex_level(text), &seen.parsed) {
         (None, None) => return Ok(()),
         (Some(level), None) => {
             return Err(format!(
@@ -71,10 +70,11 @@ pub fn compare(seen: &Observation<'_>) -> Result<(), String> {
             accepted.level
         ));
     }
-    if Some(accepted.value_level) != accepted.expected_value_level {
+    let canonical_level = annex_level(&accepted.canonical);
+    if Some(accepted.value_level) != canonical_level {
         return Err(format!(
-            "the parser gives the value of {text:?} level {}, and Annex A gives its canonical form {:?} level {:?}",
-            accepted.value_level, accepted.canonical, accepted.expected_value_level
+            "the parser gives the value of {text:?} level {}, and Annex A gives its canonical form {:?} level {canonical_level:?}",
+            accepted.value_level, accepted.canonical
         ));
     }
     Ok(())

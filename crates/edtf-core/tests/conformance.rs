@@ -9,7 +9,7 @@
 pub mod corpus;
 
 use corpus::{cases, fixture, text};
-use edtf_core::Edtf;
+use edtf_core::{Edtf, level};
 
 /// The corpus this file checks, under `tests/fixtures`.
 const CORPUS: &str = "legacy/edtf-conformance-corpus.json";
@@ -21,8 +21,8 @@ fn corpus_valid_cases_parse_at_expected_level() {
         for case in cases(&corpus, section).expect("section is an array") {
             let edtf = text(case, "edtf").expect("edtf field");
             assert_eq!(
-                Edtf::parse(edtf).map(|parsed| parsed.level()),
-                Ok(want_level),
+                level(edtf),
+                Some(want_level),
                 "{edtf:?} should be valid at {section} ({})",
                 text(case, "note").unwrap_or("")
             );

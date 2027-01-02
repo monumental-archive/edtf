@@ -51,6 +51,8 @@ pub struct TextObservation {
     pub level: Option<u8>,
     /// `Edtf::level` of the parsed value, when the input is accepted.
     pub parsed_level: Option<u8>,
+    /// The free function `level` of the value's canonical form.
+    pub canonical_level: Option<u8>,
 }
 
 /// Observe the parser's entry points on `input`.
@@ -59,6 +61,10 @@ pub fn observe_text(input: &str) -> TextObservation {
     let parsed = Edtf::parse(input);
     let refusal = parsed.as_ref().err().map(ToString::to_string);
     let parsed_level = parsed.as_ref().ok().map(Edtf::level);
+    let canonical_level = parsed
+        .as_ref()
+        .ok()
+        .and_then(|value| crate::level(&value.to_string()));
     TextObservation {
         input: String::from(input),
         parsed,
@@ -66,11 +72,15 @@ pub fn observe_text(input: &str) -> TextObservation {
         refusal,
         level: crate::level(input),
         parsed_level,
+        canonical_level,
     }
 }
 
 /// The entry points agree: `FromStr` is `Edtf::parse`, a refusal says
-/// why, and the free `level` is the value's.
+/// why, and the free `level` answers for the texts `Edtf::parse` accepts.
+///
+/// The level of a text is never below that of its value, and the two are one
+/// for a value's canonical form.
 ///
 /// # Panics
 ///
@@ -88,8 +98,19 @@ pub fn check_text(seen: &TextObservation) {
         );
     }
     assert_eq!(
-        seen.level, seen.parsed_level,
-        "level({input:?}) disagrees with Edtf::level"
+        seen.level.is_some(),
+        seen.parsed.is_ok(),
+        "level and Edtf::parse disagree on whether {input:?} is EDTF"
+    );
+    assert!(
+        seen.level >= seen.parsed_level,
+        "{input:?} is a text of level {:?}, below its value's {:?}",
+        seen.level,
+        seen.parsed_level
+    );
+    assert_eq!(
+        seen.canonical_level, seen.parsed_level,
+        "the canonical form of {input:?} is not at its value's level"
     );
 }
 
@@ -950,6 +971,7 @@ mod planted {
             "1985/",
             "{1985,1990..1991}",
             "[..1985]",
+            "?1985",
         ] {
             check_text(&observe_text(text));
             check_value(&value(text));
@@ -983,10 +1005,27 @@ mod planted {
     }
 
     #[test]
-    #[should_panic(expected = "disagrees with Edtf::level")]
-    fn text_level_must_agree() {
-        let mut seen = observe_text("1985");
-        seen.level = Some(1);
+    #[should_panic(expected = "disagree on whether \"nope\" is EDTF")]
+    fn text_level_must_be_of_a_text_that_is_read() {
+        let mut seen = observe_text("nope");
+        seen.level = Some(0);
+        check_text(&seen);
+    }
+
+    #[test]
+    #[should_panic(expected = "is a text of level Some(0), below its value's Some(1)")]
+    fn text_level_must_not_be_below_its_values() {
+        let mut seen = observe_text("1985?");
+        seen.level = Some(0);
+        check_text(&seen);
+    }
+
+    #[test]
+    #[should_panic(expected = "the canonical form of \"1985?\" is not at its value's level")]
+    fn text_level_of_a_canonical_form_must_be_its_values() {
+        let mut seen = observe_text("1985?");
+        seen.level = Some(2);
+        seen.canonical_level = Some(2);
         check_text(&seen);
     }
 

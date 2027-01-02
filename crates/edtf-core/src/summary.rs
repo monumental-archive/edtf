@@ -26,7 +26,10 @@ use crate::{Bound, Date, Edtf, Precision};
 pub struct Summary {
     /// The canonical (spec-preferred) rendering of the value.
     pub canonical: String,
-    /// Minimum EDTF conformance level (0, 1 or 2).
+    /// The level of the value (0, 1 or 2), which is that of `canonical`. The
+    /// text it was read from can be at a higher one: [`level`] answers that.
+    ///
+    /// [`level`]: crate::level
     pub level: u8,
     /// `"date" | "datetime" | "interval" | "set" | "range"`.
     pub kind: &'static str,

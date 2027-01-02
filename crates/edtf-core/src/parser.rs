@@ -10,16 +10,50 @@
 //! Every error carries the byte offset (into the original input) where the
 //! problem was detected; sub-parsers receive a `base` offset so positions
 //! stay absolute inside intervals, sets and date-times.
+//!
+//! A text has a level of its own, the highest that Annex A gives among the
+//! features it uses. Two spellings of one value can differ in it, so it is
+//! reported beside the value ([`Read`]), which does not keep how it was
+//! written.
 
 use alloc::vec::Vec;
 
 use crate::types::{
     Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, ParseError, Qualifier, Range,
     RangeItem, RangeSpan, Set, SetElement, SetKind, Time, TimeShift, ValueError, Year, YearKind,
+    date_level, endpoint_level,
 };
 
+/// What was read of a text: the level of the text, and the value.
+pub(crate) struct Read<T> {
+    /// The highest level among the features the text uses, as written.
+    pub level: u8,
+    /// The value the text denotes.
+    pub value: T,
+}
+
+impl<T> Read<T> {
+    /// The value in `form`, which adds no feature to the text.
+    fn map<U>(self, form: fn(T) -> U) -> Read<U> {
+        Read {
+            level: self.level,
+            value: form(self.value),
+        }
+    }
+}
+
+impl From<Edtf> for Read<Edtf> {
+    /// A value whose every spelling is at its own level.
+    fn from(value: Edtf) -> Self {
+        Self {
+            level: value.level(),
+            value,
+        }
+    }
+}
+
 /// Parse a whole EDTF expression, or report where it stopped being one.
-pub(crate) fn parse(input: &str) -> Result<Edtf, ParseError> {
+pub(crate) fn parse(input: &str) -> Result<Read<Edtf>, ParseError> {
     if input.is_empty() {
         return Err(err(0, "empty input"));
     }
@@ -31,15 +65,15 @@ pub(crate) fn parse(input: &str) -> Result<Edtf, ParseError> {
         ));
     }
     if matches!(input.as_bytes(), [b'{' | b'[', ..]) {
-        parse_set(input)
+        parse_set(input).map(Read::from)
     } else if let Some((start, end)) = input.split_once('/') {
-        parse_interval(input, start, end).map(Edtf::Interval)
+        parse_interval(input, start, end).map(|read| read.map(Edtf::Interval))
     } else if let Some((date, time)) = input.split_once('T') {
-        parse_datetime(input, date, time).map(Edtf::DateTime)
+        parse_datetime(input, date, time).map(|value| Read::from(Edtf::DateTime(value)))
     } else if input.contains("..") {
-        parse_range(input)
+        parse_range(input).map(Read::from)
     } else {
-        parse_date_at(input, 0).map(Edtf::Date)
+        read_date(input, 0).map(|read| read.map(Edtf::Date))
     }
 }
 
@@ -195,8 +229,14 @@ impl<'input> Cur<'input> {
 
 // ---------------------------------------------------------------- dates
 
-/// Parse a date whose first byte sits at `base` in the original input.
+/// Parse a date of a set or of range notation, which are level 2 however
+/// their dates are written.
 fn parse_date_at(s: &str, base: usize) -> Result<Date, ParseError> {
+    read_date(s, base).map(|read| read.value)
+}
+
+/// Read a date whose first byte sits at `base` in the original input.
+fn read_date(s: &str, base: usize) -> Result<Read<Date>, ParseError> {
     // Every caller (dispatcher, interval endpoints, list elements) rejects
     // empty slices with its own message first; a graceful error beats a
     // misleading one if that invariant ever breaks.
@@ -205,11 +245,11 @@ fn parse_date_at(s: &str, base: usize) -> Result<Date, ParseError> {
     }
     let mut c = Cur::new(s, base);
     if c.eat(b'Y') {
-        return parse_prefixed_year(c);
+        return parse_prefixed_year(c).map(|date| as_written(date, &[]));
     }
 
     // Year: optional individual qualifier, optional '-', exactly four digit/X.
-    let mut year_qual = c.take_qualifier();
+    let year_own = c.take_qualifier();
     let sign_off = c.pos();
     let negative = c.eat(b'-');
     let year_off = c.pos();
@@ -222,7 +262,9 @@ fn parse_date_at(s: &str, base: usize) -> Result<Date, ParseError> {
     c.take_significant_digits(&mut year)?;
 
     // Optional trailing qualifier (group: year, or complete if year-only).
-    year_qual.merge(c.take_qualifier());
+    let year_group = c.take_qualifier();
+    let mut year_qual = year_own;
+    year_qual.merge(year_group);
 
     if c.eof() {
         return finish_date(
@@ -231,7 +273,8 @@ fn parse_date_at(s: &str, base: usize) -> Result<Date, ParseError> {
             None,
             year_off,
             year_off,
-        );
+        )
+        .map(|date| as_written(date, &[year_own]));
     }
     if year.significant_digits().is_some() {
         return Err(c.fail(ValueError::SIGNIFICANT_YEAR_ONLY));
@@ -241,11 +284,12 @@ fn parse_date_at(s: &str, base: usize) -> Result<Date, ParseError> {
     }
 
     // Month.
-    let mut month_qual = c.take_qualifier();
+    let month_own = c.take_qualifier();
     let month_off = c.pos();
     let month_digits = c.take_masked("month must be two digits (or X)")?;
     // Group qualification: applies to this component and everything left.
     let month_group = c.take_qualifier();
+    let mut month_qual = month_own;
     month_qual.merge(month_group);
     year_qual.merge(month_group);
 
@@ -257,18 +301,20 @@ fn parse_date_at(s: &str, base: usize) -> Result<Date, ParseError> {
             None,
             month_off,
             month_off,
-        );
+        )
+        .map(|date| as_written(date, &[year_own, year_group, month_own]));
     }
     if !c.eat(b'-') {
         return Err(c.fail("expected '-' before day"));
     }
 
     // Day.
-    let mut day_qual = c.take_qualifier();
+    let day_own = c.take_qualifier();
     let day_off = c.pos();
     let day_digits = c.take_masked("day must be two digits (or X)")?;
     // Trailing qualifier after the last component = complete qualification.
     let complete = c.take_qualifier();
+    let mut day_qual = day_own;
     day_qual.merge(complete);
     month_qual.merge(complete);
     year_qual.merge(complete);
@@ -282,6 +328,25 @@ fn parse_date_at(s: &str, base: usize) -> Result<Date, ParseError> {
         month_off,
         day_off,
     )
+    .map(|date| {
+        let in_parts = [year_own, year_group, month_own, month_group, day_own];
+        as_written(date, &in_parts)
+    })
+}
+
+/// A date and the level of its text, whose qualifiers of a part of the date
+/// are `in_parts`: every one but the last, when that stands at the right end.
+///
+/// Group and individual qualification are level 2 (ISO 8601-2 §8.4.4, §8.4.5;
+/// Annex A.6.6), also where they say what complete qualification can. Every
+/// other feature of the text is one of the value.
+fn as_written(date: Date, in_parts: &[Qualifier]) -> Read<Date> {
+    let level = if in_parts.iter().any(|q| q.is_qualified()) {
+        2
+    } else {
+        date_level(&date)
+    };
+    Read { level, value: date }
 }
 
 /// The parser's error for a constructor's `e`, at `offset`.
@@ -485,8 +550,13 @@ fn parse_shift(mut c: Cur<'_>) -> Result<TimeShift, ParseError> {
 
 // ---------------------------------------------------------------- intervals
 
-/// Parse an interval of `whole` from the parts beside its first `/`.
-fn parse_interval(whole: &str, start_str: &str, end_str: &str) -> Result<Interval, ParseError> {
+/// Parse an interval of `whole` from the parts beside its first `/`. Its text
+/// is at the higher level of its two ends' (D16).
+fn parse_interval(
+    whole: &str,
+    start_str: &str,
+    end_str: &str,
+) -> Result<Read<Interval>, ParseError> {
     if let Some(extra) = end_str.matches('/').next() {
         return Err(err(
             offset_in(whole, extra),
@@ -495,27 +565,41 @@ fn parse_interval(whole: &str, start_str: &str, end_str: &str) -> Result<Interva
     }
     let start = parse_endpoint(whole, start_str, true)?;
     let end = parse_endpoint(whole, end_str, false)?;
-    Interval::new(start, end).map_err(|e| {
+    let value = Interval::new(start.value, end.value).map_err(|e| {
         let misordered = e.message() == ValueError::INTERVAL_ORDER;
         let refused = if misordered { end_str } else { start_str };
         at(e, offset_in(whole, refused))
+    })?;
+    Ok(Read {
+        level: start.level.max(end.level),
+        value,
     })
 }
 
 /// Parse one endpoint of the interval `whole`. A `..` on the wrong side is
 /// refused here, at its text, before the date beside it is read.
-fn parse_endpoint(whole: &str, s: &str, is_start: bool) -> Result<IntervalEndpoint, ParseError> {
+fn parse_endpoint(
+    whole: &str,
+    s: &str,
+    is_start: bool,
+) -> Result<Read<IntervalEndpoint>, ParseError> {
+    // An end is at the level of its date's text, or of its own form if higher.
+    let end = |value: IntervalEndpoint, date_text: u8| Read {
+        level: endpoint_level(&value).max(date_text),
+        value,
+    };
     if s.is_empty() {
-        return Ok(IntervalEndpoint::Unknown);
+        return Ok(end(IntervalEndpoint::Unknown, 0));
     }
     if s == ".." {
-        return Ok(IntervalEndpoint::Open);
+        return Ok(end(IntervalEndpoint::Open, 0));
     }
     if let Some(date) = s.strip_prefix("..") {
         if !is_start {
             return Err(err(offset_in(whole, s), ValueError::END_ON_OR_BEFORE));
         }
-        return parse_date_at(date, offset_in(whole, date)).map(IntervalEndpoint::OnOrBefore);
+        return read_date(date, offset_in(whole, date))
+            .map(|read| end(IntervalEndpoint::OnOrBefore(read.value), read.level));
     }
     if let Some(date) = s.strip_suffix("..") {
         let base = offset_in(whole, date);
@@ -523,9 +607,11 @@ fn parse_endpoint(whole: &str, s: &str, is_start: bool) -> Result<IntervalEndpoi
             let dots = base.saturating_add(date.len());
             return Err(err(dots, ValueError::START_ON_OR_AFTER));
         }
-        return parse_date_at(date, base).map(IntervalEndpoint::OnOrAfter);
+        return read_date(date, base)
+            .map(|read| end(IntervalEndpoint::OnOrAfter(read.value), read.level));
     }
-    parse_date_at(s, offset_in(whole, s)).map(IntervalEndpoint::Date)
+    read_date(s, offset_in(whole, s))
+        .map(|read| end(IntervalEndpoint::Date(read.value), read.level))
 }
 
 // ---------------------------------------------------------------- sets
@@ -592,7 +678,7 @@ fn parse_list<T>(
 /// alone.
 fn parse_set_element(whole: &str, element: &str) -> Result<SetElement, ParseError> {
     if let Some((start, end)) = element.split_once('/') {
-        parse_interval(whole, start, end).map(SetElement::Interval)
+        parse_interval(whole, start, end).map(|read| SetElement::Interval(read.value))
     } else if let Some(item) = parse_range_item(whole, element)? {
         Ok(SetElement::Range(item))
     } else if let Some((date, time)) = element.split_once('T') {
@@ -697,7 +783,7 @@ mod tests {
 
     /// Assert `input` fails with exactly this message at exactly this offset.
     fn assert_err(input: &str, message: &str, offset: usize) {
-        let e = parse(input).expect_err(input);
+        let e = Edtf::parse(input).expect_err(input);
         assert_eq!((e.message, e.offset), (message, offset), "{input:?}");
     }
 
@@ -753,7 +839,7 @@ mod tests {
     fn masked_digits_admit_only_matching_completions() {
         assert_err("1985-X4-31", ValueError::DAY_RANGE, 8);
         assert_err("XXX1-02-29", ValueError::DAY_RANGE, 8);
-        parse("XXX4-02-29").expect("a year ending in 4 can be leap");
+        Edtf::parse("XXX4-02-29").expect("a year ending in 4 can be leap");
     }
 
     /// A masked month matches a calendar month (D14) for any ones digit, and
@@ -762,7 +848,7 @@ mod tests {
     fn a_masked_month_needs_a_calendar_tens_digit() {
         for month in ["0X", "1X", "X0", "X9", "XX"] {
             let input = ["1985-", month].concat();
-            parse(&input).expect(&input);
+            Edtf::parse(&input).expect(&input);
         }
         assert_err("1985-2X", ValueError::MONTH_MASK, 5);
         assert_err("1985-9X", ValueError::MONTH_MASK, 5);
@@ -847,7 +933,7 @@ mod tests {
     /// before the start is out of order.
     #[test]
     fn a_one_day_interval_is_in_order() {
-        parse("1985-01-01/1985-01-01").expect("one day is in order");
+        Edtf::parse("1985-01-01/1985-01-01").expect("one day is in order");
     }
 
     /// `{}` is a terminated set with nothing in it, not an unterminated one.

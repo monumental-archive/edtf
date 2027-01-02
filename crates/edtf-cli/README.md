@@ -4,8 +4,10 @@ Command-line EDTF (ISO 8601-2:2019 Annex A) toolbox over `edtf-core`:
 
 - `validate` — parse/validate expressions, with positioned errors.
 - `canonical` — spec-preferred rendering.
-- `level` — minimum conformance level (0/1/2).
-- `info` — JSON summary of each input (kind, precision, bounds, flags).
+- `level` — conformance level (0/1/2) of each text as given: `?1985` is 2,
+  and its canonical form `1985?` is 1. `validate` prints the same level.
+- `info` — JSON summary of each input (kind, precision, bounds, flags). Its
+  `level` is that of the value's canonical form.
 - `relation` — three-valued temporal relations between two expressions.
 - `from-julian` — proleptic Julian (Old Style) → Gregorian EDTF via
   `edtf-calendars`; a result EDTF cannot spell is refused.

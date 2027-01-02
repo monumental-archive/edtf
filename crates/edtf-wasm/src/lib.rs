@@ -6,7 +6,7 @@
 //!
 //! Exported API (JS names):
 //! - `isValid(input)` → `boolean`
-//! - `level(input)` → `0 | 1 | 2 | -1` (-1 = invalid)
+//! - `level(input)` → `0 | 1 | 2 | -1` (-1 = invalid), of the text given
 //! - `canonical(input)` → `string | undefined` (spec-preferred form)
 //! - `parse(input)` → JSON string of a [`Summary`] or `undefined`
 //! - `relation(a, b)` → JSON string of a [`RelationSummary`] or `undefined`
@@ -190,7 +190,11 @@ pub fn is_valid(input: &str) -> bool {
     edtf_core::is_valid(input)
 }
 
-/// Minimum conformance level of `input`: 0, 1 or 2; -1 if invalid.
+/// The conformance level of the text `input`: 0, 1 or 2; -1 if invalid.
+///
+/// It is the highest level among the features the text uses, as written. The
+/// `level` that `parse` prints is of the value, which is that of its
+/// canonical form: `?1985` is level 2, and its value, `1985?`, level 1.
 #[wasm_bindgen]
 #[must_use = "an input that is not EDTF is told by the `-1` alone"]
 pub fn level(input: &str) -> i32 {
@@ -444,6 +448,9 @@ mod tests {
         assert_eq!(level("1985"), 0_i32);
         assert_eq!(level("1985~"), 1_i32);
         assert_eq!(level("2004-06~-11"), 2_i32);
+        // The level is of the text, and the summary's of its value.
+        assert_eq!(level("?1985"), 2_i32);
+        assert_eq!(summarize("?1985").map(|summary| summary.level), Some(1));
         assert!(!is_valid("1985-02-30"));
         assert!(!is_valid("junk"));
     }
@@ -484,7 +491,7 @@ mod tests {
             let summary = summarize(field(&line, "input")).expect("valid EDTF");
             let out = match field(&line, "fn") {
                 "canonical" => Some(Value::from(summary.canonical)),
-                "level" => Some(Value::from(summary.level)),
+                "level" => Some(Value::from(level(field(&line, "input")))),
                 "min" => Some(Value::from(summary.earliest)),
                 "max" => Some(Value::from(summary.latest)),
                 // A function this test does not read agrees with no line, one

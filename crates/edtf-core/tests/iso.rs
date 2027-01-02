@@ -9,22 +9,21 @@
 
 #[path = "support/corpus.rs"]
 pub mod corpus;
-#[path = "support/departures.rs"]
-pub mod departures;
+#[path = "support/observation.rs"]
+pub mod observation;
 
 use corpus::{cases, fixture, text};
-use departures::{DEPARTURES, observe};
 use edtf_oracle::{Rule, characters, compare, rules, write};
+use observation::observe;
 use proptest::{collection::vec, prelude::*, sample::select, test_runner::TestCaseResult};
 
-/// The parser and the reader agree on `drawn`, save where the parser is
-/// known to depart.
+/// The parser and the reader agree on `drawn`.
 ///
 /// # Errors
 ///
 /// What they disagree on.
 fn agree(drawn: &str) -> TestCaseResult {
-    compare(&observe(drawn, &DEPARTURES)).map_err(TestCaseError::fail)
+    compare(&observe(drawn)).map_err(TestCaseError::fail)
 }
 
 /// A rule of the reader, and the choices that write a text with it.
@@ -90,26 +89,7 @@ fn parser_and_reader_agree_on_every_example() {
     for list in ["examples", "excluded"] {
         for case in cases(&examples, list).expect("the fixture has the list") {
             let example = text(case, "edtf").expect("edtf field");
-            assert_eq!(compare(&observe(example, &DEPARTURES)), Ok(()), "{list}");
+            assert_eq!(compare(&observe(example)), Ok(()), "{list}");
         }
-    }
-}
-
-/// An entry says what the parser answers today, and goes when that is what
-/// the standard says: its witness is compared without any entry, where the
-/// two disagree, and with its own alone, where they agree.
-#[test]
-fn every_departure_still_departs() {
-    for departure in DEPARTURES {
-        let (witness, issue) = (departure.witness, departure.issue);
-        assert!(
-            compare(&observe(witness, &[])).is_err(),
-            "the parser and the reader agree on {witness:?}: take the entry of {issue} out"
-        );
-        assert_eq!(
-            compare(&observe(witness, &[departure])),
-            Ok(()),
-            "the entry of {issue} does not say what the parser answers for {witness:?}"
-        );
     }
 }

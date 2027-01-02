@@ -32,7 +32,7 @@ that is valid in your application is valid in your database — always:
 | **`edtf-core`** | The implementation. `#![no_std]`, zero runtime dependencies. Parsing, validation, level classification, calendar bounds, three-valued temporal relations, value enumeration, canonical formatting, positioned errors. Validating constructors: a value that exists is valid. Optional `serde` feature (a value is its canonical string). |
 | **`edtf-normalize`** | Deterministic prose-date → EDTF normalizer at the human input boundary: `"1980s"` → `198X`, `"circa 1920"` → `1920~`, `"около 1920 г."` → `1920~`. Honest ambiguity (`"12/04/1985"` returns both readings, never a guess), every output valid canonical EDTF by construction. English and Russian pattern tables; `no_std` + `alloc`, no third-party dependencies (only `edtf-core`). Optional `serde` feature (a result's summary as JSON). |
 | **`edtf-calendars`** | Proleptic Julian (Old Style) → Gregorian conversion at the ingest boundary: day precision converts exactly, year/month precision returns an honest EDTF interval, and a result EDTF cannot spell is refused. `#![no_std]`, no third-party dependencies (only `edtf-core`). |
-| **`edtf-wasm`** | WebAssembly bindings for JavaScript: `isValid`, `level`, `canonical`, `parse` (JSON summary), `relation`, and `normalize` (prose → EDTF via `edtf-normalize`). |
+| **`edtf-wasm`** | WebAssembly bindings for JavaScript: `isValid`, `level` (of the text given), `canonical`, `parse` (JSON summary), `relation`, and `normalize` (prose → EDTF via `edtf-normalize`). |
 | **`edtf-postgres`** | Postgres extension (via [pgrx], Postgres 15–19): `edtf_valid()`, `edtf_level()`, `edtf_canonical()`, `edtf_min()`, `edtf_max()`, `edtf_relation()` as SQL functions. Invalid input answers false from `edtf_valid()` and NULL from the rest. It needs a database whose encoding is UTF-8, because the functions read text as UTF-8: `CREATE EXTENSION` and `ALTER EXTENSION … UPDATE` refuse any other. |
 | **`edtf-cli`** | The `edtf` command-line tool: `validate` / `canonical` / `level` / `info` over arguments, stdin or both, `normalize` (prose → EDTF via `edtf-normalize`, as JSON), plus `relation` (three-valued comparison of two expressions) and `from-julian` (Old Style → Gregorian EDTF). Installable anywhere via `cargo install edtf-cli` (or pin it with mise: `"cargo:edtf-cli"`). |
 
@@ -80,6 +80,11 @@ gets a documented note.
   25–41, sets (`{…}`/`[…]`), `..` ranges inside them and on their own
   (`..1984`, `1984..`, `1670..1673`), group and individual
   qualification, unspecified digits anywhere, `..`-bounded interval endpoints.
+- **The level of a text, and of a value**: `level` answers for the text given,
+  by the features it uses as written, on every surface. `?1985` qualifies the
+  year alone, so it is level 2. Its value is level 1, the level of its
+  canonical form `1985?`: that is what `Edtf::level` answers in Rust, and the
+  `level` that `edtf info` and the wasm `parse` print.
 - **Real calendar validation**: `1985-02-30` is rejected; `2000-02-29` is
   accepted and `1900-02-29` is not; `1985-02-3X` is rejected because no
   February day starts with 3; `X900-02-29` is rejected because no year ending
@@ -313,9 +318,7 @@ held to ISO's own examples (`tests/fixtures/iso`): every one in Annex A and in
 the clauses it cites, with its level, and those the profile leaves out. The
 two must agree on whether a text is EDTF and at what level, on those examples,
 on texts the reader writes from each rule, on edits of them and on any text at
-all. Where the parser is known to depart from the standard,
-`crates/edtf-core/tests/support/departures.rs` lists it, and a test is red on
-an entry that no longer departs.
+all.
 
 The test suite also includes a 63-case conformance corpus, every example
 from the Library of Congress EDTF specification page as an interop cross-check

@@ -1211,12 +1211,17 @@ impl Edtf {
     /// [`ParseError`] with a byte offset and message pointing at the first
     /// place the input stops being valid EDTF.
     pub fn parse(input: &str) -> Result<Self, ParseError> {
-        parser::parse(input)
+        parser::parse(input).map(|read| read.value)
     }
 
-    /// The minimum EDTF conformance level (0, 1 or 2) able to express this
-    /// value. Semantically equivalent spellings classify identically: e.g.
-    /// `?1985-?04-?12` reports level 1 because `1985-04-12?` means the same.
+    /// The level of this value (0, 1 or 2): the EDTF conformance level of its
+    /// canonical form, which is the lowest able to express it.
+    ///
+    /// A text can be at a higher level than its value, and [`level`] answers
+    /// for a text. `?1985-?04-?12` is a level 2 text, and its value is at
+    /// level 1, because `1985-04-12?` means the same.
+    ///
+    /// [`level`]: crate::level
     #[must_use = "this only works out the level, and has no other effect"]
     pub fn level(&self) -> u8 {
         match self {
@@ -1278,12 +1283,12 @@ fn interval_level(iv: &Interval) -> u8 {
     endpoint_level(&iv.start).max(endpoint_level(&iv.end))
 }
 
-/// The conformance level one end of an interval requires.
+/// The conformance level one end of an interval requires, as a value.
 ///
 /// A date is at its own level in an interval as it is alone: clause 10.3.2,
 /// which Annex A.5.6 lists at level 1, lets an end use what clauses 4.5
 /// (qualification) and 4.6 (unspecified digits) specify.
-fn endpoint_level(endpoint: &IntervalEndpoint) -> u8 {
+pub(crate) fn endpoint_level(endpoint: &IntervalEndpoint) -> u8 {
     match endpoint {
         IntervalEndpoint::Date(d) => date_level(d),
         // Clause 10.2, listed in Annex A.5.6.
@@ -1293,8 +1298,9 @@ fn endpoint_level(endpoint: &IntervalEndpoint) -> u8 {
     }
 }
 
-/// The conformance level a date requires: the highest among its features'.
-fn date_level(d: &Date) -> u8 {
+/// The conformance level a date requires, as a value: the highest among its
+/// features'.
+pub(crate) fn date_level(d: &Date) -> u8 {
     let year = match d.year.kind {
         YearKind::Standard {
             negative,

@@ -451,6 +451,14 @@ proptest! {
         check_value(&observe_value(&value, VALUES_CAP));
     }
 
+    /// Every generated value's canonical form keeps the text rule, so the
+    /// level of that text is the value's.
+    #[test]
+    fn every_canonical_form_keeps_the_text_rule(built in edtf()) {
+        let value = built.expect("the generator builds valid values");
+        check_text(&observe_text(&value.to_string()));
+    }
+
     /// Every pair of generated values relates soundly.
     #[test]
     fn every_pair_relates_soundly(left in edtf(), right in edtf()) {

@@ -11,7 +11,7 @@
 pub mod corpus;
 
 use corpus::{cases, fixture, text};
-use edtf_core::Edtf;
+use edtf_core::{Edtf, level};
 
 /// The corpus this file checks, under `tests/fixtures`.
 const CORPUS: &str = "loc/loc-edtf-examples.json";
@@ -30,8 +30,8 @@ fn loc_examples_parse_at_their_level_and_round_trip() {
 
         let parsed = Edtf::parse(edtf);
         assert_eq!(
-            parsed.as_ref().map(|value| u64::from(value.level())),
-            Ok(want),
+            level(edtf).map(u64::from),
+            Some(want),
             "wrong level for LoC example {edtf:?} ({feature})"
         );
         let reparsed = parsed

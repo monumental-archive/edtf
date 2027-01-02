@@ -8,7 +8,8 @@ Annex A** — covering conformance **levels 0, 1 and 2 in full**.
 - Parsing and validation with positioned errors — `1985-02-30` is rejected,
   `2000-02-29` is accepted and `1900-02-29` is not, `1985-02-3X` is rejected
   because no February day starts with 3.
-- Level classification (minimum conformance level of an expression).
+- Level classification: `level` answers for a text as written, `Edtf::level`
+  for a value, by its canonical form. `?1985` is level 2, and its value level 1.
 - Calendar bounds: every expression maps to earliest/latest calendar days
   (`156X` → 1560-01-01…1569-12-31), the primitive for range queries.
 - Three-valued temporal relations under uncertainty — is `1985~` before
