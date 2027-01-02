@@ -1970,6 +1970,12 @@ fn a_long_input_is_read_in_bounded_time() {
         matches!(&listed, Ok(Outcome::Normalized(n)) if n.edtf == set),
         "got {listed:?}"
     );
+    let parted = answer_in_time(format!("{} or 5096", years.join(", ")));
+    let longer = format!("[{},5096]", years.join(","));
+    assert!(
+        matches!(&parted, Ok(Outcome::Normalized(n)) if n.edtf == longer),
+        "got {parted:?}"
+    );
     assert_eq!(answer_in_time(years.join(" - ")), out_of_grammar);
     // A before/after phrase opens a date or a range, never another phrase.
     let nested = format!("{}1900", "before ".repeat(6_000));

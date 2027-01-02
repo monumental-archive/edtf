@@ -583,6 +583,19 @@ fn phrase() -> impl Strategy<Value = (Options, String)> {
     })
 }
 
+/// Options and the items of a list of three or four: whole dates and periods,
+/// or items that write something once for all of them.
+fn parted_items() -> impl Strategy<Value = (Options, Vec<String>)> {
+    let once = |items: Vec<SharedItem>| items.into_iter().map(|item| item.once).collect();
+    prop_oneof![
+        3 => any_options().prop_flat_map(|options| {
+            (Just(options), vec(atom_or_edtf(options), 3..=4))
+        }),
+        1 => shared_items().prop_map(move |(options, items)| (options, once(items))),
+        1 => shared_days().prop_map(move |(options, items, _)| (options, once(items))),
+    ]
+}
+
 /// Options and two lists of dates and periods in their language.
 ///
 /// Most dates state one of two years or none, so stated years agree in some
@@ -1685,6 +1698,13 @@ proptest! {
     #[test]
     fn a_symbol_in_round_brackets_is_the_bare_one((options, input) in phrase()) {
         check_bracketed_symbol(&observe_bracketed_symbol(&input, options));
+    }
+
+    #[test]
+    fn a_comma_parts_a_list_as_its_word_does((options, items) in parted_items()) {
+        if let Some(observed) = observe_parted(&items, options) {
+            check_parted(&observed);
+        }
     }
 
     #[test]

@@ -48,7 +48,7 @@
 //! 12. An era belongs to the year of any date: each date form with an era
 //!     is that form's date in the year the era gives ([`check_era`], N3).
 //! 13. A hyphen that touches a year is its minus sign beside what it is as a
-//!     range separator: after a date's other words it gives the date in the
+//!     range separator, which it is not after a comma: after a date's other words it gives the date in the
 //!     negative year and the range, and before them that date alone
 //!     ([`check_signed_year`], N4).
 //! 14. A winter or a summer of two adjacent years, or the one of a hemisphere
@@ -92,6 +92,10 @@
 //!     `X` for each, wherever a year is read, and, where it has three known
 //!     digits, then as that year left open ([`check_phrase`] over
 //!     [`observe_hyphenated_year`], N2).
+//! 24. A comma or a semicolon parts the items of a list as its word does: with
+//!     the word before the last item alone the text is the list with the word
+//!     between every two, and with no word it is that list for "or", then for
+//!     "and" ([`check_parted`], N14).
 
 use core::iter;
 
@@ -1172,7 +1176,8 @@ enum Level {
     Range,
     /// A before/after phrase.
     Open,
-    /// An "or" word. An "and" that joins a list is told by [`lists_members`].
+    /// An "or" word, or a semicolon. An "and" that joins a list is told by
+    /// [`lists_members`], and a comma that parts one by [`parts_at_commas`].
     Alternative,
 }
 
@@ -1204,7 +1209,7 @@ fn level(word: &[Token<'_>], lang: &Lang) -> Option<Level> {
         Some(Level::Open)
     } else {
         let alternative = lang.or_words.iter().any(|&or| holds(&[or], Stops::Kept));
-        alternative.then_some(Level::Alternative)
+        (alternative || word.iter().any(Token::is_semicolon)).then_some(Level::Alternative)
     }
 }
 
@@ -1214,11 +1219,40 @@ fn lists_members(text: &str, lang: &Lang) -> bool {
     list_sides(&lex(text, lang), lang.and_words, lang).len() > 1
 }
 
+/// Whether `input` is outside the grammar, which an impossible date is not.
+fn is_unread(input: &str, options: Options) -> bool {
+    Answer::of(&normalize_with(input, options)) == Answer::Refused(NoMatchReason::OutOfGrammar)
+}
+
+/// Whether `text` is a list that only its commas part: it reads, and with a
+/// space for each of them it does not (N14). The comma before a clause about a
+/// date's parts is the clause's (N10).
+fn parts_at_commas(text: &str, options: Options) -> bool {
+    let tokens = lex(text, lang_for(options.language));
+    let mut spaced = String::new();
+    let mut before_clause = false;
+    for token in tokens.iter().rev() {
+        let parts = token.may_part() && !before_clause;
+        spaced.insert_str(0, if parts { " " } else { token.typed });
+        if !token.is_blank() {
+            before_clause = matches!(
+                token.kind,
+                Kind::Doubt {
+                    parts: _,
+                    qualifier: _
+                }
+            );
+        }
+    }
+    spaced != text && is_unread(&spaced, options) && !is_unread(text, options)
+}
+
 /// Whether every word of `part` binds more tightly than `template`, so that
 /// a form at that level takes it whole. An "and" that joins the members of a
-/// set binds as an "or" does.
-fn binds_within(part: &str, template: Level, lang: &Lang) -> bool {
-    if lists_members(part, lang) {
+/// set binds as an "or" does, and so does a comma that parts a list.
+fn binds_within(part: &str, template: Level, options: Options) -> bool {
+    let lang = lang_for(options.language);
+    if lists_members(part, lang) || parts_at_commas(part, options) {
         return false;
     }
     words(&lex(part, lang))
@@ -1354,7 +1388,7 @@ pub fn observe_range_forms(left: &str, right: &str, options: Options) -> Option<
     let lang = lang_for(options.language);
     [left, right]
         .into_iter()
-        .all(|side| binds_within(side, Level::Range, lang) && one_date(side, options).is_some())
+        .all(|side| binds_within(side, Level::Range, options) && one_date(side, options).is_some())
         .then(|| {
             let mut forms = whole_range_forms(left, right, lang);
             forms.retain(|text| !is_joined_date(text, options));
@@ -1608,7 +1642,7 @@ fn combinations(listed: &[String], orders: [Options; 2]) -> usize {
 #[must_use = "an observation asserts nothing until `check_phrase` is given it"]
 pub fn observe_open_end(start: &str, options: Options) -> Vec<PhraseObservation> {
     let lang = lang_for(options.language);
-    let date = one_date(start, options).filter(|_| binds_within(start, Level::Range, lang));
+    let date = one_date(start, options).filter(|_| binds_within(start, Level::Range, options));
     let value = date.and_then(|one| {
         Interval::new(IntervalEndpoint::Date(one), IntervalEndpoint::Open)
             .ok()
@@ -1880,7 +1914,7 @@ pub fn observe_open(operand: &str, options: Options) -> Option<Vec<OpenForm>> {
     let outcome = normalize_with(operand, options);
     let alone = Answer::of(&outcome).strings();
     if alone.is_empty()
-        || !binds_within(operand, Level::Open, lang)
+        || !binds_within(operand, Level::Open, options)
         || !alone.iter().all(|edtf| reads_as_itself(edtf, options))
     {
         return None;
@@ -2732,6 +2766,8 @@ pub struct SignedYearObservation {
     pub separated: Option<Answer>,
     /// "june -0500" or "-0500 june", with each hyphen of the repertoire.
     pub apart: Forms,
+    /// Whether a comma stands before the hyphen in those: "march 15, -0500".
+    pub after_comma: bool,
     /// "june-0500", with each hyphen.
     pub joined: Forms,
     /// "june– 0500", with each typographic dash, spaced on either side or
@@ -2771,6 +2807,7 @@ pub fn observe_signed_year(
         unsigned: read_dates(&form.with(&digits), options),
         separated: (!first).then(|| read(&after(" - "))),
         apart: observe_all(signed.into(), options),
+        after_comma: form.before.contains(','),
         joined: gaps(&HYPHENS, &[["", ""]]),
         dashed: gaps(&DASHES, &[["", ""], [" ", ""], ["", " "], [" ", " "]]),
     })
@@ -2778,8 +2815,8 @@ pub fn observe_signed_year(
 
 /// Rule 13: a hyphen that touches a year is its sign (N4).
 ///
-/// Written as a sign, it gives the sign's reading, then the separator's.
-/// Written as a joiner, it gives both where the separator has a reading, and
+/// Written as a sign, it gives the sign's reading, then the separator's, but
+/// after a comma, across which a separator joins nothing (N14). Written as a joiner, it gives both where the separator has a reading, and
 /// is refused where it has none. A typographic dash gives the separator's
 /// alone.
 ///
@@ -2790,15 +2827,15 @@ pub fn check_signed_year(observation: &SignedYearObservation) {
     // Each reading is one date, which starts with its year.
     let signs = observation.unsigned.clone().strings();
     let ranges = observation.separated.clone().map(Answer::strings);
-    let both = Answer::Read(
-        signs
-            .into_iter()
-            .map(|date| format!("-{date}"))
-            .chain(ranges.unwrap_or_default())
-            .collect(),
-    );
+    let signed: Vec<String> = signs.iter().map(|date| format!("-{date}")).collect();
+    let both = Answer::Read([signed.clone(), ranges.unwrap_or_default()].concat());
+    let apart = if observation.after_comma {
+        Answer::Read(signed)
+    } else {
+        both.clone()
+    };
     for (input, answer) in &observation.apart {
-        assert_eq!(*answer, both, "written as a sign: {input:?}");
+        assert_eq!(*answer, apart, "written as a sign: {input:?}");
     }
     if let Some(separated) = &observation.separated {
         let joined = match separated {
@@ -3271,7 +3308,7 @@ pub fn observe_solidus(
     let sides = [left, right];
     if !sides
         .into_iter()
-        .all(|side| binds_within(side, Level::Range, lang) && read(side) != refusal())
+        .all(|side| binds_within(side, Level::Range, options) && read(side) != refusal())
     {
         return None;
     }
@@ -3561,7 +3598,7 @@ pub fn observe_between(
             .filter(|template| meanings.contains(&template.meaning))
             .cycle();
         let template = sided.nth(row)?;
-        (binds_within(operand, Level::Open, lang) && template.keeps_tokens(operand, lang))
+        (binds_within(operand, Level::Open, options) && template.keeps_tokens(operand, lang))
             .then(|| template.parts(operand).concat())
     };
     let [low_row, high_row] = rows;
@@ -3632,7 +3669,8 @@ pub struct HyphenatedYear<'text> {
 ///
 /// They are the year alone, at each end of every range form with the year
 /// `other`, on each side of every "or" and "and", under every before/after
-/// phrase, and at the end of every date form of the language on the `day`th of
+/// phrase, twice in a list, and at the end of every date form of the language on
+/// the `day`th of
 /// a month ([`year_forms`]). A part after the year would end a range:
 /// "185- June" is 185 to its June.
 ///
@@ -3658,6 +3696,9 @@ pub fn observe_hyphenated_year(
             all.extend(or_forms(left, right, language));
             all.extend(and_forms(left, right, language));
         }
+        // One text reads the form one way.
+        all.extend(or_forms(written, written, language));
+        all.extend(and_forms(written, written, language));
         all.extend(open_forms(written, language));
         all
     };
@@ -3681,6 +3722,192 @@ pub fn observe_hyphenated_year(
             }
         })
         .collect()
+}
+
+// ---------------------------------------------------------------------------
+// 24. A comma or a semicolon parts the items of a list (N14)
+
+/// A list with its word between every two items, beside the texts where a comma
+/// or a semicolon stands for some or all of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PartedObservation {
+    /// What the list with its word between every two items gives.
+    pub joined: Answer,
+    /// Each text with a comma or a semicolon, read.
+    pub parted: Forms,
+}
+
+/// The texts between the commas of `item` that could part a list. The comma
+/// before a clause about a date's parts is the clause's (N10).
+fn cut_at_commas(item: &str, lang: &Lang) -> Vec<String> {
+    let mut texts = vec![String::new()];
+    for token in lex(item, lang) {
+        let is_clause = matches!(
+            token.kind,
+            Kind::Doubt {
+                parts: _,
+                qualifier: _
+            }
+        );
+        if token.may_part() {
+            texts.push(String::new());
+        } else if is_clause && texts.len() > 1 {
+            let clause = texts.pop().unwrap_or_default();
+            if let Some(date) = texts.last_mut() {
+                date.push_str(&format_args!(",{clause}{}", token.typed).to_string());
+            }
+        } else if let Some(text) = texts.last_mut() {
+            text.push_str(token.typed);
+        }
+    }
+    texts.iter().map(|text| String::from(text.trim())).collect()
+}
+
+/// Whether any texts between the commas of `items` and of their list read as one
+/// item that is none of them, alone or beside the others.
+fn may_run_together(items: &[String], options: Options) -> bool {
+    let lang = lang_for(options.language);
+    // The texts that the commas of every item leave, each with its item.
+    let pieces: Vec<(usize, String)> = (0..)
+        .zip(items)
+        .flat_map(|(at, item)| {
+            cut_at_commas(item, lang)
+                .into_iter()
+                .map(move |text| (at, text))
+        })
+        .collect();
+    let item_of = |at: usize| pieces.get(at).map(|piece| piece.0);
+    // Whether the pieces from one to another read as one item beside the others,
+    // those of an item that is not cut with their own comma.
+    let reads_as_one = |from: usize, to: usize| {
+        let is_cut = |item: usize| {
+            [from.checked_sub(1), to.checked_sub(1)]
+                .into_iter()
+                .flatten()
+                .any(|at| item_of(at) == Some(item) && item_of(at.saturating_add(1)) == Some(item))
+        };
+        lang.or_words.iter().any(|word| {
+            let mut previous = None;
+            let texts: Vec<String> = (0..)
+                .zip(&pieces)
+                .map(|(at, (item, text))| {
+                    let same = previous.replace(*item) == Some(*item);
+                    if at == 0 {
+                        text.clone()
+                    } else if at > from && at < to {
+                        format!(" {text}")
+                    } else if same && !is_cut(*item) {
+                        format!(", {text}")
+                    } else {
+                        format!(" {word} {text}")
+                    }
+                })
+                .collect();
+            !is_unread(&texts.concat(), options)
+        })
+    };
+    let mut runs = (0..pieces.len())
+        .flat_map(|from| (from.saturating_add(2)..=pieces.len()).map(move |to| (from, to)))
+        .filter(|&(from, to)| item_of(from) != item_of(to.saturating_sub(1)));
+    runs.any(|(from, to)| {
+        let run = pieces.iter().take(to).skip(from);
+        let texts: Vec<&str> = run.map(|piece| piece.1.as_str()).collect();
+        !is_unread(&texts.join(" "), options) || reads_as_one(from, to)
+    })
+}
+
+/// `items` in every list of them that a comma or a semicolon parts: for each
+/// "or" and "and" word, and with no word where the language has both.
+///
+/// `None` unless there are three or more, none holds a list, each text has the
+/// items' own tokens ([`keeps_tokens`]), and none that stand together read as one
+/// item beside the others: there a comma is inside a date, and parts nothing.
+/// Nor is a list with a comma in an item that does not read with its word: in
+/// "june 5 or 6 or 10, 19" that comma would part an item after the word.
+#[must_use = "an observation asserts nothing until `check_parted` is given it"]
+pub fn observe_parted(items: &[String], options: Options) -> Option<Vec<PartedObservation>> {
+    let lang = lang_for(options.language);
+    let (last, earlier) = items
+        .split_last()
+        .filter(|(_, earlier)| earlier.len() > 1)?;
+    let holds_list = |item: &String| !binds_within(item, Level::Alternative, options);
+    if items.iter().any(holds_list) || may_run_together(items, options) {
+        return None;
+    }
+    let parted = |between: &str, before_last: &str| {
+        let opening = earlier.iter().flat_map(|item| [item.as_str(), between]);
+        let mut parts: Vec<&str> = opening.collect();
+        parts.pop();
+        parts.extend([before_last, last]);
+        keeps_tokens(&parts, lang).then(|| parts.concat())
+    };
+    let answer = |text: &str| Answer::of(&normalize_with(text, options));
+    let holds_comma = |item: &String| lex(item, lang).iter().any(Token::may_part);
+    if items.iter().any(holds_comma) {
+        let unread = |word: &&str| is_unread(&items.join(&format!(" {word} ")), options);
+        if lang.or_words.iter().any(unread) {
+            return None;
+        }
+    }
+    let signs = [", ", "; "];
+    let mut observed = Vec::new();
+    let mut joined = Vec::new();
+    for words in [lang.or_words, lang.and_words] {
+        for word in words {
+            let said = format!(" {word} ");
+            let whole = answer(&parted(&said, &said)?);
+            let texts: Option<Vec<String>> = signs
+                .into_iter()
+                .flat_map(|sign| {
+                    [
+                        (sign, said.clone()),
+                        (sign, format!("{}{said}", sign.trim())),
+                    ]
+                })
+                .map(|(sign, before_last)| parted(sign, &before_last))
+                .collect();
+            joined.push(whole.clone());
+            observed.push(PartedObservation {
+                joined: whole,
+                parted: observe_all(texts?, options),
+            });
+        }
+    }
+    if !lang.and_words.is_empty() {
+        let texts: Option<Vec<String>> = signs.into_iter().map(|sign| parted(sign, sign)).collect();
+        let mut both = together(&joined);
+        if let Answer::Read(strings) = &mut both {
+            let mut seen: Vec<String> = Vec::new();
+            strings.retain(|edtf| {
+                let is_new = !seen.contains(edtf);
+                seen.push(edtf.clone());
+                is_new
+            });
+        }
+        observed.push(PartedObservation {
+            joined: both,
+            parted: observe_all(texts?, options),
+        });
+    }
+    Some(observed)
+}
+
+/// Rule 24: a list whose items a comma or a semicolon parts is the list with
+/// its word between every two of them, or is refused as that one is.
+///
+/// # Panics
+///
+/// When the two differ.
+pub fn check_parted(observations: &[PartedObservation]) {
+    for PartedObservation { joined, parted } in observations {
+        for (input, answer) in parted {
+            assert_eq!(
+                answer, joined,
+                "a comma does not part as the word does: {input:?}"
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -5652,6 +5879,130 @@ mod planted {
         ));
     }
 
+    /// `texts` as the items of a list.
+    fn listed<const N: usize>(texts: [&str; N]) -> Vec<String> {
+        texts.map(String::from).to_vec()
+    }
+
+    #[test]
+    fn a_parted_list_is_observed_beside_the_joined_one() {
+        let observed = observe_parted(&listed(["1984", "june 1986", "1988"]), en())
+            .expect("no two items are one date");
+        let joined: Vec<Answer> = observed.iter().map(|list| list.joined.clone()).collect();
+        let (one, all) = ("[1984,1986-06,1988]", "{1984,1986-06,1988}");
+        assert_eq!(joined, [read(&[one]), read(&[all]), read(&[one, all])]);
+        let texts: Vec<&str> = observed
+            .iter()
+            .flat_map(|list| &list.parted)
+            .map(|(text, _)| text.as_str())
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                "1984, june 1986 or 1988",
+                "1984, june 1986, or 1988",
+                "1984; june 1986 or 1988",
+                "1984; june 1986; or 1988",
+                "1984, june 1986 and 1988",
+                "1984, june 1986, and 1988",
+                "1984; june 1986 and 1988",
+                "1984; june 1986; and 1988",
+                "1984, june 1986, 1988",
+                "1984; june 1986; 1988",
+            ]
+        );
+        check_parted(&observed);
+        // One value has one reading, whichever set the list is.
+        let same = observe_parted(&listed(["1984"; 3]), en()).expect("equal items are items");
+        assert!(same.iter().all(|list| list.joined == read(&["1984"])));
+        check_parted(&same);
+        // Russian has no "and" that joins a list, so a list says its word.
+        let russian = observe_parted(&listed(["1984", "1986", "1988"]), ru());
+        assert_eq!(russian.map(|lists| lists.len()), Some(1));
+    }
+
+    #[test]
+    fn items_that_a_comma_may_join_are_not_observed() {
+        for texts in [
+            // Two items are a list already, with the word between them.
+            &["1984", "1986"][..],
+            // The comma is inside "January, 1940", or a longer date.
+            &["january", "1940", "1986"],
+            &["1986", "january", "1940"],
+            &["12", "january", "1940"],
+            // One holds a list.
+            &["1984 or 1985", "1986", "1988"],
+            &["1984 and 1985", "1986", "1988"],
+            &["1984, 1985", "1986", "1988"],
+            &["1984; 1985", "1986", "1988"],
+            &["june 5", "6", "10, 19"],
+            // "1003 april 5" is a date too, its year first.
+            &["1000", "from 1000 to 1003", "april 5, 692"],
+        ] {
+            let items: Vec<String> = texts.iter().copied().map(String::from).collect();
+            assert_eq!(observe_parted(&items, en()), None, "{items:?}");
+        }
+    }
+
+    #[test]
+    fn items_run_together_alone_or_beside_the_others() {
+        let century = "early eighteenth century";
+        for (items, expected) in [
+            (&["1984", "1986", "1988"][..], false),
+            (&["june 5", "6", "7, 1940"], false),
+            // Alone: a date, its year after it.
+            (&["12 june 1986", "january", "1940"], true),
+            // Beside the others alone: "late 16th" is of the last one's century.
+            (&["may 1985", "late", "16th", century], true),
+            // An item in no run keeps its comma, and one that a run cuts has none.
+            (&["from 1985, end unknown", "late", "16th", century], true),
+            (&["may 1985", "late", "16th, 1940", century], true),
+            (&["may 1985", "1940, late", "16th", century], true),
+        ] {
+            let listed: Vec<String> = items.iter().copied().map(String::from).collect();
+            assert_eq!(may_run_together(&listed, en()), expected, "{items:?}");
+        }
+    }
+
+    #[test]
+    fn an_item_is_cut_at_its_commas() {
+        let lang = lang_for(Language::English);
+        for (item, expected) in [
+            ("june 5, 1940", &["june 5", "1940"][..]),
+            ("june, 5, 1940", &["june", "5", "1940"]),
+            (
+                "june 5, 1940, the year uncertain",
+                &["june 5", "1940, the year uncertain"],
+            ),
+            ("1984", &["1984"]),
+        ] {
+            assert_eq!(cut_at_commas(item, lang), expected, "{item}");
+        }
+    }
+
+    #[test]
+    fn a_text_that_its_commas_part_is_no_operand() {
+        for text in ["1984, 1984", "1984, 1986", "1984; 1984"] {
+            assert!(!is_unread(text, en()), "{text}");
+            assert_eq!(observe_open(text, en()), None, "{text}");
+            assert_eq!(observe_range_forms(text, "1990", en()), None, "{text}");
+        }
+        // A comma inside a date or before a clause about it parts nothing.
+        for text in ["june, 1984", "1984, the year uncertain", "1984"] {
+            assert!(!parts_at_commas(text, en()), "{text}");
+        }
+        assert!(!parts_at_commas("june 31, 1940, nonsense", en()));
+    }
+
+    #[test]
+    #[should_panic(expected = "a comma does not part as the word does: \"1984, 1986 or 1988\"")]
+    fn a_parted_list_read_as_another_fails() {
+        check_parted(&[PartedObservation {
+            joined: read(&["[1984,1986,1988]"]),
+            parted: vec![(String::from("1984, 1986 or 1988"), read(&["[1984,1988]"]))],
+        }]);
+    }
+
     #[test]
     #[should_panic(expected = "what is written once is not every item's: \"500-400 bc\"")]
     fn a_range_whose_start_leaves_its_era_out_fails() {
@@ -5693,9 +6044,20 @@ mod planted {
             unsigned: read(&["0500-06"]),
             separated: Some(separated.clone()),
             apart: form("w -y", apart),
+            after_comma: false,
             joined: form("w-y", joined),
             dashed: form("w\u{2013}y", separated),
         }
+    }
+
+    #[test]
+    fn a_sign_after_a_comma_is_a_sign_alone() {
+        let sign = SignedYearObservation {
+            apart: vec![(String::from("w, -y"), read(&["-0500-06"]))],
+            after_comma: true,
+            ..signed_year(Some("0500-06/0500"))
+        };
+        check_signed_year(&sign);
     }
 
     #[test]
@@ -5726,6 +6088,7 @@ mod planted {
             inputs(after.apart),
             HYPHENS.map(|sign| format!("march 15, {sign}0500"))
         );
+        assert!(after.after_comma);
         assert_eq!(
             inputs(after.joined),
             HYPHENS.map(|sign| format!("march 15{sign}0500"))
@@ -5743,6 +6106,7 @@ mod planted {
             .expect("the year is first");
         assert_eq!(first.unsigned, read(&["0500-03"]));
         assert_eq!(first.separated, None);
+        assert!(!first.after_comma);
         assert_eq!(
             inputs(first.apart),
             HYPHENS.map(|sign| format!("{sign}0500/3"))

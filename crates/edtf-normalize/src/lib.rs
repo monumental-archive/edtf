@@ -194,7 +194,7 @@ pub enum Note {
     QualifierDistributed,
     /// "X or Y": one one-of set `[X,Y]`, or, when an alternative is an
     /// all-members set, each alternative reported instead of picking one
-    /// (N14).
+    /// (N14). "X, Y" with no word may be this set or [`Note::AndMembers`]'s.
     OrAlternatives,
     /// The number after a year is a month or an EDTF sub-year code, and a
     /// shortened end year too ("1914-21", "1911–12"); both readings reported
@@ -220,7 +220,8 @@ pub enum Note {
     /// once for all ("500-400 BC" → `-0499/-0399`, "500 or 490 BC" →
     /// `[-0499,-0489]`) (N20).
     EraDistributed,
-    /// "X and Y": one set of all its members, `{X,Y}` (N14).
+    /// "X and Y", or "X, Y" with no word: one set of all its members, `{X,Y}`
+    /// (N14).
     AndMembers,
 }
 
@@ -327,7 +328,7 @@ impl Note {
             Self::OrAlternatives => {
                 "alternatives expressed as a set, or reported instead of picking one"
             }
-            Self::AndMembers => "dates joined by \"and\" expressed as a set of all of them",
+            Self::AndMembers => "dates listed together expressed as a set of all of them",
             Self::SeasonRangeCollision => {
                 "the number after the year is a month or sub-year code, and a plausible end year"
             }

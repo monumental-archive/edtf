@@ -301,6 +301,14 @@
       "ours_interpretations": ["1910-30", "1910/1930"],
       "decision": "N13",
       "ism": "same sub-year-code collision after the leading noise word is stripped"
+    },
+    {
+      "input": "1900; 1973",
+      "theirs": "1900",
+      "ours_kind": "ambiguous",
+      "ours_interpretations": ["[1900,1973]", "{1900,1973}"],
+      "decision": "N14",
+      "ism": "takes the first date and drops the other; a list with no word is one of its dates or all of them"
     }
   ],
   "not_adopted": [
@@ -353,11 +361,6 @@
       "input": "1900-1903, cast before 1929",
       "theirs": "1900/1903",
       "ism": "substring extraction (N11)"
-    },
-    {
-      "input": "1900; 1973",
-      "theirs": "1900",
-      "ism": "substring extraction (N11); should arguably be a set"
     },
     {
       "input": "1900; printed 1912",
