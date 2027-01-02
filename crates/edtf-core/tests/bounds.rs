@@ -171,6 +171,12 @@ fn interval_and_set_bounds() {
         "-infinity",
         "infinity",
     );
+    // A range runs from its start's earliest day to its end's latest (D27).
+    assert_bounds("[198X..1990]", "1980-01-01", "1990-12-31");
+    assert_bounds("[1985..1990-05]", "1985-01-01", "1990-05-31");
+    assert_bounds("[1985-04-12T23:20:30..1986-02]", "1985-04-12", "1986-02-28");
+    assert_bounds("..1985-04-12T23:20:30", "-infinity", "1985-04-12");
+    assert_bounds("1985-04-12T23:20:30..", "1985-04-12", "infinity");
     assert_bounds("{1961-12,1960}", "1960-01-01", "1961-12-31"); // order-independent
     assert_bounds("{1985/1990,2000}", "1985-01-01", "2000-12-31");
     assert_bounds("[1985-04-12T23:20:30,1984]", "1984-01-01", "1985-04-12");

@@ -1313,7 +1313,7 @@ pub static INTERVAL_MEMBER: Rule = Rule {
     conditions: &[],
 };
 
-/// `[".."][expr]`, whose operand is a date.
+/// `[".."][expr]`.
 pub static ON_OR_BEFORE: Rule = Rule {
     name: "on-or-before",
     ground: Ground::Annex {
@@ -1321,11 +1321,11 @@ pub static ON_OR_BEFORE: Rule = Rule {
         clause: "6.3 a",
     },
     level: 2,
-    form: Form::All(&[Form::Text(".."), DATE]),
+    form: Form::All(&[Form::Text(".."), Form::Rule(&RANGE_OPERAND)]),
     conditions: &[],
 };
 
-/// `[expr][".."]`, whose operand is a date.
+/// `[expr][".."]`.
 pub static ON_OR_AFTER: Rule = Rule {
     name: "on-or-after",
     ground: Ground::Annex {
@@ -1333,11 +1333,14 @@ pub static ON_OR_AFTER: Rule = Rule {
         clause: "6.3 b",
     },
     level: 2,
-    form: Form::All(&[DATE, Form::Text("..")]),
+    form: Form::All(&[Form::Rule(&RANGE_OPERAND), Form::Text("..")]),
     conditions: &[],
 };
 
 /// `[expr1][".."][expr2]`.
+///
+/// The two "should be of the same precision", which recommends and does not
+/// require.
 pub static BETWEEN: Rule = Rule {
     name: "between",
     ground: Ground::Annex {
@@ -1345,40 +1348,22 @@ pub static BETWEEN: Rule = Rule {
         clause: "6.3 c",
     },
     level: 2,
-    form: Form::Rule(&SINGLE_VALUES),
+    form: Form::All(&[
+        Form::Rule(&RANGE_OPERAND),
+        Form::Text(".."),
+        Form::Rule(&RANGE_OPERAND),
+    ]),
     conditions: &[&IN_ORDER],
 };
 
-/// `[expr1][".."][expr2]`, each a date of one value, and both of one precision.
-pub static SINGLE_VALUES: Rule = Rule {
-    name: "single-values",
-    ground: Ground::Decision("D27"),
+/// `[expr]` of a range, any date and time expression: a date, or a date and
+/// time of day. An interval is none, since a `..` beside its end is that
+/// end's (10.6).
+pub static RANGE_OPERAND: Rule = Rule {
+    name: "range-operand",
+    ground: Ground::Clause("3.2.2"),
     level: 2,
-    form: Form::Any(&[
-        Form::All(&[
-            Form::Any(&[
-                Form::Rule(&YEAR_ALONE),
-                Form::Rule(&PREFIXED_YEAR),
-                Form::Rule(&EXPONENTIAL_YEAR),
-            ]),
-            Form::Text(".."),
-            Form::Any(&[
-                Form::Rule(&YEAR_ALONE),
-                Form::Rule(&PREFIXED_YEAR),
-                Form::Rule(&EXPONENTIAL_YEAR),
-            ]),
-        ]),
-        Form::All(&[
-            Form::Rule(&YEAR_AND_MONTH),
-            Form::Text(".."),
-            Form::Rule(&YEAR_AND_MONTH),
-        ]),
-        Form::All(&[
-            Form::Rule(&COMPLETE_DATE),
-            Form::Text(".."),
-            Form::Rule(&COMPLETE_DATE),
-        ]),
-    ]),
+    form: Form::Any(&[DATE, DATE_AND_TIME]),
     conditions: &[],
 };
 

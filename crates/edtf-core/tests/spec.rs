@@ -221,11 +221,8 @@ fn a_bare_range_keeps_the_rules_of_a_range_in_a_set() {
         ("1984,1985..1990", "needs a '..' before or after it", 0),
         ("1984..1990..", "cannot contain multiple '..'", 6),
         ("1984..1990..1995", "cannot contain multiple '..'", 6),
-        ("..1980,198X..1990", "cannot contain unspecified digits", 7),
-        ("1985..1990~", "cannot be qualified", 6),
-        ("2001-21..2001-23", "cannot be seasons", 0),
-        ("1950S2..1990", "cannot carry significant digits", 0),
-        ("1985..1990-05", "must share precision", 6),
+        ("..1980,1985-13..1990", "month must be", 12),
+        ("1985..1985-04-12T24:00:00", "hour must be", 17),
         ("1990..1985", "range end precedes range start", 6),
         ("1984.. ", "whitespace is not allowed", 6),
     ] {
@@ -242,8 +239,8 @@ fn a_text_with_a_solidus_is_an_interval() {
     assert!(matches!(bounded, Edtf::Interval(_)), "{bounded:?}");
 }
 
-/// The marks of an open-sided item are the range's; the ends of `a..b` have
-/// none (D27).
+/// The marks of each item are the range's, those of either end of `a..b`
+/// among them.
 #[test]
 fn a_bare_range_answers_for_the_marks_of_its_items() {
     for (text, flags) in [
@@ -251,6 +248,10 @@ fn a_bare_range_answers_for_the_marks_of_its_items() {
         ("1985~..", (false, true, false)),
         ("..198X", (false, false, true)),
         ("1670..1673", (false, false, false)),
+        ("1670?..1673", (true, false, false)),
+        ("1670..1673~", (false, true, false)),
+        ("167X..1673", (false, false, true)),
+        ("1985-04-12T23:20:30..1986", (false, false, false)),
     ] {
         let range = Edtf::parse(text).expect(text);
         let marks = (
@@ -510,17 +511,36 @@ fn a_set_holds_intervals_and_date_times() {
     }
 }
 
+/// A `..` applies to any date and time expression (6.3, 3.2.2): a date in
+/// any form, or a date and time. An interval is none, since a `..` beside
+/// its end is that end's (10.6), nor is a set.
 #[test]
-fn a_set_range_end_is_a_date() {
-    // D27: ISO gives no meaning to the values between two intervals or two
-    // times of day. A set is no date and time expression, so it is no member.
+fn a_range_end_is_any_date() {
+    for input in [
+        "[1800~..1829~]",
+        "[198X..1990]",
+        "[2001-21..2001-23]",
+        "[1985..1990-05]",
+        "[1950S2..2000]",
+        "[1985-04-12T23:20:30..1985-04-13T01:00:00]",
+        "[..1985-04-12T23:20:30]",
+        "[1985-04-12T23:20:30Z..]",
+        "[-0100..Y17E7]",
+        "[2004-~06-11..2005]",
+        "1985-04-12T23:20:30..1990,..198X~",
+        // Bounds are days (D23), so two times of one day are in order.
+        "[1985-04-12T23:20:30..1985-04-12T01:00:00]",
+    ] {
+        assert_level(input, 2);
+        let printed = Edtf::parse(input).map(|value| value.to_string());
+        assert_eq!(printed.as_deref(), Ok(input));
+    }
     for input in [
         "[1985/1990..2000]",
-        "[1985-04-12T23:20:30..1990-01-01]",
-        "[1985-04-12..1990-01-01T23:20:30]",
-        "[..1985-04-12T23:20:30]",
-        "[1985-04-12T23:20:30..]",
+        "[1990..198X]",
+        "[1985-04-12T23:20:30..1985-04-11T23:20:30]",
         "{{1985},1990}",
+        "[[1985]..1990]",
     ] {
         assert_invalid(input);
     }
@@ -541,10 +561,14 @@ fn component_flags_reach_into_sets() {
     }
     let plain = Edtf::parse("[1985/1990,1985-04-12T23:20:30]").expect("plain members parse");
     assert!(!plain.is_uncertain());
-    // Range endpoints reject qualifiers and masks at parse time, so the
-    // sweep across a range can only ever come back clean.
-    let range = Edtf::parse("[1985..1990]").expect("a range parses");
-    assert!(!range.is_uncertain());
+    for (input, marked) in [
+        ("[1985..1990]", false),
+        ("[1985?..1990]", true),
+        ("[1985..1990?]", true),
+    ] {
+        let range = Edtf::parse(input).expect("a range parses");
+        assert_eq!(range.is_uncertain(), marked, "{input}");
+    }
 }
 
 #[test]
@@ -911,20 +935,6 @@ fn only_the_designator_is_utc() {
 fn interval_and_set_constructors_name_the_rule_their_arguments_break() {
     let earlier = date(1985, None, None).expect("a year");
     let later = date(1990, None, None).expect("a year");
-    let january = date(1990, Some(1), None).expect("a month");
-    let spring = date(1985, Some(21), None).expect("a season");
-    let later_spring = date(1990, Some(21), None).expect("a season");
-    let masked = standard(false, [Some(1), Some(9), Some(8), None])
-        .and_then(|decade| Date::new(decade, None, None))
-        .expect("a masked year");
-    let uncertain = Qualifier {
-        uncertain: true,
-        approximate: false,
-    };
-    let swept = Year::from_value(1985)
-        .and_then(|valid| valid.with_significant_digits(2))
-        .and_then(|valid| Date::new(valid, None, None))
-        .expect("a significant-digit year");
     assert_rules(vec![
         (
             Interval::new(IntervalEndpoint::OnOrAfter(earlier), IntervalEndpoint::Open).map(drop),
@@ -959,27 +969,7 @@ fn interval_and_set_constructors_name_the_rule_their_arguments_break() {
             "range must contain at least one item",
         ),
         (
-            RangeSpan::new(masked, later).map(drop),
-            "range endpoints cannot contain unspecified digits",
-        ),
-        (
-            RangeSpan::new(earlier, later.qualified(uncertain)).map(drop),
-            "range endpoints cannot be qualified",
-        ),
-        (
-            RangeSpan::new(spring, later_spring).map(drop),
-            "range endpoints cannot be seasons",
-        ),
-        (
-            RangeSpan::new(swept, later).map(drop),
-            "range endpoints cannot carry significant digits",
-        ),
-        (
-            RangeSpan::new(earlier, january).map(drop),
-            "range endpoints must share precision",
-        ),
-        (
-            RangeSpan::new(later, earlier).map(drop),
+            RangeSpan::new(later.into(), earlier.into()).map(drop),
             "range end precedes range start",
         ),
     ]);

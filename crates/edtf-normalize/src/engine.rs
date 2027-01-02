@@ -25,7 +25,7 @@ use alloc::{
 
 use edtf_core::{
     Bound, BoundDate, Date, DateField, Edtf, Interval, IntervalEndpoint, Qualifier, RangeItem,
-    RangeSpan, Set, SetElement, SetKind, ValueError, Year, YearKind,
+    RangeOperand, RangeSpan, Set, SetElement, SetKind, ValueError, Year, YearKind,
 };
 
 use crate::{
@@ -46,7 +46,7 @@ enum Expr {
     Interval(Interval),
     /// One year of a span, `[lo..hi]` (ISO 8601-2 6.2, 6.3 c): a century
     /// part, or a BC century (N1, N2). `mask` is the looser date a qualifier
-    /// falls back to, since a range inside a set cannot carry one (D27).
+    /// falls back to (N1).
     Part {
         /// The span's first year.
         lo: Date,
@@ -1075,7 +1075,10 @@ fn parse_open(
 /// An operand's first and last date, and whether it is one date.
 fn operand_ends(e: &Expr) -> Option<(Date, Date, bool)> {
     let span = |item: &RangeItem| match item {
-        RangeItem::Between(s) => Some((s.start(), s.end(), false)),
+        RangeItem::Between(s) => match (s.start(), s.end()) {
+            (RangeOperand::Date(a), RangeOperand::Date(b)) => Some((a, b, false)),
+            _ => None,
+        },
         RangeItem::OnOrBefore(_) | RangeItem::OnOrAfter(_) => None,
     };
     let dated = |iv: &Interval| match (iv.start(), iv.end()) {
@@ -1121,10 +1124,12 @@ fn open_expr(open: Open, operand: &Expr, q: Qualifier) -> Option<Expr> {
     let set = |item| Some(Expr::OneOf(vec![SetElement::Range(item)]));
     let period = |from, to| Interval::new(from, to).ok().map(Expr::Interval);
     match open {
-        Open::Before => set(RangeItem::OnOrBefore(step(&known(start)?, false, q)?)),
-        Open::OnOrBefore => set(RangeItem::OnOrBefore(unit(&known(end)?, true, q)?)),
-        Open::After => set(RangeItem::OnOrAfter(step(&known(end)?, true, q)?)),
-        Open::OnOrAfter => set(RangeItem::OnOrAfter(unit(&known(start)?, false, q)?)),
+        Open::Before => set(RangeItem::OnOrBefore(
+            step(&known(start)?, false, q)?.into(),
+        )),
+        Open::OnOrBefore => set(RangeItem::OnOrBefore(unit(&known(end)?, true, q)?.into())),
+        Open::After => set(RangeItem::OnOrAfter(step(&known(end)?, true, q)?.into())),
+        Open::OnOrAfter => set(RangeItem::OnOrAfter(unit(&known(start)?, false, q)?.into())),
         Open::Until => {
             let last = if single { end } else { unit(&end, true, q)? };
             period(
@@ -1318,7 +1323,7 @@ fn one_of(alternatives: &[Candidate]) -> Option<Expr> {
     for c in alternatives {
         let mine = match &c.expr {
             Expr::Date(d) => vec![SetElement::Date(*d)],
-            Expr::Part { lo, hi, mask: _ } => match RangeSpan::new(*lo, *hi) {
+            Expr::Part { lo, hi, mask: _ } => match RangeSpan::new((*lo).into(), (*hi).into()) {
                 Ok(r) => vec![SetElement::Range(RangeItem::Between(r))],
                 Err(_) => return Some(Expr::Impossible),
             },
@@ -1663,10 +1668,9 @@ const fn qualify_date(d: &mut Date, q: Qualifier) {
 /// Distribute a whole-expression qualifier over every date a reading
 /// covers (N10).
 ///
-/// A range inside a set cannot carry one (D27): a century part falls back to
-/// its century's mask, recording the dropped modifier (N1), and a span with no
-/// mask fails. So does a set, a range or a datetime an EDTF token holds, which
-/// has no place for one.
+/// A century part falls back to its century's mask, recording the dropped
+/// modifier (N1), and a span with no mask fails. So does a set, a range or a
+/// datetime an EDTF token holds.
 fn qualify_candidate(c: &mut Candidate, q: Qualifier) -> Option<()> {
     if !q.is_qualified() {
         return Some(());
@@ -1702,14 +1706,17 @@ fn qualify_candidate(c: &mut Candidate, q: Qualifier) -> Option<()> {
             for e in elements {
                 match e {
                     SetElement::Date(d)
-                    | SetElement::Range(RangeItem::OnOrBefore(d) | RangeItem::OnOrAfter(d)) => {
+                    | SetElement::Range(
+                        RangeItem::OnOrBefore(RangeOperand::Date(d))
+                        | RangeItem::OnOrAfter(RangeOperand::Date(d)),
+                    ) => {
                         qualify_date(d, q);
                     }
                     // A datetime has no place for a qualifier, and an
                     // alternative takes its own before the set is built (N14).
                     SetElement::DateTime(_)
                     | SetElement::Interval(_)
-                    | SetElement::Range(RangeItem::Between(_))
+                    | SetElement::Range(_)
                     | _ => return None,
                 }
             }
@@ -1738,7 +1745,7 @@ fn value_of(expr: Expr) -> Option<Edtf> {
         Expr::Date(d) => Some(Edtf::Date(d)),
         Expr::Interval(iv) => Some(Edtf::Interval(iv)),
         Expr::Part { lo, hi, mask: _ } => {
-            let span = RangeSpan::new(lo, hi).ok()?;
+            let span = RangeSpan::new(lo.into(), hi.into()).ok()?;
             one_member(vec![SetElement::Range(RangeItem::Between(span))])
         }
         Expr::OneOf(elements) => one_member(elements),

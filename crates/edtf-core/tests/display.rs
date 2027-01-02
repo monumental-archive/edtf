@@ -52,6 +52,8 @@ fn canonical_forms_stay_canonical() {
         "[1667,1760-12]",
         "[..1984]",
         "{1667,1668,1670..1672}",
+        "[1800~..1829~]",
+        "[2001-21..2002-04-12T23:20:30Z]",
     ] {
         assert_eq!(
             canon(canonical).as_deref(),

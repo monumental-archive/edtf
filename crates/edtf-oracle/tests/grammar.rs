@@ -72,11 +72,13 @@ fn choices_that_write_no_edtf_are_passed_over() {
     }
 }
 
-/// A list is written with one item, and with several.
+/// A list is written with one item, and with several. Two bytes take turns,
+/// so that how many items there are does not fix what each one is.
 #[test]
 fn lists_are_written_short_and_long() {
     let lengths: BTreeSet<usize> = (0..32_u8)
-        .map(|byte| write(&grammar::ALL_MEMBERS, &[byte; 64]))
+        .flat_map(|first| [0_u8, 1, 2, 3, 4].map(|second| [first, second].repeat(32)))
+        .map(|choices| write(&grammar::ALL_MEMBERS, &choices))
         .map(|text| text.split(',').count())
         .collect();
     assert_eq!(lengths, BTreeSet::from([1, 2, 3, 4]));
@@ -367,10 +369,39 @@ fn a_range_standing_alone_holds_ranges() {
     assert_refused(&["1984,1985", "1984,1985..1990", "..1984,", "..", "..1984.."]);
 }
 
-/// The ends of `a..b` are of one value each and of one precision (D27).
+/// What a `..` applies to is any date, or a date and time of day (6.3,
+/// 3.2.2), and never an interval (10.6).
 #[test]
-fn a_range_ends_on_single_values() {
-    assert_refused(&["[1985..1990-05]", "[198X..1990]", "[1985?..1990]"]);
-    assert_refused(&["[2001-21..2001-23]", "[1950S2..1990]", "[1985/1990..2000]"]);
-    assert_refused(&["[1985-04-12T23:20:30..1990-01-01]"]);
+fn a_range_applies_to_any_date() {
+    for text in [
+        "[1985..1990-05]",
+        "[198X..1990]",
+        "[1985?..1990]",
+        "[2001-21..2001-23]",
+        "[1950S2..1990]",
+        "[1985-04-12T23:20:30..1990-01-01]",
+        "1985-04-12T23:20:30..",
+        "..1985-04-12T23:20:30Z",
+    ] {
+        assert_eq!(level(text), Some(2), "{text:?}");
+    }
+    assert_refused(&["[1985/1990..2000]", "[1985..1990/2000]", "[1990..198X]"]);
+}
+
+/// A time of day is on its day, whatever its shift, and two on one day are
+/// in order (D18, D23).
+#[test]
+fn a_range_of_times_is_ordered_by_its_days() {
+    assert_read(&[
+        "1985-04-12T23:20:30..1985-04-12T01:00:00",
+        "1985-04-12T23:20:30-05:00..1985-04-12T01:00:00+04",
+        "1985-04-12T23:20:30..1985-04",
+        "1985-04..1985-04-01T00:00:00",
+        "-1985-04-12T23:20:30..-1985-04-12",
+    ]);
+    assert_refused(&[
+        "1985-04-12T23:20:30..1985-04-11T23:20:30",
+        "1985-04-12T23:20:30-05:00..1985-04-11",
+        "1985-05..1985-04-30T23:20:30Z",
+    ]);
 }

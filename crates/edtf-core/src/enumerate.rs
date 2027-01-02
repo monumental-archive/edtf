@@ -6,9 +6,9 @@
 //! ISO 8601-2 grounds exactly three value-set constructions, and
 //! [`Edtf::values`] enumerates those and nothing else:
 //!
-//! - ranges expand inclusively at their own precision, standing alone or as set
-//!   elements (§6.3 c, §6.4 Example 1: `{1667,1668,1670..1672}` *is*
-//!   `{1667,1668,1670,1671, 1672}`);
+//! - ranges between two single values of one precision expand inclusively at that
+//!   precision, standing alone or as set elements (§6.3 c, §6.4 Example 1:
+//!   `{1667,1668,1670..1672}` *is* `{1667,1668,1670,1671, 1672}`);
 //! - unspecified digits denote their valid completions (§9.2.2 Example 6:
 //!   `1560-X2` is "either February or December");
 //! - significant-digit years denote a swept year range (§4.4.3: `1950S2` is
@@ -16,9 +16,11 @@
 //!
 //! Everything else is a singleton (a concrete date, datetime, season or
 //! `Y`-year yields itself, verbatim) or [`Unenumerable`]: intervals denote
-//! one continuous extent — Clause 10 has no enumeration language — and the
+//! one continuous extent — Clause 10 has no enumeration language — the
 //! `..`-prefixed/suffixed items of §6.3 a–b are "indication", never
-//! "expansion" (§6.4 Example 2 pointedly leaves `1760-12..` unexpanded).
+//! "expansion" (§6.4 Example 2 pointedly leaves `1760-12..` unexpanded), and
+//! the standard expands no range whose ends are anything but two single values
+//! of one precision (D27).
 //!
 //! Values are yielded lazily in written element order, ascending within
 //! each element, with qualifiers copied through unchanged (qualification
@@ -38,12 +40,13 @@ use core::{
 use crate::{
     bounds::{BoundDate, day_candidates_of, month_candidates_of},
     types::{
-        Date, DateField, DateTime, Edtf, RangeItem, RangeSpan, SetElement, ValueError, Year,
-        YearKind,
+        Date, DateField, DateTime, Edtf, Precision, RangeItem, RangeOperand, RangeSpan, SetElement,
+        ValueError, Year, YearKind,
     },
 };
 
-/// Why [`Edtf::values`] cannot enumerate an expression (decisions D24–D25).
+/// Why [`Edtf::values`] cannot enumerate an expression (decisions D24, D25
+/// and D27).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Unenumerable {
@@ -51,10 +54,16 @@ pub enum Unenumerable {
     /// denotes a single continuous extent, not a collection of values (ISO
     /// 8601-2 Clause 10 defines no enumeration for it).
     Interval,
-    /// The set, or the range that stands alone, contains a `..date` or
-    /// `date..` element, whose value set is unbounded (§6.3 a–b give
-    /// "indication", not "expansion").
+    /// The set, or the range that stands alone, contains a `..a` or `a..`
+    /// element, whose value set is unbounded (§6.3 a–b give "indication",
+    /// not "expansion").
     UnboundedSetElement,
+    /// The set, or the range that stands alone, contains an `a..b` whose ends
+    /// do not name single values of one precision: one is qualified, is a
+    /// sub-year grouping, has unspecified or significant digits or a time of
+    /// day, or the two differ in precision. The standard gives no expansion
+    /// of such a range (D27).
+    RangeWithoutValues,
 }
 
 impl Display for Unenumerable {
@@ -62,6 +71,7 @@ impl Display for Unenumerable {
         f.write_str(match self {
             Self::Interval => "intervals denote an extent, not enumerable values",
             Self::UnboundedSetElement => "'..'-open elements denote unbounded value sets",
+            Self::RangeWithoutValues => "range ends do not name single values of one precision",
         })
     }
 }
@@ -108,7 +118,8 @@ impl Edtf {
     ///
     /// [`Unenumerable`] when the value denotes no finite collection: an
     /// interval, a set that holds one, or a set or a range with an unbounded
-    /// `..date`/`date..` element. The first such element in written order
+    /// `..a`/`a..` element or with an `a..b` whose ends are not single values
+    /// of one precision (D27). The first such element in written order
     /// names the error. Every year sweep fits the numeric range this library
     /// computes with (decision D30).
     pub fn values(&self) -> Result<Values, Unenumerable> {
@@ -187,9 +198,11 @@ impl ElementValues {
 
     /// Build a walker for one item of range notation, or say why it has
     /// none.
-    const fn of_item(item: &RangeItem) -> Result<Self, Unenumerable> {
+    fn of_item(item: &RangeItem) -> Result<Self, Unenumerable> {
         match item {
-            RangeItem::Between(span) => Ok(Self::Range(RangeWalk::new(span))),
+            RangeItem::Between(span) => RangeWalk::new(span)
+                .map(Self::Range)
+                .ok_or(Unenumerable::RangeWithoutValues),
             RangeItem::OnOrBefore(_) | RangeItem::OnOrAfter(_) => {
                 Err(Unenumerable::UnboundedSetElement)
             }
@@ -378,10 +391,23 @@ fn slot_values(
     values.into_iter()
 }
 
+/// The date a range's end is, when it names one calendar value (D27).
+fn single_value(operand: RangeOperand) -> Option<Date> {
+    let RangeOperand::Date(date) = operand else {
+        return None;
+    };
+    let single = !date.has_unspecified()
+        && !date.is_uncertain()
+        && !date.is_approximate()
+        && date.precision() != Precision::Season
+        && date.year().significant_digits().is_none();
+    single.then_some(date)
+}
+
 /// Inclusive expansion of `a..b` (§6.3 c, §6.4) by calendar successor at the
-/// endpoints' shared precision. A [`RangeSpan`] holds concrete, unqualified,
-/// non-season, same-precision dates in order (D27, D18), so the walk
-/// terminates by reaching `b` exactly.
+/// ends' shared precision. Both ends are single values of one precision
+/// (D27), and a [`RangeSpan`] is in order (D18), so the walk terminates by
+/// reaching `b` exactly.
 #[derive(Debug, Clone)]
 struct RangeWalk {
     /// The endpoint `a`, whose precision every value shares.
@@ -393,14 +419,15 @@ struct RangeWalk {
 }
 
 impl RangeWalk {
-    /// Build a walker between a range's two endpoints.
-    const fn new(r: &RangeSpan) -> Self {
-        let start = r.start();
-        Self {
+    /// Build a walker between a range's two ends, or `None` where they are
+    /// not single values of one precision.
+    fn new(r: &RangeSpan) -> Option<Self> {
+        let (start, end) = (single_value(r.start())?, single_value(r.end())?);
+        (start.precision() == end.precision()).then(|| Self {
             start,
             next: Some(start.span().0),
-            last: r.end().span().0,
-        }
+            last: end.span().0,
+        })
     }
 
     /// The next value in the walk, if any.
@@ -416,8 +443,8 @@ impl RangeWalk {
     }
 
     /// The first day of the value after the one `first` starts, or `None`
-    /// past the last representable year. A range endpoint is never a season
-    /// (D27), so a month is a calendar month.
+    /// past the last representable year. An expanded range's end is never a
+    /// season (D27), so a month is a calendar month.
     fn after(&self, first: BoundDate) -> Option<BoundDate> {
         if self.start.day().is_some() {
             return first.next_day();

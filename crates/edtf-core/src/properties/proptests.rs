@@ -38,8 +38,8 @@ use super::{
 };
 use crate::{
     Bound, BoundDate, Date, DateField, DateTime, Edtf, Interval, IntervalEndpoint, Qualifier,
-    Range, RangeItem, RangeSpan, Set, SetElement, SetKind, Time, TimeShift, ValueError, Year,
-    YearKind,
+    Range, RangeItem, RangeOperand, RangeSpan, Set, SetElement, SetKind, Time, TimeShift,
+    ValueError, Year, YearKind,
 };
 
 // ------------------------------------------------------------ calendar
@@ -353,8 +353,8 @@ fn interval() -> impl Strategy<Value = Built<Interval>> {
 }
 
 /// A concrete, unqualified, unmasked date at the given precision
-/// (0 = year, 1 = month, 2 = day) — the only shape D27 admits as a `..`
-/// range endpoint. Years may be negative (never -0000).
+/// (0 = year, 1 = month, 2 = day) — the only shape of a range's end that
+/// expands (D27). Years may be negative (never -0000).
 ///
 /// # Errors
 ///
@@ -375,9 +375,9 @@ fn signed(year: u16, negative: bool) -> i64 {
     if negative { -magnitude } else { magnitude }
 }
 
-/// A D27 span, `a..b`: both endpoints concrete, unqualified, non-season,
+/// A span that expands (D27): both ends concrete, unqualified, non-season,
 /// same-precision, compare-and-swapped into order at that precision.
-fn range_span() -> impl Strategy<Value = Built<RangeSpan>> {
+fn expanding_span() -> impl Strategy<Value = Built<RangeSpan>> {
     (ymd(), ymd(), any::<(bool, bool)>(), 0_u8..=2).prop_map(
         |((y1, m1, d1), (y2, m2, d2), (neg1, neg2), precision)| {
             let one = (signed(y1, neg1), m1, d1);
@@ -393,20 +393,44 @@ fn range_span() -> impl Strategy<Value = Built<RangeSpan>> {
                 (other, one)
             };
             RangeSpan::new(
-                plain_date(first.0, first.1, first.2, precision)?,
-                plain_date(last.0, last.1, last.2, precision)?,
+                plain_date(first.0, first.1, first.2, precision)?.into(),
+                plain_date(last.0, last.1, last.2, precision)?.into(),
             )
         },
     )
 }
 
-/// One of the three forms of ISO 8601-2 6.3.
-fn range_item() -> impl Strategy<Value = Built<RangeItem>> {
+/// What a `..` applies to: any date, or a date and time (ISO 8601-2 6.3).
+fn range_operand() -> impl Strategy<Value = Built<RangeOperand>> {
     prop_oneof![
-        1 => date().prop_map(|built| built.map(RangeItem::OnOrBefore)),
-        1 => date().prop_map(|built| built.map(RangeItem::OnOrAfter)),
-        3 => range_span().prop_map(|built| built.map(RangeItem::Between)),
+        4 => date().prop_map(|built| built.map(RangeOperand::Date)),
+        1 => datetime().prop_map(|built| built.map(RangeOperand::DateTime)),
     ]
+}
+
+/// A span between any two operands, compare-and-swapped into order: a swap
+/// is enough, as for an interval.
+fn any_span() -> impl Strategy<Value = Built<RangeSpan>> {
+    (range_operand(), range_operand()).prop_map(|(one, other)| {
+        let (first, last) = (one?, other?);
+        if dates_out_of_order(first.date(), last.date()) {
+            RangeSpan::new(last, first)
+        } else {
+            RangeSpan::new(first, last)
+        }
+    })
+}
+
+/// One of the three forms of ISO 8601-2 6.3. Boxed: it holds four of `date`,
+/// and unboxed the strategy of a pair of values overflows a test's stack.
+fn range_item() -> BoxedStrategy<Built<RangeItem>> {
+    prop_oneof![
+        1 => range_operand().prop_map(|built| built.map(RangeItem::OnOrBefore)),
+        1 => range_operand().prop_map(|built| built.map(RangeItem::OnOrAfter)),
+        2 => expanding_span().prop_map(|built| built.map(RangeItem::Between)),
+        2 => any_span().prop_map(|built| built.map(RangeItem::Between)),
+    ]
+    .boxed()
 }
 
 fn set_element() -> impl Strategy<Value = Built<SetElement>> {
@@ -606,6 +630,7 @@ fn mutated_valid_input() -> impl Strategy<Value = String> {
         "[1667,1760-12]",
         "{..1985/1990~,2000}",
         "[1985-04-12T23:20:30,1990]",
+        "[198X~..1985-04-12T23:20:30,2001-21..2001-23]",
         "1985-04-12~/",
         "2001-24",
         "X*", // near-miss of explicit-form syntax
@@ -849,7 +874,7 @@ fn build_values(
     dates: &[DateArgs; 4],
     (year, month, day, qualifier): (i64, u8, u8, Qualifier),
     (hour, minute, second, shift_form, minutes, hours_only): (u8, u8, u8, u8, i16, bool),
-    (start_form, end_form, all, members): (u8, u8, bool, [bool; 6]),
+    (start_form, end_form, all, members): (u8, u8, bool, [bool; 8]),
 ) -> Vec<Edtf> {
     let [d0, d1, d2, d3] = dates.map(build_date);
     let mut out: Vec<Edtf> = [d0, d1, d2, d3]
@@ -888,11 +913,27 @@ fn build_values(
     let interval = Interval::new(endpoint(start_form, d0), endpoint(end_form, d1)).ok();
     out.extend(interval.map(Edtf::Interval));
 
-    let span = d2.zip(d3).and_then(|(a, b)| RangeSpan::new(a, b).ok());
-    let [keep_date, keep_datetime, keep_interval, keep_items @ ..] = members;
+    let [
+        keep_date,
+        keep_datetime,
+        keep_interval,
+        timed_start,
+        timed_end,
+        keep_items @ ..,
+    ] = members;
+    let operand = |timed: bool, date: Option<Date>| {
+        if timed {
+            datetime.map(RangeOperand::DateTime)
+        } else {
+            date.map(RangeOperand::Date)
+        }
+    };
+    let span = operand(timed_start, d2)
+        .zip(operand(timed_end, d3))
+        .and_then(|(a, b)| RangeSpan::new(a, b).ok());
     let items: Vec<RangeItem> = [
-        d1.map(RangeItem::OnOrBefore),
-        d2.map(RangeItem::OnOrAfter),
+        operand(timed_end, d1).map(RangeItem::OnOrBefore),
+        operand(timed_start, d2).map(RangeItem::OnOrAfter),
         span.map(RangeItem::Between),
     ]
     .into_iter()
@@ -931,7 +972,7 @@ proptest! {
         dates in [date_args(), date_args(), date_args(), date_args()],
         plain in plain_date_args(),
         time in time_args(),
-        shape in (0_u8..=4, 0_u8..=4, any::<bool>(), any::<[bool; 6]>()),
+        shape in (0_u8..=4, 0_u8..=4, any::<bool>(), any::<[bool; 8]>()),
         day in (prop_oneof![any::<i64>(), -10_000_i64..=10_000], any::<u8>(), any::<u8>()),
     ) {
         let values = build_values(&dates, plain, time, shape);
