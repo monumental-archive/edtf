@@ -93,15 +93,23 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   chronologically: "late 2nd century BC" → `[-0129..-0100]`. Scope limits,
   each recorded with `Note::ModifierDropped`: on **decades** ("early
   1930s") the modifier is dropped — sub-decade thirds would be false
-  precision; inside **range endpoints** ("конец XIX - начало XX века") a
+  precision; and inside **range endpoints** ("конец XIX - начало XX века") a
   century modifier collapses to the whole century, because a range end is
   a "sometime in" date (A.4.4) and a part's edge would state a year the
-  prose never gave; and a **qualified part** ("circa early 19th century")
-  falls back to the century's mask, `18XX~`, true but looser, though core
-  reads a range with qualified ends (D27). A part of a BC century does
-  the same where the century has a mask (N2): "circa early 2nd century BC"
-  → `-01XX~`. The 1st century BC has none, so "circa 1st century BC" and a
-  qualified part of it are refused.
+  prose never gave. A **qualified part keeps its part**: it is the same set
+  with the qualifier on both ends of the range, by N10's rule that a
+  qualifier scoping the whole phrase goes to every dated end. "circa early
+  19th century" → `[1800~..1829~]`, "early 19th century?" →
+  `[1800?..1829?]`, and before year zero "circa early 2nd century BC" →
+  `[-0199~..-0170~]`. The 1st century BC, which N2 writes as a set, takes
+  one the same way: "circa 1st century BC" → `[-0099~..0000~]`. A whole
+  century that has a mask keeps it, qualified or not (`18XX~`).
+  Recorded so it is not re-proposed: the century's mask for a qualified
+  part is true and says less than the prose; an interval (`1800~/1829~`)
+  states a period that began and ended, where the prose names one year in
+  the part; and the qualifier on one end, or after the set, is no form of
+  this, since a set carries no qualifier and a phrase's goes on every
+  dated end (N10).
 
 - **N2 — century arithmetic:** the *n*th century runs
   `(n-1)·100 ..= (n-1)·100+99`. ISO 8601-1 3.1.2.23 defines a century as
@@ -118,12 +126,12 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   BC" → `-04XX/-02XX`), as a century after year zero does. **The 1st is the
   one-of set of its years** (6.2, 6.3 c), `[-0099..0000]`, carrying
   `BcCentury`: it holds the year `0000` and ninety-nine negative years, and
-  no mask covers both, since `-00XX` is -0099 to -0001. A set takes no
-  qualifier (D27) and is no endpoint (N1), so "circa 1st century BC" and
-  "2nd century BC to 1st century BC" are refused. python-edtf writes
+  no mask covers both, since `-00XX` is -0099 to -0001. A qualifier goes on
+  both ends of its range (N1), and a set is no endpoint (N18), so "2nd
+  century BC to 1st century BC" is refused. python-edtf writes
   `-01XX` for the 2nd century BC too. Recorded so it is not re-proposed:
-  every BC century as a set would be one form, kept by refusing the
-  qualified ones and by writing at level 2 what a mask says at level 1;
+  every BC century as a set would be one form, kept by writing at level 2
+  what a mask says at level 1;
   `-00XX` for the 1st leaves out the year 1 BC; and ISO's century form
   (`-01`, 4.4.1.8) is not in Annex A.
 
@@ -372,12 +380,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   → `[Y10000-01..]`, "after 31 December 9999" → `[Y10000-01-01..]`, "before
   January 10000 BC" → `[..Y-10000-12]`. Only a step past the last year core
   holds (D30) has no unit. The unit carries the
-  operand's qualifier ("before circa 1917" → `[..1916~]`), and a phrase
-  over a qualified century part keeps the part's edge ("no later than
-  early 19th century~" → `[..1829~]`), though the part alone falls back to
-  the century's mask (N1). A span — one `a..b`, standing alone or in a set of
-  either kind, or an interval with two dated ends, standing alone or as the
-  one element of a set of either kind — gives the `lo` of its start and the
+  operand's qualifier ("before circa 1917" → `[..1916~]`, "no later than early
+  19th century~" → `[..1829~]`). A span — one `a..b`, standing alone or in a
+  set of either kind, or an interval with two dated ends, standing alone or as
+  the one element of a set of either kind — gives the `lo` of its start and the
   `hi` of its end: "before 1914-1918" → `[..1913]`, "after early 19th century"
   → `[1830..]`, "before {1984..1986}" → `[..1983]`, "before 1670..1673"
   → `[..1669]`, "before [1914/1918]" → `[..1913]`. A set of one date, of either
@@ -446,13 +452,14 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
 
 - **N10 — whole-expression qualifiers distribute:** a qualifier scoping the
   whole input applies to every component ("circa June 1940" → `1940-06~`,
-  rendered in core's canonical trailing form) and, on intervals, to every
-  dated endpoint: "circa 1914-1918" → `1914~/1918~`, "1868-1871?" →
-  `1868?/1871?`. The symbols `?`, `~` and `%` scope alike, and like a
-  trailing qualifier word: a trailing symbol on a range or an "or" list
-  scopes all of it ("1868-1871~" → `1868~/1871~`, "1914 or 1985~" →
-  `[1914~,1985~]`). Text that is valid EDTF as it stands carries its
-  own qualifiers and passes through untouched ("1984?/2004~"), except
+  rendered in core's canonical trailing form) and, on intervals and on the
+  spans of years N1 writes, to every dated end (`QualifierDistributed`):
+  "circa 1914-1918" → `1914~/1918~`, "1868-1871?" → `1868?/1871?`, "circa
+  early 19th century" → `[1800~..1829~]`. The symbols `?`, `~` and `%` scope
+  alike, and like a trailing qualifier word: a trailing symbol on a range or
+  an "or" list scopes all of it ("1868-1871~" → `1868~/1871~`, "1914 or 1985~"
+  → `[1914~,1985~]`). Text that is valid EDTF as it stands carries its own
+  qualifiers and passes through untouched ("1984?/2004~"), except
   N13's code. Inside a phrase EDTF is tried first, then prose: where an
   expression ends with an EDTF interval, a set or a range that stands alone,
   mark included, it is read with the mark that value's own, and only where
@@ -693,10 +700,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   year, is the one-of set of A and B (N14), or is refused exactly when its
   readings are too many to list (N19);
   before and after compose: a form gives what its meaning gives over the
-  operand's readings, and is refused where that has no form over any of
-  them, a qualifier at the operand's edge carried through, a period takes the
-  operand's start or end as written, and no form states a year where the end
-  it reads states none (N8, N14); case
+  operand's readings, each with its qualifiers, and is refused where that
+  has no form over any of them, a period takes the operand's start or end as
+  written, and no form states a year where the end it reads states none (N8,
+  N14); case
   and whitespace never change an answer (N18); every emitted string
   re-reads as itself (N13); an option changes only what it resolves,
   whatever the other options are (N5, N6); no `XXXX` beside a stated year
@@ -719,10 +726,11 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   draws them whole, any language, any numeric order or none, and any of the
   hundred default centuries or none. The `normalize` fuzz target takes the
   same options from its input, with the text, and drives the same checks over
-  them. The constructive tests live there too: for every century 2 to 20,
-  century parts partition ISO's century exactly as one-of ranges; for every
-  century 2 to 99 BC, the mask holds exactly the century's years, and the 1st
-  is the set of its own (N2); and BC years.
+  them. The constructive tests live there too: for every century 1 to 99 on
+  each side of year zero, century parts partition ISO's century exactly as
+  one-of ranges, and a qualified part is that range with the qualifier on both
+  ends (N1); for every century 2 to 99 BC, the mask holds exactly the
+  century's years, and the 1st is the set of its own (N2); and BC years.
 - `src/outputs.rs` — the outputs record (`tests/fixtures/outputs/`): what
   every row of every language's tables reads as, with the inputs no row
   yields from `tests/fixtures/natlang/normalize-inputs.json`. Every note,

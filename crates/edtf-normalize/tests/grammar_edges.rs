@@ -1045,8 +1045,10 @@ fn or_sides_are_whole_readings() {
     ok("early 19th century or 1850", "[1800..1829,1850]");
     ok("1863 or 1864 or 1865", "[1863,1864,1865]");
     ok("1914-1918 or 1920", "[1914/1918,1920]");
-    // A qualified century part falls back to its mask inside the set (N1).
-    ok("1863 or circa early 19th century", "[1863,18XX~]");
+    // A qualified century part keeps its part inside the set (N1), and a
+    // qualifier of the whole list is on both its ends (N10).
+    ok("1863 or circa early 19th century", "[1863,1800~..1829~]");
+    ok("circa 1863 or early 19th century", "[1863~,1800~..1829~]");
     no_match_because(
         "1914-14 or 1920",
         Options::default(),
@@ -1376,15 +1378,12 @@ fn alternatives_and_range_ends_keep_their_readings() {
 }
 
 #[test]
-fn a_qualified_century_part_notes_its_mask() {
-    // A qualifier drops a century part to its century's mask (N1, N10):
-    // the part's note becomes the mask's, and the dropped modifier is noted.
-    let outcome = normalize("ca. early 19th century");
-    assert!(
-        matches!(&outcome, Outcome::Normalized(n)
-            if n.edtf == "18XX~"
-                && n.notes == [Note::CenturyMask, Note::ModifierDropped]),
-        "got {outcome:?}"
+fn a_qualified_century_part_notes_its_part_and_its_qualifier() {
+    // N1, N10: nothing of the part is dropped, and the qualifier is spread
+    // over both ends, as over an interval's.
+    assert_eq!(
+        notes_of("ca. early 19th century"),
+        Ok(vec![Note::CenturyPart, Note::QualifierDistributed])
     );
 }
 

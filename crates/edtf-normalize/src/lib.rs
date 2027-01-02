@@ -181,8 +181,8 @@ pub enum Note {
     BeforeAfter,
     /// A date with no year: the year is masked as `XXXX` (N9).
     MissingYearMasked,
-    /// A whole-expression qualifier was distributed over interval endpoints
-    /// (N10).
+    /// A whole-expression qualifier was distributed over both ends of an
+    /// interval or of a span of years (N10).
     QualifierDistributed,
     /// "X or Y": one one-of set `[X,Y]`, or, when an alternative is an
     /// all-members set, each alternative reported instead of picking one
@@ -301,9 +301,7 @@ impl Note {
             Self::SeasonCode => "season mapped to ISO 8601-2 sub-year grouping code",
             Self::BeforeAfter => "before/after expressed as a set; until/since as an open interval",
             Self::MissingYearMasked => "no year given; year masked as XXXX",
-            Self::QualifierDistributed => {
-                "whole-expression qualifier applied to every interval endpoint"
-            }
+            Self::QualifierDistributed => "whole-expression qualifier applied to every dated end",
             Self::OrAlternatives => {
                 "alternatives expressed as a set, or reported instead of picking one"
             }

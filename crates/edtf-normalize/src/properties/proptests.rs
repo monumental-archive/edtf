@@ -719,6 +719,12 @@ fn one_of_range(outcome: &Outcome) -> Option<(i64, i64)> {
     }
 }
 
+/// A year as EDTF writes it: four digits, after its sign before year zero.
+fn four_digits(year: i64) -> String {
+    let sign = if year < 0 { "-" } else { "" };
+    format!("{sign}{:04}", year.unsigned_abs())
+}
+
 /// The EDTF of a century read from a Roman numeral; `None` for any other
 /// outcome.
 fn roman_century(outcome: Outcome) -> Option<String> {
@@ -761,28 +767,48 @@ proptest! {
 
     /// N1 over N2: every century's parts partition ISO's century.
     ///
-    /// For every century 2 to 20, early, mid and late, and first half and
-    /// second half, each cover (n-1)00 to (n-1)99 (ISO 8601-1 3.1.2.23),
-    /// exactly and without overlap, as one-of ranges (ISO 8601-2 6.2, 6.3 c).
+    /// For every century 1 to 99 on the side of year zero that is drawn,
+    /// early, mid and late, and first half and second half, each cover the
+    /// century's hundred years (ISO 8601-1 3.1.2.23, 8601-2 4.4.1.8), exactly
+    /// and without overlap, as one-of ranges (ISO 8601-2 6.2, 6.3 c). A
+    /// qualified part is that range with the qualifier on both ends (N10).
     #[test]
-    fn century_parts_partition_the_century(options in any_options()) {
-        for (n, first) in (2_u8..=20).zip((100_i64..).step_by(100)) {
+    fn century_parts_partition_the_century(
+        options in any_options(),
+        before_year_zero in any::<bool>(),
+        (lead, trail, mark) in select(vec![
+            ("circa ", "", '~'),
+            ("", " maybe", '?'),
+            ("", "~", '~'),
+            ("", "?", '?'),
+            ("", "%", '%'),
+        ])
+    ) {
+        for (n, hundreds) in (1_u8..=99).zip((0_i64..).step_by(100)) {
+            let (era, first) = if before_year_zero {
+                (" BC", (-99_i64).saturating_sub(hundreds))
+            } else {
+                ("", hundreds)
+            };
             for parts in [
                 &["early", "mid", "late"][..],
                 &["first half of the", "second half of the"],
             ] {
                 let mut years = Vec::new();
                 for part in parts {
-                    let phrase = format!("{part} {n}th century");
+                    let phrase = format!("{part} {n}th century{era}");
                     let outcome = normalize_with(&phrase, en(options));
                     let (start, end) = one_of_range(&outcome)
                         .ok_or(outcome)
                         .expect("a century part is one one-of range");
                     assert!(start <= end, "{phrase}");
                     years.extend(start..=end);
+                    let qualified = format!("{lead}{phrase}{trail}");
+                    let [from, to] = [start, end].map(four_digits);
+                    assert_normalized(&qualified, &format!("[{from}{mark}..{to}{mark}]"), en(options));
                 }
                 let century: Vec<i64> = (first..).take(100).collect();
-                assert_eq!(years, century, "{parts:?} of the {n}th century");
+                assert_eq!(years, century, "{parts:?} of the {n}th century{era}");
             }
         }
     }

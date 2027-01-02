@@ -205,8 +205,9 @@ fn century_parts() {
     ok("конец XIX века", "[1870..1899]", 2);
     ok("первая половина XVIII века", "[1700..1749]", 2);
     ok("вторая половина XVIII века", "[1750..1799]", 2);
-    // A qualified part falls back to the century's mask (N1).
-    ok("около начала XIX века", "18XX~", 1);
+    // A qualified part keeps its part, and the 1st century BC its set (N1).
+    ok("около начала XIX века", "[1800~..1829~]", 2);
+    ok("около I века до н. э.", "[-0099~..0000~]", 2);
 }
 
 #[test]

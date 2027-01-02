@@ -46,18 +46,8 @@ enum Expr {
     Date(Date),
     /// An interval, from the prose grammar or an EDTF token.
     Interval(Interval),
-    /// One year of a span, `[lo..hi]` (ISO 8601-2 6.2, 6.3 c): a century
-    /// part, or the 1st century BC (N1, N2). `mask` is the looser date a
-    /// qualifier falls back to (N1).
-    Part {
-        /// The span's first year.
-        lo: Date,
-        /// The span's last year.
-        hi: Date,
-        /// The century's digit mask, where it has one (`18XX`, `-01XX`).
-        mask: Option<Date>,
-    },
-    /// A one-of set the grammar built (6.2): before/after (N8) or "or"
+    /// A one-of set the grammar built (ISO 8601-2 6.2): some year of a
+    /// century or of its part (N1, N2), before/after (N8) or "or"
     /// alternatives (N14).
     OneOf(Vec<SetElement>),
     /// Any other EDTF value an EDTF token holds: a set, a range or a datetime.
@@ -655,18 +645,23 @@ fn century(tokens: &[Token<'_>], lang: &Lang) -> Option<(u8, bool)> {
     century_words(&few_words(tokens), lang)
 }
 
-/// The year `offset` years after a century's first.
+/// One year of a century, from `first` to `last` years after its first: the
+/// one-of set over that range (ISO 8601-2 6.2, 6.3 c).
 ///
 /// The 19th century CE is 1800 to 1899 (ISO 8601-1 3.1.2.23: a century
 /// begins with a year divisible by 100), the 2nd BC is -0199 to -0100 and
 /// the 1st BC is -0099 to 0000 (year 0 exists; N2/N3).
-fn century_year(hundreds: u8, bc: bool, offset: i64) -> Option<Date> {
-    let first = if bc {
+fn year_of_century(hundreds: u8, bc: bool, first: i64, last: i64) -> Option<Expr> {
+    let start = if bc {
         i64::from(hundreds).checked_mul(-100)?.checked_sub(99)?
     } else {
         i64::from(hundreds).checked_mul(100)?
     };
-    date_y(first.checked_add(offset)?)
+    let year = |offset| date_y(start.checked_add(offset)?);
+    let span = RangeSpan::new(year(first)?.into(), year(last)?.into()).ok()?;
+    Some(Expr::OneOf(vec![SetElement::Range(RangeItem::Between(
+        span,
+    ))]))
 }
 
 /// Whole century as an expression: its digit mask, or the one-of range of its
@@ -674,11 +669,7 @@ fn century_year(hundreds: u8, bc: bool, offset: i64) -> Option<Date> {
 fn century_expr(hundreds: u8, bc: bool) -> Option<(Expr, Vec<Note>)> {
     let Some(mask) = century_date(hundreds, bc) else {
         return Some((
-            Expr::Part {
-                lo: century_year(hundreds, bc, 0)?,
-                hi: century_year(hundreds, bc, 99)?,
-                mask: None,
-            },
+            year_of_century(hundreds, bc, 0, 99)?,
             vec![Note::AstronomicalYear, Note::BcCentury],
         ));
     };
@@ -702,14 +693,7 @@ fn century_part_expr(span: Span, hundreds: u8, bc: bool) -> Option<(Expr, Vec<No
     if bc {
         notes.push(Note::AstronomicalYear);
     }
-    Some((
-        Expr::Part {
-            lo: century_year(hundreds, bc, first)?,
-            hi: century_year(hundreds, bc, last)?,
-            mask: century_date(hundreds, bc),
-        },
-        notes,
-    ))
+    Some((year_of_century(hundreds, bc, first, last)?, notes))
 }
 
 // ---------------------------------------------------------------------------
@@ -1236,7 +1220,6 @@ fn operand_ends(e: &Expr) -> Option<(Date, Date)> {
     match e {
         Expr::Date(d) => Some((*d, *d)),
         Expr::Interval(iv) => dated(iv),
-        Expr::Part { lo, hi, mask: _ } => Some((*lo, *hi)),
         Expr::OneOf(elements) => only(elements),
         Expr::Value(Edtf::Set(set)) => only(set.elements()),
         Expr::Value(Edtf::Range(range)) => match range.items() {
@@ -1807,9 +1790,8 @@ const fn qualify_date(d: &mut Date, q: Qualifier) {
 /// Distribute a whole-expression qualifier over every date a reading
 /// covers (N10).
 ///
-/// A century part falls back to its century's mask, recording the dropped
-/// modifier (N1), and a span with no mask fails. So does a set, a range or a
-/// datetime an EDTF token holds.
+/// A span of years takes it on both ends, as an interval does (N1). A set, a
+/// range or a datetime an EDTF token holds fails.
 fn qualify_candidate(c: &mut Candidate, q: Qualifier) -> Option<()> {
     if !q.is_qualified() {
         return Some(());
@@ -1830,17 +1812,6 @@ fn qualify_candidate(c: &mut Candidate, q: Qualifier) -> Option<()> {
             *iv = Interval::new(start, end).ok()?;
             c.notes.push(Note::QualifierDistributed);
         }
-        Expr::Part { mask, lo: _, hi: _ } => {
-            let mut d = (*mask)?;
-            qualify_date(&mut d, q);
-            c.expr = Expr::Date(d);
-            for n in &mut c.notes {
-                if *n == Note::CenturyPart {
-                    *n = Note::CenturyMask;
-                }
-            }
-            c.notes.push(Note::ModifierDropped);
-        }
         Expr::OneOf(elements) => {
             for e in elements {
                 match e {
@@ -1850,6 +1821,16 @@ fn qualify_candidate(c: &mut Candidate, q: Qualifier) -> Option<()> {
                         | RangeItem::OnOrAfter(RangeOperand::Date(d)),
                     ) => {
                         qualify_date(d, q);
+                    }
+                    SetElement::Range(RangeItem::Between(span)) => {
+                        let (RangeOperand::Date(first), RangeOperand::Date(last)) =
+                            (span.start(), span.end())
+                        else {
+                            return None;
+                        };
+                        *span = RangeSpan::new(first.qualified(q).into(), last.qualified(q).into())
+                            .ok()?;
+                        c.notes.push(Note::QualifierDistributed);
                     }
                     // A datetime has no place for a qualifier, and an
                     // alternative takes its own before the set is built (N14).
@@ -1883,10 +1864,6 @@ fn value_of(expr: Expr) -> Option<Edtf> {
     match expr {
         Expr::Date(d) => Some(Edtf::Date(d)),
         Expr::Interval(iv) => Some(Edtf::Interval(iv)),
-        Expr::Part { lo, hi, mask: _ } => {
-            let span = RangeSpan::new(lo.into(), hi.into()).ok()?;
-            one_member(vec![SetElement::Range(RangeItem::Between(span))])
-        }
         Expr::OneOf(elements) => one_member(elements),
         Expr::Value(v) => Some(v),
         Expr::Impossible => None,
