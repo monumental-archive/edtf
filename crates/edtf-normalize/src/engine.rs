@@ -393,7 +393,8 @@ pub(crate) fn day_num(t: &Token<'_>) -> Option<u8> {
     day_of(ordinal_digits(t)?)
 }
 
-/// Year token: a number with its era, or else one of 3–4 digits, nonzero.
+/// Year token: a number with its era, or else one of 3–4 digits, whatever its
+/// value (N3).
 fn year_num(t: &Token<'_>) -> Option<i64> {
     if let Kind::InEra {
         fields,
@@ -407,7 +408,7 @@ fn year_num(t: &Token<'_>) -> Option<i64> {
         return year_in_era(year, *bc);
     }
     plain(t)
-        .filter(|digits| matches!(digits.width, 3 | 4) && digits.value >= 1)
+        .filter(|digits| matches!(digits.width, 3 | 4))
         .map(|digits| digits.value)
 }
 

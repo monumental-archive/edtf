@@ -2891,7 +2891,7 @@ pub struct NumericDate {
 }
 
 impl NumericDate {
-    /// It as written.
+    /// It as written, its year in four digits: N5 reads no shorter one.
     fn text(self) -> String {
         let Self {
             first,
@@ -2899,7 +2899,7 @@ impl NumericDate {
             year,
             separator,
         } = self;
-        format!("{first}{separator}{second}{separator}{year}")
+        format!("{first}{separator}{second}{separator}{year:04}")
     }
 
     /// The date it is in `order`; `None` where that makes a number over 12 a
@@ -4619,6 +4619,12 @@ mod planted {
             year,
             separator: '/',
         }
+    }
+
+    #[test]
+    fn a_numeric_date_has_a_year_of_four_digits() {
+        assert_eq!(numeric(6, 2, 5).text(), "6/2/0005");
+        assert_eq!(numeric(6, 2, 1972).text(), "6/2/1972");
     }
 
     #[test]

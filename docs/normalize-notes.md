@@ -245,6 +245,13 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   Recorded so it is not re-proposed: "BC" before the year is not written so,
   and a row that allowed it would read a typing slip as a date; an era arm
   beside each date arm would leave the next date form without one.
+  **Without an era, a number of three or four digits is a year, whatever its
+  value**, and year 0 is one: "June 0000" is `0000-06`, "1 June 0000" is
+  `0000-06-01`, and "000" is `0000`, as "012" is `0012`. A number of one or two
+  digits is none ("June 0", "the year 00"). An era has no year 0, so "0 BC",
+  "June 0000 BC" and "AD 0" are refused, and core has no year -0000, so year 0
+  takes no sign (N4). Recorded so it is not re-proposed: four digits alone for
+  year 0, which would refuse one value of three digits and read every other.
   **Without an era, a number of more than four digits is a year after the word
   for one**: "the year 170000000" is `Y170000000`. A shorter number after the
   word reads as it does without it ("the year 1985" is `1985`). A range of

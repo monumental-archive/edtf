@@ -40,6 +40,15 @@ fn years_with_markers() {
     ok("1985 год", "1985", 0);
 }
 
+/// N3: a year without an era is a number of three or four digits, whatever its
+/// value.
+#[test]
+fn year_zero_is_a_year_beside_a_word() {
+    ok("июнь 0000 года", "0000-06", 0);
+    ok("июнь 000 года", "0000-06", 0);
+    ok("1 июня 0000 г.", "0000-06-01", 0);
+}
+
 #[test]
 fn qualifiers() {
     ok("около 1920", "1920~", 1);

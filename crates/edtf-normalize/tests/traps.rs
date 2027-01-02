@@ -107,6 +107,51 @@ fn an_era_without_its_year_is_refused() {
     }
 }
 
+/// N3: a year without an era is a number of three or four digits, whatever its
+/// value.
+#[test]
+fn year_zero_is_a_year_beside_a_word() {
+    ok("June 0000", "0000-06", 0);
+    ok("0000 June", "0000-06", 0);
+    ok("1 June 0000", "0000-06-01", 0);
+    ok("June 1, 0000", "0000-06-01", 0);
+    ok("spring 0000", "0000-21", 1);
+    ok("June to July 0000", "0000-06/0000-07", 0);
+    ok("before June 0000", "[..0000-05]", 2);
+    ok("spring 0000 - 0001", "0000-21/0001", 1);
+    ambiguous("winter 0000 - 0001", &["0000-24/0001-24", "0000-24/0001"]);
+    ok("000", "0000", 0);
+    ok("June 000", "0000-06", 0);
+    // A comma after a month and a number is between a day and a year.
+    ok("June 17,000", "0000-06-17", 0);
+}
+
+/// N3, N4: an era has no year 0 and a sign none either, and a number of one or
+/// two digits is no year without an era.
+#[test]
+fn year_zero_has_no_era_no_sign_and_three_digits_or_four() {
+    for input in [
+        "0 BC",
+        "000 BC",
+        "0000 BC",
+        "June 0000 BC",
+        "AD 0",
+        "AD 0000",
+        "-0000",
+        "-0000 June",
+        "June 0",
+        "June 00",
+        "the year 0",
+        "the year 00",
+        // Its shortened end is refused, as that of any year BC (N4).
+        "000 to 18",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+    // The hyphen is the separator of a range alone.
+    ok("January -0000", "0000-01/0000", 0);
+}
+
 /// A year of each kind that had no words: each phrase is its value, or is
 /// refused where it names none (N2, N3, N6, N9).
 #[test]
@@ -271,7 +316,6 @@ fn words_that_say_no_year_are_refused() {
         "170,000,000",
         "170000000",
         "June 170000000",
-        "June 17,000",
         "some year from 1900 to 1999, estimated to be 1850",
         "some year from 1900 to 1999, estimated to be 1950s",
         "some year from 1900 to 1999, estimated to be 1950?-04",
