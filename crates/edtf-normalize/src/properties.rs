@@ -71,8 +71,10 @@
 //!     parts is that date with each part's own qualifier (N10). So are the words
 //!     for a decade, a century and a millennium by their years (N2), for a date
 //!     with an unknown part (N9), for a year beyond four digits (N3) and for a
-//!     year with significant digits (N6). A list joined by "and" with a side
-//!     that is a one-of set has no value, and is refused (N14).
+//!     year with significant digits (N6), and for a range that is still running,
+//!     in every form of a range ([`observe_open_end`], N8). A list joined
+//!     by "and" with a side that is a one-of set has no value, and is refused
+//!     (N14).
 //! 18. A solidus between two items is a range sign and an "or": it gives what
 //!     each gives, the range first ([`check_solidus`], N4).
 //! 19. A shortened end year names the year its digits say, in every form, and
@@ -83,6 +85,9 @@
 //!     the date with its day first ([`check_year_first`], N5).
 //! 21. A qualification symbol in round brackets is the symbol as a word of its
 //!     own ([`check_bracketed_symbol`], N10).
+//! 22. A lower bound and an upper bound joined by "and", in either order, are
+//!     the range from the one to the other, or an impossible date where that
+//!     is none ([`check_between`], N8, N14).
 
 use core::iter;
 
@@ -348,59 +353,123 @@ fn unit_templates(quantifiers: &[(&str, SetKind)], units: &[(&str, Unit)]) -> Ve
         .collect()
 }
 
-/// One before/after row of a language.
+/// One before/after phrase of a language: a row, or a range sign with nothing
+/// after it.
 struct OpenTemplate {
-    /// The row's phrase.
+    /// The phrase's words.
     phrase: String,
-    /// What the row means.
+    /// What stands before the operand and after it, the spaces beside it
+    /// included.
+    around: [String; 2],
+    /// What the phrase means.
     meaning: Open,
-    /// Whether the phrase is read after its operand ("or later").
-    after: bool,
-    /// The phrase its answers are held to: its own, when it is read before
-    /// its operand. For one read after it, the first phrase of the same
-    /// meaning that is read before ("on or after"): held to itself, a row
-    /// with the wrong meaning would pass. `None` where the language has no
-    /// such phrase.
-    held_to: Option<String>,
+    /// What stands around a reading in the phrase its answers are held to: its
+    /// own, when it is read before its operand, and a spaced hyphen, when it is
+    /// a range sign. For any other, the first phrase of the same meaning that is
+    /// read before ("on or after"): held to itself, a row with the wrong meaning
+    /// would pass. `None` where the language has no such phrase.
+    held_to: Option<[String; 2]>,
 }
 
 impl OpenTemplate {
     /// What the form of `operand` is pasted from.
     fn parts<'text>(&'text self, operand: &'text str) -> [&'text str; 3] {
-        if self.after {
-            [operand, " ", &self.phrase]
-        } else {
-            [&self.phrase, " ", operand]
+        let [before, after] = &self.around;
+        [before, operand, after]
+    }
+
+    /// Whether the form of `operand` is its phrase and the operand, each with
+    /// its own tokens ([`keeps_tokens`]).
+    ///
+    /// A phrase written onto its operand ("pre-1850") is one token only there. A
+    /// hyphen written onto a year of three digits is no range sign ("185-").
+    fn keeps_tokens(&self, operand: &str, lang: &Lang) -> bool {
+        let [before, after] = &self.around;
+        let own = tokens_of(&[operand], lang);
+        if before.ends_with('-') {
+            let text = self.parts(operand).concat();
+            let form = tokens_of(&[&text], lang);
+            return form
+                .split_first()
+                .is_some_and(|(_, rest)| same_tokens(rest, &own));
         }
+        let three_digits = own
+            .last()
+            .and_then(Token::number)
+            .is_some_and(|(digits, suffix)| digits.width == 3 && suffix.is_none());
+        !(three_digits && after.starts_with(HYPHENS)) && keeps_tokens(&self.parts(operand), lang)
     }
 }
 
-/// Every before/after row of the language: the phrases read before their
-/// operand, then those read after it (N8).
-fn open_templates(phrases: &[(&[&str], Open)], postfixes: &[(&[&str], Open)]) -> Vec<OpenTemplate> {
+/// Every before/after row of a language: the phrases read before their
+/// operand, then those read after it and those read around it (N8).
+fn open_templates(
+    phrases: &[(&[&str], Open)],
+    postfixes: &[(&[&str], Open)],
+    frames: &[(Frame, Open)],
+) -> Vec<OpenTemplate> {
+    let leading = |row: &[&str]| {
+        let words = row.join(" ");
+        let space = if words.ends_with('-') { "" } else { " " };
+        [format!("{words}{space}"), String::new()]
+    };
+    let like = |meaning| {
+        let mut rows = phrases.iter();
+        rows.find(|phrase| phrase.1 == meaning)
+            .map(|phrase| leading(phrase.0))
+    };
     let before = phrases.iter().map(|&(row, meaning)| OpenTemplate {
         phrase: row.join(" "),
+        around: leading(row),
         meaning,
-        after: false,
-        held_to: Some(row.join(" ")),
+        held_to: Some(leading(row)),
     });
     let after = postfixes.iter().map(|&(row, meaning)| OpenTemplate {
         phrase: row.join(" "),
+        around: [String::new(), format!(" {}", row.join(" "))],
         meaning,
-        after: true,
-        held_to: phrases
-            .iter()
-            .find(|phrase| phrase.1 == meaning)
-            .map(|phrase| phrase.0.join(" ")),
+        held_to: like(meaning),
     });
-    before.chain(after).collect()
+    let on_both_sides = frames.iter().map(|&(frame, meaning)| OpenTemplate {
+        phrase: frame_row(frame),
+        around: [
+            format!("{} ", frame.before.join(" ")),
+            format!(" {}", frame.after.join(" ")),
+        ],
+        meaning,
+        held_to: like(meaning),
+    });
+    before.chain(after).chain(on_both_sides).collect()
+}
+
+/// Each range sign after an operand with nothing after it, unspaced and spaced
+/// (N8).
+fn unended_templates() -> Vec<OpenTemplate> {
+    HYPHENS
+        .into_iter()
+        .chain(DASHES)
+        .flat_map(|sign| {
+            ["", " "].map(|space| OpenTemplate {
+                phrase: String::from(sign),
+                around: [String::new(), format!("{space}{sign}")],
+                meaning: Open::From,
+                held_to: Some([String::new(), String::from(" -")]),
+            })
+        })
+        .collect()
+}
+
+/// Every before/after phrase of the language.
+fn every_open_template(lang: &Lang) -> Vec<OpenTemplate> {
+    let mut all = open_templates(lang.open_phrases, lang.open_postfixes, lang.open_frames);
+    all.extend(unended_templates());
+    all
 }
 
 /// `operand` with each before/after phrase of the language.
 #[must_use = "this only writes the forms: none is read by the normaliser here"]
 pub fn open_forms(operand: &str, language: Language) -> Vec<String> {
-    let lang = lang_for(language);
-    open_templates(lang.open_phrases, lang.open_postfixes)
+    every_open_template(lang_for(language))
         .into_iter()
         .map(|template| template.parts(operand).concat())
         .collect()
@@ -681,10 +750,11 @@ fn framed_inputs(
         .collect()
 }
 
-/// A year with each before/after phrase (N8).
-fn open_inputs(phrases: &[(&[&str], Open)], postfixes: &[(&[&str], Open)]) -> Vec<RowInputs> {
-    open_templates(phrases, postfixes)
-        .into_iter()
+/// A year with each before/after phrase of `rows`, and with each range sign after
+/// it (N8).
+fn open_inputs(rows: Vec<OpenTemplate>) -> Vec<RowInputs> {
+    rows.into_iter()
+        .chain(unended_templates())
         .map(|template| {
             let inputs = vec![template.parts("1985").concat()];
             let row = template.phrase;
@@ -693,15 +763,22 @@ fn open_inputs(phrases: &[(&[&str], Open)], postfixes: &[(&[&str], Open)]) -> Ve
         .collect()
 }
 
-/// Two years with each range pair and each range sign.
-fn range_inputs(pairs: &[(Option<&str>, &str)]) -> Vec<RowInputs> {
-    range_templates(pairs)
-        .into_iter()
-        .map(|[before, between]| RowInputs {
-            row: [before.trim(), between.trim()].join(" ").trim().into(),
-            inputs: vec![format!("{before}1914{between}1920")],
-        })
-        .collect()
+/// Two years with each range pair and each range sign, and a year before each of
+/// `ends` with each range pair and a hyphen, unspaced and spaced (N8).
+fn range_inputs(pairs: &[(Option<&str>, &str)], ends: &[&[&str]]) -> Vec<RowInputs> {
+    let templates = range_templates(pairs);
+    let open = row_inputs(ends.iter().map(|row| row.join(" ")), |end| {
+        templates
+            .iter()
+            .take(pairs.len().saturating_add(2))
+            .map(|[before, between]| format!("{before}1985{between}{end}"))
+            .collect()
+    });
+    let closed = templates.iter().map(|[before, between]| RowInputs {
+        row: [before.trim(), between.trim()].join(" ").trim().into(),
+        inputs: vec![format!("{before}1914{between}1920")],
+    });
+    closed.chain(open).collect()
 }
 
 /// Every part of a year, with a year and without (N7), and a day, a month, a part
@@ -874,6 +951,7 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
         modifiers,
         open_phrases,
         open_postfixes,
+        open_frames,
         or_words,
         and_words,
         units,
@@ -886,6 +964,7 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
         estimate_phrases,
         groups_digits,
         range_pairs,
+        open_ends,
         roman_centuries,
         edtf_letters,
         roman_letters,
@@ -937,8 +1016,8 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
         row_inputs([or_words, and_words].concat(), |word| {
             vec![list_form("1914", word, "1920")]
         }),
-        open_inputs(open_phrases, open_postfixes),
-        range_inputs(range_pairs),
+        open_inputs(open_templates(open_phrases, open_postfixes, open_frames)),
+        range_inputs(range_pairs, open_ends),
         unit_inputs(quantifiers, units, unit_ranges),
         framed_inputs(unit_templates(quantifiers, units), unit_opens, unknown_ends),
         year_group_inputs(year_groups, language),
@@ -1147,13 +1226,16 @@ fn tokens_of<'text>(parts: &[&'text str], lang: &Lang) -> Vec<Token<'text>> {
 /// around a hyphen write one date.
 fn keeps_tokens(parts: &[&str], lang: &Lang) -> bool {
     let text = parts.concat();
-    let pasted = tokens_of(&[&text], lang);
-    let own = tokens_of(parts, lang);
-    pasted.len() == own.len()
-        && pasted
+    same_tokens(&tokens_of(&[&text], lang), &tokens_of(parts, lang))
+}
+
+/// Whether the lexer decided the same of `left` and `right`, token by token.
+fn same_tokens(left: &[Token<'_>], right: &[Token<'_>]) -> bool {
+    left.len() == right.len()
+        && left
             .iter()
-            .zip(&own)
-            .all(|(token, part)| token.reads_as(part))
+            .zip(right)
+            .all(|(one, other)| one.reads_as(other))
 }
 
 /// Assert every form gave the first form's answer.
@@ -1503,6 +1585,30 @@ fn combinations(listed: &[String], orders: [Options; 2]) -> usize {
         .saturating_sub(shared)
 }
 
+/// Every form of a range from `start` to each word for an end that is still
+/// running, read, with the open interval it should be (N8).
+///
+/// Nothing unless `start` reads alone as one unqualified date and holds no range
+/// candidate or looser word.
+#[must_use = "an observation asserts nothing until `check_phrase` is given it"]
+pub fn observe_open_end(start: &str, options: Options) -> Vec<PhraseObservation> {
+    let lang = lang_for(options.language);
+    let date = one_date(start, options).filter(|_| binds_within(start, Level::Range, lang));
+    let value = date.and_then(|one| {
+        Interval::new(IntervalEndpoint::Date(one), IntervalEndpoint::Open)
+            .ok()
+            .map(Edtf::Interval)
+    });
+    let ends = lang.open_ends.iter().map(|row| row.join(" "));
+    let forms: Vec<String> = ends
+        .flat_map(|end| whole_range_forms(start, &end, lang))
+        .collect();
+    value.map_or_else(Vec::new, |open| {
+        let observe = |form: &String| observe_phrase(form, &open, options);
+        forms.iter().map(observe).collect()
+    })
+}
+
 /// Every "or" form of `left` and `right`, read, with the set they should
 /// give.
 ///
@@ -1632,9 +1738,21 @@ fn ends(reading: &Edtf) -> Option<[Date; 2]> {
     }
 }
 
+/// Whether a reading is a period: an interval, alone or as the one element of a
+/// set.
+fn is_period(reading: &Edtf) -> bool {
+    match reading {
+        Edtf::Interval(_) => true,
+        Edtf::Set(set) => matches!(set.elements(), [SetElement::Interval(_)]),
+        Edtf::Date(_) | Edtf::DateTime(_) | Edtf::Range(_) => false,
+    }
+}
+
 /// What the ends of an operand's readings alone settle of a row's answer: a
 /// period is from the start, or to the end, as written; and a row that counts
-/// from a day is refused where the end it reads states no year (N8). `None` where such a row reads a stated year in every reading.
+/// from a day is refused where the end it reads states no year (N8). "from" is
+/// refused before a period. `None` where a row that counts from a day reads a
+/// stated year in every reading.
 fn settled(meaning: Open, readings: &[Edtf]) -> Option<Answer> {
     let refused = Answer::Refused(NoMatchReason::OutOfGrammar);
     let Some(spans) = readings.iter().map(ends).collect::<Option<Vec<_>>>() else {
@@ -1651,7 +1769,9 @@ fn settled(meaning: Open, readings: &[Edtf]) -> Option<Answer> {
         Some(Answer::Read(distinct))
     };
     match meaning {
-        Open::Since => periods(|[start, _]| format!("{start}/..")),
+        // The end of a range is written, so nothing leaves it open.
+        Open::From if readings.iter().any(is_period) => Some(refused),
+        Open::Since | Open::From => periods(|[start, _]| format!("{start}/..")),
         Open::Until => periods(|[_, end]| format!("../{end}")),
         Open::Before | Open::OnOrAfter => spans
             .iter()
@@ -1676,8 +1796,8 @@ fn marked_as(date: Date, like: Date) -> Option<Date> {
     Date::new(year, month, field(date.day(), like.day())?).ok()
 }
 
-/// What `phrase`, whose meaning is `meaning`, should give over `reading`, a
-/// reading of an operand and its EDTF string.
+/// What the phrase `before` … `after`, whose meaning is `meaning`, should give
+/// over `reading`, a reading of an operand and its EDTF string.
 ///
 /// A row that counts from a day is asked over the reading without its
 /// qualifiers, and each is then put on the part of the answer it is on in the
@@ -1685,12 +1805,12 @@ fn marked_as(date: Date, like: Date) -> Option<Date> {
 /// over every text alike. Any other row is asked over the reading as it is, and
 /// so is one where the bare text is a colliding code (N13).
 fn over_reading(
-    phrase: &str,
+    [before, after]: &[String; 2],
     meaning: Open,
     (reading, edtf): (&Edtf, &str),
     options: Options,
 ) -> Answer {
-    let over = |text: &str| Answer::of(&normalize_with(&format!("{phrase} {text}"), options));
+    let over = |text: &str| Answer::of(&normalize_with(&format!("{before}{text}{after}"), options));
     let marked = || {
         let [start, end] = ends(reading)?;
         let (like, [open, close]) = match meaning {
@@ -1698,7 +1818,7 @@ fn over_reading(
             Open::OnOrBefore => (end, ["[..", "]"]),
             Open::After => (end, ["[", "..]"]),
             Open::OnOrAfter => (start, ["[", "..]"]),
-            Open::Since | Open::Until => return None,
+            Open::Since | Open::From | Open::Until => return None,
         };
         let bare = edtf.replace(['?', '~', '%'], "");
         if !reads_as_itself(&bare, options) {
@@ -1748,9 +1868,9 @@ pub fn observe_open(operand: &str, options: Options) -> Option<Vec<OpenForm>> {
         .into_iter()
         .map(|(value, _)| value)
         .collect();
-    let forms = open_templates(lang.open_phrases, lang.open_postfixes)
+    let forms = every_open_template(lang)
         .into_iter()
-        .filter(|template| keeps_tokens(&template.parts(operand), lang))
+        .filter(|template| template.keeps_tokens(operand, lang))
         .filter_map(|template| {
             let held_to = template.held_to.as_ref()?;
             let mut answers: Vec<Answer> = Vec::new();
@@ -1762,7 +1882,11 @@ pub fn observe_open(operand: &str, options: Options) -> Option<Vec<OpenForm>> {
             }
             let input = template.parts(operand).concat();
             let answer = Answer::of(&normalize_with(&input, options));
-            Some(OpenForm {
+            // "from" before a period can open that range: "from 1914 to 1918".
+            let is_range = template.meaning == Open::From
+                && values.iter().any(is_period)
+                && answer == Answer::Read(alone.clone());
+            (!is_range).then_some(OpenForm {
                 input,
                 answer,
                 over_readings: answers,
@@ -3142,7 +3266,7 @@ pub fn observe_solidus(
             forms: observe_all(texts.iter().map(|text| within(text)).collect(), options),
         }
     };
-    let phrases = open_templates(lang.open_phrases, lang.open_postfixes);
+    let phrases = every_open_template(lang);
     Some([under(None), under(phrases.iter().cycle().nth(phrase))])
 }
 
@@ -3372,6 +3496,95 @@ pub fn observe_bracketed_symbol(input: &str, options: Options) -> Vec<Forms> {
 pub fn check_bracketed_symbol(observations: &[Forms]) {
     for forms in observations {
         check_agree("round brackets change the symbol", forms);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 22. Two bounds joined by "and" (N8, N14)
+
+/// A lower and an upper bound, joined by each "and" word in either order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct BetweenObservation {
+    /// The range from the one to the other, or the refusal where there is none.
+    pub expected: Answer,
+    /// Each form, read.
+    pub forms: Forms,
+}
+
+/// `lower` and `upper`, each under a set row of its side of the before/after
+/// phrases, joined by "and".
+///
+/// The rows are those `rows` counts to, from the first again after the last.
+/// `None` unless each bound reads alone, as one unqualified reading in either
+/// numeric order, and takes nothing of the other: a mark at the end of the text
+/// would be both bounds' (N10), and what is written once rule 15 holds.
+#[must_use = "an observation asserts nothing until `check_between` is given it"]
+pub fn observe_between(
+    [lower, upper]: [&str; 2],
+    rows: [usize; 2],
+    options: Options,
+) -> Option<BetweenObservation> {
+    let lang = lang_for(options.language);
+    let templates = every_open_template(lang);
+    let bound = |operand: &str, meanings: [Open; 2], row: usize| {
+        let mut sided = templates
+            .iter()
+            .filter(|template| meanings.contains(&template.meaning))
+            .cycle();
+        let template = sided.nth(row)?;
+        (binds_within(operand, Level::Open, lang) && template.keeps_tokens(operand, lang))
+            .then(|| template.parts(operand).concat())
+    };
+    let [low_row, high_row] = rows;
+    let low = bound(lower, [Open::After, Open::OnOrAfter], low_row)?;
+    let high = bound(upper, [Open::Before, Open::OnOrBefore], high_row)?;
+    let orders = in_one_text(&[lower, upper], options)?;
+    let alone = |text: &str| {
+        in_either_order(orders, |under| one_reading(text, under))
+            .map(|value| value.to_string())
+            .filter(|edtf| unqualified(edtf))
+    };
+    let (first, last) = (alone(&low)?, alone(&high)?);
+    let span = format!(
+        "{}..{}",
+        first.strip_suffix("..]")?,
+        last.strip_prefix("[..")?
+    );
+    for listed in [[&low, &high], [&high, &low]] {
+        let sides = listed.map(Clone::clone);
+        if may_take_an_era(&sides, options)
+            || may_take_a_form(&sides, options)
+            || may_take_a_period(&sides, options)
+        {
+            return None;
+        }
+    }
+    let forms = [(&low, &high), (&high, &low)]
+        .into_iter()
+        .flat_map(|(one, other)| and_forms(one, other, options.language))
+        .collect();
+    Some(BetweenObservation {
+        expected: Edtf::parse(&span)
+            .map_or(Answer::Refused(NoMatchReason::ImpossibleDate), |range| {
+                Answer::Read(vec![range.to_string()])
+            }),
+        forms: observe_all(forms, options),
+    })
+}
+
+/// Rule 22: a lower bound and an upper bound joined by "and" are the range
+/// between them.
+///
+/// # Panics
+///
+/// When a form gives anything else.
+pub fn check_between(observation: &BetweenObservation) {
+    for (input, answer) in &observation.forms {
+        assert_eq!(
+            *answer, observation.expected,
+            "two bounds are not the range between them: {input:?}"
+        );
     }
 }
 
@@ -3645,15 +3858,51 @@ mod planted {
                 "prior to 1914",
                 "earlier than 1914",
                 "later than 1914",
+                "up to 1914",
                 "before 1914",
+                "pre-1914",
+                "ante 1914",
                 "after 1914",
+                "post-1914",
+                "post 1914",
                 "until 1914",
+                "through 1914",
+                "to 1914",
                 "since 1914",
+                "from 1914",
                 "by 1914",
                 "1914 at the earliest",
                 "1914 at the latest",
                 "1914 or later",
                 "1914 or earlier",
+                "1914 and later",
+                "1914 and after",
+                "1914 and earlier",
+                "1914 and before",
+                "1914 onwards",
+                "1914 onward",
+                "from 1914 onwards",
+                "from 1914 onward",
+                "1914-",
+                "1914 -",
+                "1914\u{2010}",
+                "1914 \u{2010}",
+                "1914\u{2212}",
+                "1914 \u{2212}",
+                "1914\u{2011}",
+                "1914 \u{2011}",
+                "1914\u{fe63}",
+                "1914 \u{fe63}",
+                "1914\u{ff0d}",
+                "1914 \u{ff0d}",
+                "1914\u{2012}",
+                "1914 \u{2012}",
+                "1914\u{2013}",
+                "1914 \u{2013}",
+                "1914\u{2014}",
+                "1914 \u{2014}",
+                "1914\u{2015}",
+                "1914 \u{2015}",
             ]
         );
     }
@@ -3676,12 +3925,22 @@ mod planted {
         let templates = open_templates(
             &[(&["before"], Open::Before)],
             &[(&["or", "later"], Open::OnOrAfter)],
+            &[],
         );
         let rows: Vec<_> = templates
             .iter()
-            .map(|template| (template.phrase.as_str(), template.held_to.as_deref()))
+            .map(|template| {
+                let held_to = template.held_to.as_ref().map(|around| around.concat());
+                (template.phrase.as_str(), held_to)
+            })
             .collect();
-        assert_eq!(rows, [("before", Some("before")), ("or later", None)]);
+        assert_eq!(
+            rows,
+            [
+                ("before", Some(String::from("before "))),
+                ("or later", None)
+            ]
+        );
     }
 
     #[test]
@@ -3695,12 +3954,29 @@ mod planted {
         }));
         let english = lang_for(Language::English);
         assert_eq!(
-            open_templates(english.open_phrases, english.open_postfixes)
-                .into_iter()
-                .filter(|template| template.after)
-                .filter_map(|template| template.held_to)
-                .collect::<Vec<_>>(),
-            ["on or after", "on or before", "on or after", "on or before"]
+            open_templates(
+                &[
+                    (&["since"], Open::Since),
+                    (&["on", "or", "after"], Open::OnOrAfter)
+                ],
+                english.open_postfixes,
+                english.open_frames
+            )
+            .into_iter()
+            .skip(2)
+            .filter_map(|template| Some((template.phrase, template.held_to?.concat())))
+            .collect::<Vec<_>>(),
+            [
+                ("at the earliest", "on or after "),
+                ("or later", "on or after "),
+                ("and later", "on or after "),
+                ("and after", "on or after "),
+                ("onwards", "since "),
+                ("onward", "since "),
+                ("from onwards", "since "),
+                ("from onward", "since "),
+            ]
+            .map(|(phrase, held_to)| (String::from(phrase), String::from(held_to)))
         );
     }
 
@@ -4169,11 +4445,22 @@ mod planted {
         for operand in [
             "some year from 1670 to 1673",
             "every month from 1985-04 to 1985-06",
-            // Open on one side it is none, and nor is an unknown end.
-            "every year up to 1985",
+            // An interval with an unknown end is none.
             "from 1985, end unknown",
         ] {
             assert_observed_and_composes(operand);
+        }
+        // Nor is a range with one open side, which a before/after phrase of its
+        // own says ("up to"), as no other operand does.
+        for operand in ["every year up to 1985", "every year from 1985 onwards"] {
+            assert_eq!(observe_open(operand, en()), None, "{operand:?}");
+            for form in open_forms(operand, Language::English) {
+                assert_eq!(
+                    Answer::of(&normalize_with(&form, en())),
+                    refusal(),
+                    "{form:?}"
+                );
+            }
         }
     }
 
@@ -4374,6 +4661,95 @@ mod planted {
         ] {
             assert_eq!(observe_open(operand, en()), None, "{operand:?}");
         }
+    }
+
+    #[test]
+    fn a_range_that_is_still_running_is_observed_in_every_form() {
+        let observed = observe_open_end("1985", en());
+        let pairs = lang_for(Language::English).range_pairs.len();
+        let signs = HYPHENS.len().saturating_add(DASHES.len());
+        // Two words, after each pair and each sign, unspaced and spaced.
+        let forms = pairs.saturating_add(signs.saturating_mul(2));
+        assert_eq!(observed.len(), forms.saturating_mul(2));
+        observed.iter().for_each(check_phrase);
+        for start in ["1985?", "1914-1918", "1/2/1985", "before 1985", "present"] {
+            assert_eq!(observe_open_end(start, en()), [], "{start:?}");
+        }
+    }
+
+    #[test]
+    fn two_bounds_are_observed_in_either_order() {
+        let observe = |operands, rows| observe_between(operands, rows, en());
+        // Row 2 of the lower bounds is "not earlier than", and row 3 of the
+        // upper ones "not after".
+        let observation = observe(["1850", "1860"], [2, 3]).expect("two bounds are observed");
+        assert_eq!(
+            observation,
+            BetweenObservation {
+                expected: read(&["[1850..1860]"]),
+                forms: vec![
+                    (
+                        String::from("not earlier than 1850 and not after 1860"),
+                        read(&["[1850..1860]"]),
+                    ),
+                    (
+                        String::from("not after 1860 and not earlier than 1850"),
+                        read(&["[1850..1860]"]),
+                    ),
+                ],
+            }
+        );
+        let reversed = observe(["1860", "1850"], [0, 0]).expect("two bounds are observed");
+        assert_eq!(
+            reversed.expected,
+            Answer::Refused(NoMatchReason::ImpossibleDate)
+        );
+        check_between(&reversed);
+        for operands in [
+            // No bound alone, two readings, a mark, and a shared era.
+            ["June", "1860"],
+            ["1/2/1850", "1860"],
+            ["1850", "1860?"],
+            ["500", "400 BC"],
+        ] {
+            assert_eq!(observe(operands, [0, 0]), None, "{operands:?}");
+        }
+        // Russian has no "and" (N14), so there is no form.
+        let russian = observe_between(["1850", "1860"], [0, 0], ru());
+        assert_eq!(russian.map(|one| one.forms), Some(Vec::new()));
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "two bounds are not the range between them: \"after 1850 and before 1860\""
+    )]
+    fn two_bounds_that_are_no_range_fail() {
+        check_between(&BetweenObservation {
+            expected: read(&["[1851..1859]"]),
+            forms: vec![(String::from("after 1850 and before 1860"), refusal())],
+        });
+    }
+
+    #[test]
+    fn a_range_sign_with_nothing_after_it_is_observed() {
+        let forms = observe_open("1985", en()).expect("a year is an operand");
+        for input in ["1985-", "1985 -", "1985\u{2013}", "1985 \u{2013}"] {
+            let form = forms.iter().find(|form| form.input == input);
+            assert_eq!(
+                form.map(|one| &one.answer),
+                Some(&read(&["1985/.."])),
+                "{input:?}"
+            );
+        }
+        // A hyphen written onto three digits is no range sign, and a dash is.
+        let short = observe_open("185", en()).expect("a year is an operand");
+        let signed = |input: &str| short.iter().any(|form| form.input == input);
+        assert!(!signed("185-") && signed("185 -") && signed("185\u{2013}"));
+        // The end of a period is written: "from" opens that range, or nothing.
+        let period = observe_open("1914 to 1918", en()).expect("a period is an operand");
+        assert!(period.iter().all(|form| form.input != "from 1914 to 1918"));
+        let signs = period.iter().filter(|form| form.input.ends_with('-'));
+        assert!(signs.clone().count() > 0 && signs.clone().all(|form| form.answer == refusal()));
     }
 
     #[test]

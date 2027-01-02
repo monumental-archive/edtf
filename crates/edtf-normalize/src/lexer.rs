@@ -939,11 +939,34 @@ impl<'text> Lexer<'text, '_> {
         }
     }
 
+    /// Add the before/after phrase that is written onto what follows it in
+    /// `run` ("pre-1850") as a word of its own, the space after it empty (N8),
+    /// and give what follows. Symbols may stand before it, as before any word.
+    fn attached_phrase(&mut self, run: &'text str) -> &'text str {
+        let (marks, text) = cut_while(run, is_symbol);
+        let phrases = self.lang.open_phrases.iter();
+        let operand = phrases
+            .filter_map(|(row, _)| match row {
+                [word] if word.ends_with('-') => after(text, word),
+                _ => None,
+            })
+            .find(|rest| !rest.is_empty());
+        let Some((phrase, rest)) = operand.and_then(|rest| Some((text.strip_suffix(rest)?, rest)))
+        else {
+            return run;
+        };
+        self.symbols(split_marks(marks).1);
+        self.tokens
+            .extend([Token::new(Kind::Word, phrase), Token::new(Kind::Space, "")]);
+        rest
+    }
+
     /// Read the text between two spaces or typographic dashes.
     ///
     /// A set, a range or a datetime is one token, its commas and hyphens its
     /// own (N18); any other comma separates words.
-    fn run(&mut self, run: &'text str) {
+    fn run(&mut self, typed: &'text str) {
+        let run = self.attached_phrase(typed);
         if matches!(
             read_edtf(run, self.lang),
             Some((Edtf::Set(_) | Edtf::Range(_) | Edtf::DateTime(_), _))
@@ -1767,6 +1790,7 @@ fn phrase_at(
         lang.explicit_no_date,
         lang.unknown_phrases,
         lang.estimate_phrases,
+        lang.open_ends,
     ];
     let kept = whole_rows
         .concat()
@@ -1774,7 +1798,9 @@ fn phrase_at(
         .map(|row| (row, Stops::Kept));
     let unit_opens = lang.unit_opens.iter().map(|&(frame, _)| frame);
     let unknown_ends = lang.unknown_ends.iter().map(|&(frame, _)| frame);
+    let open_frames = lang.open_frames.iter().map(|&(frame, _)| frame);
     let framed = unit_opens
+        .chain(open_frames)
         .chain(unknown_ends)
         .flat_map(|frame| [frame.before, frame.after])
         .map(|row| (row, Stops::EndIgnored));
@@ -1790,10 +1816,10 @@ fn phrase_at(
         .max_by_key(|(row, _)| row.len())
 }
 
-/// Whether `tokens` start with `row` and nothing of the same alternative
-/// follows it: an "or" word is next, or the expression ends there (N8). A
-/// comma separates words as a space does, and a trailing qualifier comes
-/// after the expression (N10).
+/// Whether `tokens` start with `row` and nothing of the same side of a list
+/// follows it: an "or" or an "and" word is next, or the expression ends there
+/// (N8). A comma separates words as a space does, and a trailing qualifier
+/// comes after the expression (N10).
 ///
 /// In "1985 or later than 1990" the words "or later" are no phrase, so that
 /// "or" separates two alternatives.
@@ -1809,7 +1835,10 @@ fn ends_alternative(tokens: &[Token<'_>], row: &[&str], stops: Stops, lang: &Lan
                         && !lang.approx_trailing.contains(&token.word())
                         && !lang.uncertain_trailing.contains(&token.word())
                 })
-                .is_none_or(|next| lang.or_words.iter().any(|word| next.is(word, Stops::Kept)))
+                .is_none_or(|next| {
+                    let mut separators = lang.or_words.iter().chain(lang.and_words);
+                    separators.any(|word| next.is(word, Stops::Kept))
+                })
         })
 }
 
@@ -2401,6 +2430,21 @@ mod tests {
             ])
         );
         assert_eq!(kind(&en("ca.june"), 0), Some(Kind::Word));
+    }
+
+    #[test]
+    fn a_phrase_written_onto_its_operand_is_a_word() {
+        for (text, expected) in [
+            ("pre-1850", &["pre-", "", "1850"][..]),
+            ("~pre-1850", &["~", "pre-", "", "1850"]),
+            ("Post\u{2010}June", &["Post\u{2010}", "", "June"]),
+            // Nothing is written onto it, and a dash is a word of its own.
+            ("pre- 1850", &["pre", "-", " ", "1850"]),
+            ("pre\u{2013}1850", &["pre", "", "\u{2013}", "", "1850"]),
+        ] {
+            let typed: Vec<&str> = en(text).iter().map(|token| token.typed).collect();
+            assert_eq!(typed, expected, "{text:?}");
+        }
     }
 
     #[test]

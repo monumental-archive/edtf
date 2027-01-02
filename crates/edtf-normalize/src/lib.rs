@@ -182,9 +182,10 @@ pub enum Note {
     /// sub-year grouping code (N7).
     SeasonCode,
     /// before/after rendered as a one-of set, `[..1916]` or `[1918..]`, or
-    /// "until"/"since" as an open interval, `../X` or `X/..`; or "every year
-    /// up to" and "every year from … onwards" as a set of all its members,
-    /// `{..1985}` or `{1985..}` (N8).
+    /// "until"/"since" as an open interval, `../X` or `X/..`; two bounds
+    /// joined by "and" as the one-of set between them, `[1851..1859]`; or
+    /// "every year up to" and "every year from … onwards" as a set of all its
+    /// members, `{..1985}` or `{1985..}` (N8).
     BeforeAfter,
     /// A date with no year: the year is masked as `XXXX` (N9).
     MissingYearMasked,

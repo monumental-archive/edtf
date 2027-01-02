@@ -467,6 +467,27 @@
     { "language": "en", "input": "19th cent." },
     { "language": "en", "input": "2nd-3rd cent." },
     { "language": "ru", "input": "1940 января 12" },
-    { "language": "ru", "input": "1980-е(?)" }
+    { "language": "ru", "input": "1980-е(?)" },
+    { "language": "en", "input": "after 1850 and before 1860" },
+    { "language": "en", "input": "before 1860 and after 1850" },
+    { "language": "en", "input": "not before 1850 and not after 1860" },
+    { "language": "en", "input": "1850 or later and 1860 or earlier" },
+    { "language": "en", "input": "after 1860 and before 1850" },
+    { "language": "en", "input": "after 500 and before 400 BC" },
+    { "language": "en", "input": "after 1850 and after 1860" },
+    { "language": "en", "input": "from June 1940 onwards" },
+    { "language": "en", "input": "pre-19th century" },
+    { "language": "en", "input": "circa pre-1850" },
+    { "language": "en", "input": "1900-?" },
+    { "language": "en", "input": "1850 or 1900-" },
+    { "language": "en", "input": "185-" },
+    { "language": "en", "input": "from 1914 through 1918" },
+    { "language": "en", "input": "from 1914-1918" },
+    { "language": "ru", "input": "по июнь 1940 г." },
+    { "language": "en", "input": "185 -" },
+    { "language": "en", "input": "present" },
+    { "language": "en", "input": "present to 1900" },
+    { "language": "en", "input": "1900/present" },
+    { "language": "en", "input": "from 1900-present" }
   ]
 }

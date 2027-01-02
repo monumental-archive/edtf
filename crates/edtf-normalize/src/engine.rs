@@ -2316,11 +2316,28 @@ fn read_beside<E>(
     Ok(without_era.filter(|_| !settled_mark))
 }
 
+/// The range sign that ends `tokens` with nothing after it ("1900-"), and what
+/// precedes it (N8).
+///
+/// A hyphen written onto a number of three digits is none: a catalogue writes
+/// it for the year's last digit ("185-").
+fn unended_range<'list, 'text>(
+    tokens: &'list [Token<'text>],
+) -> Option<(Open, &'list [Token<'text>])> {
+    let (sign, start) = tokens.split_last()?;
+    let for_digit = start
+        .last()
+        .and_then(plain)
+        .is_some_and(|digits| digits.width == 3);
+    (sign.is_hyphen() && !for_digit).then_some((Open::From, start))
+}
+
 /// Before and after (N8): six meanings, one per row of the language's
-/// `open_phrases` table, read before the operand, and of its
-/// `open_postfixes` table, read after it. A text may start with a row and
-/// end with one ("с 1914 по 1918 или позже", where "с" opens the range): it
-/// is read under each, and every reading is reported.
+/// `open_phrases` table, read before the operand, of its `open_postfixes`
+/// table, read after it, and of its `open_frames` table, read around it. A
+/// range sign with nothing after it is one more. A text may start with a row
+/// and end with one ("с 1914 по 1918 или позже", where "с" opens the range):
+/// it is read under each, and every reading is reported.
 ///
 /// Strictly before and after, and on or before and after, are one-of sets
 /// (ISO 8601-2 6.3 a, b); "until" and "since" state a period, an open
@@ -2339,6 +2356,8 @@ fn parse_open(
     let phrases = [
         leading_row(tokens, lang.open_phrases),
         trailing_row(tokens, lang.open_postfixes, Stops::EndIgnored),
+        framed(tokens, lang.open_frames),
+        unended_range(tokens),
     ];
     let under = |(open, rest)| {
         read_expression(rest, lang, |inner, q| {
@@ -2393,6 +2412,18 @@ fn operand_ends(e: &Expr) -> Option<(Date, Date)> {
     }
 }
 
+/// Whether an operand is a period: an interval, alone or as the one element of
+/// a set of either kind (N8).
+fn is_period(e: &Expr) -> bool {
+    let elements = match e {
+        Expr::Interval(_) => return true,
+        Expr::Set(_, elements) => elements.as_slice(),
+        Expr::Value(Edtf::Set(set)) => set.elements(),
+        Expr::Date(_) | Expr::Value(_) | Expr::Impossible => return false,
+    };
+    matches!(elements, [SetElement::Interval(_)])
+}
+
 /// The before/after expression for one operand (N8).
 ///
 /// A period row takes the operand's start or end as written. A set row counts
@@ -2417,7 +2448,9 @@ fn open_expr(open: Open, operand: &Expr, q: Qualifier) -> Option<Expr> {
             IntervalEndpoint::Open,
             IntervalEndpoint::Date(end.qualified(q)),
         ),
-        Open::Since => period(
+        // Its end is written, so the range is not left open.
+        Open::From if is_period(operand) => None,
+        Open::Since | Open::From => period(
             IntervalEndpoint::Date(start.qualified(q)),
             IntervalEndpoint::Open,
         ),
@@ -2640,15 +2673,65 @@ fn parse_sides(
     })
 }
 
-/// The set of `kind` that one reading of each side makes. Where that is none,
-/// each side of an "or" list is a reading of it; no side of an "and" list is,
-/// since it states them all (N14).
+/// What a side of an "and" list says of one date between two (N8).
+#[derive(Clone, Copy)]
+enum Side {
+    /// It is on or after this one.
+    Lower(RangeOperand),
+    /// It is on or before this one.
+    Upper(RangeOperand),
+    /// The calendar has no such date (N14).
+    Impossible,
+}
+
+impl Side {
+    /// The bound that `expr` is: what a set row of the before/after phrases
+    /// makes. EDTF that is typed is none ([`Expr::Value`]).
+    fn of(expr: &Expr) -> Option<Self> {
+        match expr {
+            Expr::Set(SetKind::OneMember, elements) => match *elements.as_slice() {
+                [SetElement::Range(RangeItem::OnOrAfter(date))] => Some(Self::Lower(date)),
+                [SetElement::Range(RangeItem::OnOrBefore(date))] => Some(Self::Upper(date)),
+                _ => None,
+            },
+            Expr::Impossible => Some(Self::Impossible),
+            Expr::Date(_) | Expr::Interval(_) | Expr::Set(..) | Expr::Value(_) => None,
+        }
+    }
+}
+
+/// The range between a lower bound and an upper bound, in either order:
+/// "after 1850 and before 1860" is `[1851..1859]` (N8). It is impossible where
+/// the two leave nothing between them, and where either is (N14).
+fn between_bounds(joined: &[Candidate]) -> Option<Expr> {
+    let [one, other] = joined else { return None };
+    match (Side::of(&one.expr)?, Side::of(&other.expr)?) {
+        (Side::Lower(first), Side::Upper(last)) | (Side::Upper(last), Side::Lower(first)) => {
+            let span = RangeSpan::new(first, last);
+            Some(span.map_or(Expr::Impossible, |held| {
+                one_range(SetKind::OneMember, RangeItem::Between(held))
+            }))
+        }
+        (Side::Impossible, _) | (_, Side::Impossible) => Some(Expr::Impossible),
+        (Side::Lower(_), Side::Lower(_)) | (Side::Upper(_), Side::Upper(_)) => None,
+    }
+}
+
+/// The set of `kind` that one reading of each side makes, or the range between
+/// two bounds that "and" joins ([`between_bounds`]). Where that is none, each
+/// side of an "or" list is a reading of it; no side of an "and" list is, since
+/// it states them all (N14).
 fn gathered(kind: SetKind, joined: &[Candidate]) -> Option<Reading> {
     let (word, note) = match kind {
         SetKind::OneMember => (" or ", Note::OrAlternatives),
         SetKind::AllMembers => (" and ", Note::AndMembers),
     };
-    let Some(set) = set_of(kind, joined) else {
+    let between = match kind {
+        SetKind::OneMember => None,
+        SetKind::AllMembers => between_bounds(joined),
+    };
+    let lists = between.is_none();
+    let Some(set) = between.or_else(|| set_of(kind, joined)) else {
         let alternatives = || {
             joined.iter().cloned().map(|mut c| {
                 c.notes.push(note);
@@ -2664,7 +2747,9 @@ fn gathered(kind: SetKind, joined: &[Candidate]) -> Option<Reading> {
             notes.push(n);
         }
     }
-    notes.push(note);
+    if lists {
+        notes.push(note);
+    }
     let named: Vec<&str> = joined
         .iter()
         .map(|c| c.reading.as_str())
@@ -3162,6 +3247,9 @@ fn endpoint_pair(
     if let Some(shortened) = shortened_pair(left, right, separator, settled, lang) {
         return Some(shortened);
     }
+    if let Some(open) = open_ended_pair(left, right, settled, lang) {
+        return Some(open);
+    }
     // Neither says anything for the other unless it reads without it. The end is
     // read beside a month that opens the start ("January 12-13"); an era that
     // does waits, since a shortened year comes before it (N4).
@@ -3188,6 +3276,29 @@ fn endpoint_pair(
     combine([starts, ends], |parts| {
         let [start, end] = <[Candidate; 2]>::try_from(parts).ok()?;
         range_between(start, end)
+    })
+    .transpose()
+}
+
+/// The readings of a start whose range is still running ("1900 to present",
+/// N8); `None` where `right` is no such end.
+fn open_ended_pair(
+    left: &[Token<'_>],
+    right: &[Token<'_>],
+    settled: Settled,
+    lang: &Lang,
+) -> Option<Result<Reading, TooManyReadings>> {
+    let [end] = trimmed(trim_leading(right, lang.noise_leading)) else {
+        return None;
+    };
+    let mut rows = lang.open_ends.iter();
+    rows.find(|row| end.is_row(row, Stops::Kept))?;
+    let starts = endpoint(left, &Shared::default(), settled, lang)?;
+    combine([starts], |parts| {
+        let [mut start] = <[Candidate; 1]>::try_from(parts).ok()?;
+        start.expr = open_expr(Open::From, &start.expr, Qualifier::default())?;
+        start.notes.push(Note::BeforeAfter);
+        Some(vec![start])
     })
     .transpose()
 }

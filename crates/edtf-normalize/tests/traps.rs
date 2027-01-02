@@ -1613,6 +1613,191 @@ fn negated_and_prior_spellings_read_as_their_meaning() {
     no_match("not before January");
 }
 
+/// The EDTF of one date, and what the rows before and after it make of it: the
+/// date, the unit before it and the unit after it.
+const OPERANDS: [(&str, &str, &str, &str); 3] = [
+    ("1900", "1900", "1899", "1901"),
+    ("June 1940", "1940-06", "1940-05", "1940-07"),
+    ("12 June 1940", "1940-06-12", "1940-06-11", "1940-06-13"),
+];
+
+/// N8: a period that is open, a bound, and a range between two bounds, in the
+/// words they are written with every day.
+#[test]
+fn an_open_date_reads_in_everyday_words() {
+    for (prose, date, before, after) in OPERANDS {
+        for (forms, expected) in [
+            (
+                &[
+                    "from {}",
+                    "{} onwards",
+                    "{} onward",
+                    "from {} onwards",
+                    "from {} onward",
+                    "{} to present",
+                    "from {} to present",
+                    "{} through now",
+                    "{}-present",
+                    "{} \u{2013} now",
+                    "{}-",
+                    "{}\u{2013}",
+                    "{} -",
+                ][..],
+                format!("{date}/.."),
+            ),
+            (&["up to {}", "through {}", "to {}"], format!("../{date}")),
+            (&["{} and later", "{} and after"], format!("[{date}..]")),
+            (&["{} and earlier", "{} and before"], format!("[..{date}]")),
+            (&["pre-{}", "ante {}"], format!("[..{before}]")),
+            (&["post-{}", "post {}"], format!("[{after}..]")),
+        ] {
+            for form in forms {
+                let input = form.replace("{}", prose);
+                assert_normalized(&input, Options::default(), &expected);
+                assert_eq!(
+                    Edtf::parse(&expected).map(|value| value.to_string()),
+                    Ok(expected.clone())
+                );
+            }
+        }
+    }
+    // "present" and "now" are an end, whatever joins them to a start.
+    for (input, expected) in [
+        ("between 1900 and the present", "1900/.."),
+        ("circa 1900 to present", "1900~/.."),
+        ("500 BC - now", "-0499/.."),
+        ("1850 or 1900 to present", "[1850,1900/..]"),
+    ] {
+        assert_normalized(input, Options::default(), expected);
+    }
+    ambiguous("1/2/1900-present", &["1900-02-01/..", "1900-01-02/.."]);
+    refused("30 February 1900 to now", NoMatchReason::ImpossibleDate);
+    for input in [
+        "present",
+        "now",
+        "to present",
+        "present to 1900",
+        "1900 or present",
+        // As an "or" the solidus has no reading (N4).
+        "1900/present",
+        "1914-1918 to present",
+        "1900 to circa present",
+        "from 1900 through now",
+        "from 1900-present",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+    // A start with its end written is not open.
+    ok("from 1900 to 1950", "1900/1950", 0);
+    ok("1900 - 1950", "1900/1950", 0);
+    ok("-1985", "-1985", 1);
+    for input in [
+        "from 1900-1950",
+        "from 1914 - 1918",
+        "from 1914 through 1918",
+        "from [1914/1918]",
+        "from {1914/1918}",
+        "[1914/1918] -",
+        "from before 1900",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+    refused("from 1950 to 1900", NoMatchReason::ImpossibleDate);
+    ok("since 1914-1918", "1914/..", 1);
+    // A hyphen written onto three digits is no range sign.
+    refused("185-", NoMatchReason::OutOfGrammar);
+    ok("185\u{2013}", "0185/..", 1);
+    ok("185 -", "0185/..", 1);
+    // The other rules of an operand (N9, N7, N14).
+    ok("from June", "XXXX-06/..", 2);
+    ok("from early 19th century", "1800/..", 1);
+    refused("June and later", NoMatchReason::OutOfGrammar);
+    refused("pre-spring 1940", NoMatchReason::OutOfGrammar);
+    refused("from 30 February 1900", NoMatchReason::ImpossibleDate);
+}
+
+/// N8: a phrase written onto its operand takes any operand and a qualifier, as
+/// every other form does.
+#[test]
+fn a_phrase_written_onto_a_date_takes_any_operand() {
+    ok("pre-19th century", "[..1799]", 2);
+    ok("pre-[1984..1986]", "[..1983]", 2);
+    ok("circa pre-1850?", "[..1849%]", 2);
+    ok("~pre-1850", "[..1849~]", 2);
+    ok("pre-~1985-04", "[..1985~-03]", 2);
+    ok("pre-1850 (?)", "[..1849?]", 2);
+    ok("pre-0000", "[..-0001]", 2);
+    // So does every other form.
+    ok("1900- (?)", "1900?/..", 1);
+    ok("1900 (?) to present", "1900?/..", 1);
+    ok("from 1940 January 12 onwards", "1940-01-12/..", 1);
+    ok("19th cent. to present", "18XX/..", 1);
+    ok("0000-", "0000/..", 1);
+    ok("from June 0000", "0000-06/..", 1);
+    ok("after 0000 and before 0005", "[0001..0004]", 2);
+    ok("1863 or post-1900", "[1863,1901..]", 2);
+    // It is no part word, which may stand apart.
+    for input in [
+        "pre- 1850",
+        "pre 1850",
+        "pre\u{2013}1850",
+        "pre-",
+        "pre-June",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
+/// N8: a lower and an upper bound joined by "and" are the range between them.
+#[test]
+fn two_bounds_are_the_range_between_them() {
+    ok("after 1850 and before 1860", "[1851..1859]", 2);
+    ok("before 1860 and after 1850", "[1851..1859]", 2);
+    ok("not before 1850 and not after 1860", "[1850..1860]", 2);
+    ok("1850 or later and 1860 or earlier", "[1850..1860]", 2);
+    ok("1850 and later and pre-1860", "[1850..1859]", 2);
+    ok(
+        "after June 1940 and before 12 June 1941",
+        "[1940-07..1941-06-11]",
+        2,
+    );
+    ok("after 1850 and before 1852", "[1851..1851]", 2);
+    // A qualifier of the whole is on both ends, and an era is shared.
+    ok("circa after 1850 and before 1860", "[1851~..1859~]", 2);
+    ok("after circa 1850 and before 1860", "[1851~..1859]", 2);
+    ok("after 500 and before 400 BC", "[-0498..-0400]", 2);
+    ambiguous(
+        "after 1/2/1850 and before 3/4/1860",
+        &["[1850-02-02..1860-04-02]", "[1850-01-03..1860-03-03]"],
+    );
+    for input in [
+        "after 1860 and before 1850",
+        "after 1850 and before 1851",
+        "after 30 February 1850 and before 1860",
+        "after 1850 and before 30 February 1860",
+    ] {
+        refused(input, NoMatchReason::ImpossibleDate);
+    }
+    // It is no list: no note says that it names every member.
+    assert_eq!(
+        notes("after 1850 and before 1860", Options::default()),
+        [vec![Note::BeforeAfter]]
+    );
+    // A period row is an interval, which a set of all members holds.
+    ok("since 1850 and until 1860", "{1850/..,../1860}", 2);
+    for input in [
+        "after 1850 and after 1860",
+        "before 1850 and before 1860",
+        "after 1850 and before 1860 and 1870",
+        "after 1850 and before 1860 or 1870",
+        "after 1850 and 1860",
+        "[1850..] and [..1860]",
+        "after June and before 1860",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
 #[test]
 fn phrases_holding_or_read_as_their_meaning() {
     // N8: the "or" inside a before/after phrase is part of the phrase, not
