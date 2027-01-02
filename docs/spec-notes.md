@@ -228,15 +228,34 @@ Three placements now:
   that component only: `?2004-06-~11` (year uncertain, day approx, month known),
   `2004-%06-11` (month uncertain+approx only).
 - Mixing group and individual is legal: `2004-06?-~11` (8.4.6).
-- Preferred/canonical form (8.2.4): complete > group > individual; strip
-  redundant
-  qualifiers; combine adjacent individuals into a group. (Parser accepts all;
-  a formatter should emit preferred form.)
 - Interval endpoints may carry partial qualification: `2004-06-~01/2004-06-~20`
   (10.3.3), and `..`-prefixed/suffixed endpoints combine with qualifiers:
   `..2004-06-01/2004-06-~20`, `2004-06-01~/2004-06-20..` (10.6) — i.e. at L2 an
   interval endpoint may be "before or on X" / "X or after". Note A.6.6 Example 6
   misprints this as `..2004-06-01/~2004-06-20` — see D10.
+
+**Preferred/canonical form (8.2.4).** A writing of a date places at most one of
+`?`, `~` and `%` in each position the three placements give, and a component
+carries all that the qualifiers over it say. The parser reads every writing.
+The canonical form is the one that is first, among those that mean the same, by
+these, in order:
+
+1. the fewest qualification characters;
+2. then the fewest individual qualifiers;
+3. then the fewest group qualifiers;
+4. then the fewest properties said over all its characters, `%` counting two, so
+   that no character repeats what another says.
+
+No two writings of one meaning tie. A `Y` year has one position, on its right.
+
+| Year, month, day carry | Canonical |
+| --- | --- |
+| `%`, `~`, `~` | `2004?-06-11~` |
+| `%`, `~`, none | `2004?-06~-11` |
+| `?`, none, `~` | `2004?-06-~11` |
+| `%`, `%`, `?` | `2004-06~-11?` |
+| `%`, `?`, `%` | `2004~-06-~11?` |
+| none, `%`, `%` | `2004-%06-%11` |
 
 ### 4.6 Unspecified digit anywhere (A.6.7, 9.2.2, 4.6.3)
 

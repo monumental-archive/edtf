@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Canonical formatting: `Display` renders every expression in the
-//! spec-preferred form (ISO 8601-2 §8.2.4 — complete qualification over
-//! group, group over individual, no redundant qualifiers).
+//! spec-preferred form (ISO 8601-2 §8.2.4 — the fewest qualification
+//! characters, complete qualification over group, group over individual, no
+//! redundant qualifiers; spec-notes section 4.5 has the order).
 //!
 //! Round-trip property: for any valid input, `parse(format(parse(input)))`
 //! yields a semantically identical value; spellings that mean the same
@@ -44,6 +45,14 @@ fn write_qualifier(f: &mut Formatter<'_>, q: Qualifier) -> fmt::Result {
     qual_symbol(q).map_or(Ok(()), |symbol| f.write_char(symbol))
 }
 
+/// What `q` says that `other` does not.
+const fn without(q: Qualifier, other: Qualifier) -> Qualifier {
+    Qualifier {
+        uncertain: q.uncertain && !other.uncertain,
+        approximate: q.approximate && !other.approximate,
+    }
+}
+
 /// The year's digits in the form the level requires, without its qualifier.
 fn write_year(f: &mut Formatter<'_>, year: &Year) -> fmt::Result {
     match year.kind() {
@@ -74,29 +83,24 @@ fn write_digits(f: &mut Formatter<'_>, digits: &[Option<u8>]) -> fmt::Result {
 
 impl Display for Date {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        // 8.2.4 is met by each property, uncertain and approximate, on its
+        // own. The components from the year on that all carry it take one
+        // marker, after the last of them; each later one that carries it
+        // takes its own, on its left. Where both properties have a marker
+        // in one place, `%` is the two together.
         let year = self.year();
-        // The longest run of leading parts sharing the year's qualifier takes
-        // one group marker after it; each part beyond it takes its own, on
-        // its left. A uniformly qualified date's run is the whole date, so it
-        // gets one trailing symbol; an unqualified part gets none.
-        let group = year.qualifier();
-        let mut in_group = true;
+        let mut run = year.qualifier();
         write_year(f, &year)?;
         for field in [self.month(), self.day()].into_iter().flatten() {
-            if in_group && field.qualifier() != group {
-                write_qualifier(f, group)?;
-                in_group = false;
-            }
+            let own = field.qualifier();
+            let ended = without(run, own);
+            write_qualifier(f, ended)?;
             f.write_char('-')?;
-            if !in_group {
-                write_qualifier(f, field.qualifier())?;
-            }
+            write_qualifier(f, without(own, run))?;
             write_digits(f, &field.digits())?;
+            run = without(run, ended);
         }
-        if in_group {
-            write_qualifier(f, group)?;
-        }
-        Ok(())
+        write_qualifier(f, run)
     }
 }
 
