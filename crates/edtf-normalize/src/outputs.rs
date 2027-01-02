@@ -364,6 +364,7 @@ fn every_note_is_in_the_record() {
         MissingYearMasked,
         QualifierDistributed,
         OrAlternatives,
+        AndMembers,
         SeasonRangeCollision,
         RomanCentury,
         DecadeOfCentury,

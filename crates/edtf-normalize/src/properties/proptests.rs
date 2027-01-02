@@ -353,13 +353,16 @@ fn numeric_dates() -> impl Strategy<Value = [NumericDate; 2]> {
 }
 
 /// Options and a phrase of their language: an atom, or two atoms composed by
-/// a range form, an "or" form, or a before/after form.
+/// a range form or a list, or one in a before/after form or a phrase written
+/// around a date.
 fn phrase() -> impl Strategy<Value = (Options, String)> {
     pair().prop_flat_map(|(options, left, right)| {
         let mut all = vec![left.clone()];
         all.extend(range_forms(&left, &right, options.language));
         all.extend(or_forms(&left, &right, options.language));
+        all.extend(and_forms(&left, &right, options.language));
         all.extend(open_forms(&left, options.language));
+        all.extend(framed_forms(&left, options.language));
         (Just(options), select(all))
     })
 }
@@ -390,6 +393,134 @@ fn lists() -> impl Strategy<Value = (Options, String, String)> {
         };
         (Just(options), list(), list())
     })
+}
+
+/// A date that ends with its `unit`, as English writes it and as EDTF does.
+fn unit_date(unit: Unit) -> impl Strategy<Value = [String; 2]> {
+    (YEARS, select(months()), 1_u8..=28).prop_map(move |(year, (number, month, _), day)| match unit
+    {
+        Unit::Day => [
+            format!("{day} {month} {year}"),
+            format!("{year}-{number:02}-{day:02}"),
+        ],
+        Unit::Month => [format!("{month} {year}"), format!("{year}-{number:02}")],
+        Unit::Year => [format!("{year}"), format!("{year}")],
+    })
+}
+
+/// A year, a month or a day.
+fn units() -> impl Strategy<Value = Unit> {
+    select(vec![Unit::Year, Unit::Month, Unit::Day])
+}
+
+/// Two dates of one precision, the earlier first, as [`unit_date`] writes
+/// them, with that precision.
+fn unit_dates() -> impl Strategy<Value = (Unit, [[String; 2]; 2])> {
+    units().prop_flat_map(|unit| {
+        (Just(unit), unit_date(unit), unit_date(unit)).prop_map(|(named, one, other)| {
+            // Dates of one precision sort as their EDTF does.
+            let ends = if one[1] <= other[1] {
+                [one, other]
+            } else {
+                [other, one]
+            };
+            (named, ends)
+        })
+    })
+}
+
+/// "Some year from `start` to `end`", once per row of each table it is made
+/// of: the set of `kind` over the dates of `unit` between the two (N8).
+fn unit_range_forms(kind: SetKind, unit: Unit, [start, end]: [&str; 2]) -> Vec<String> {
+    let lang: &'static Lang = lang_for(Language::English);
+    unit_templates(lang.quantifiers, lang.units)
+        .into_iter()
+        .filter(|template| template.kind == kind && template.unit == unit)
+        .flat_map(|template| {
+            lang.unit_ranges
+                .iter()
+                .map(move |(lead, sep)| format!("{} {lead} {start} {sep} {end}", template.phrase))
+        })
+        .collect()
+}
+
+/// A phrase for a range of units, and its EDTF in a set of `kind`.
+fn unit_range(kind: SetKind) -> impl Strategy<Value = [String; 2]> {
+    unit_dates().prop_flat_map(move |(unit, [[start, first], [end, last]])| {
+        let value = match kind {
+            SetKind::OneMember => format!("[{first}..{last}]"),
+            SetKind::AllMembers => format!("{{{first}..{last}}}"),
+        };
+        select(unit_range_forms(kind, unit, [&start, &end]))
+            .prop_map(move |form| [form, value.clone()])
+    })
+}
+
+/// A phrase for a range of units with one open side, and its EDTF.
+fn open_unit_range() -> impl Strategy<Value = [String; 2]> {
+    let lang: &'static Lang = lang_for(Language::English);
+    let every: Vec<UnitTemplate> = unit_templates(lang.quantifiers, lang.units)
+        .into_iter()
+        .filter(|template| template.kind == SetKind::AllMembers)
+        .collect();
+    (select(lang.unit_opens), select(every)).prop_flat_map(|((frame, side), template)| {
+        let UnitTemplate {
+            phrase,
+            kind: _,
+            unit,
+        } = template;
+        unit_date(unit).prop_map(move |[prose, edtf]| {
+            let value = match side {
+                UnitOpen::Before => format!("{{..{edtf}}}"),
+                UnitOpen::After => format!("{{{edtf}..}}"),
+            };
+            [format!("{phrase} {}", in_frame(frame, &prose)), value]
+        })
+    })
+}
+
+/// A phrase for an interval with an unknown end, and its EDTF.
+fn unknown_end() -> impl Strategy<Value = [String; 2]> {
+    let rows = lang_for(Language::English).unknown_ends;
+    (select(rows), units().prop_flat_map(unit_date)).prop_map(|((frame, end), [prose, edtf])| {
+        let value = match end {
+            UnknownEnd::Start => format!("/{edtf}"),
+            UnknownEnd::End => format!("{edtf}/"),
+        };
+        [in_frame(frame, &prose), value]
+    })
+}
+
+/// A side of a list joined by "and", and its EDTF: a date, a period, its end
+/// known or not, or a range of units that makes a set of all its members.
+fn member() -> impl Strategy<Value = [String; 2]> {
+    prop_oneof![
+        3 => units().prop_flat_map(unit_date),
+        1 => unit_dates().prop_flat_map(|(_, [[start, first], [end, last]])| {
+            let forms = range_forms(&start, &end, Language::English);
+            // An unspaced hyphen can join digits into one date (N4).
+            let words: Vec<String> =
+                forms.into_iter().filter(|form| form.contains(" to ") || form.contains(" and ")).collect();
+            select(words).prop_map(move |form| [form, format!("{first}/{last}")])
+        }),
+        1 => unit_range(SetKind::AllMembers),
+        1 => open_unit_range(),
+        1 => unknown_end(),
+    ]
+}
+
+/// A phrase that is a one-of set, so no side of a list joined by "and": a
+/// range of units, before or after a year, a part of a century or EDTF.
+fn one_of_set() -> impl Strategy<Value = String> {
+    prop_oneof![
+        unit_range(SetKind::OneMember).prop_map(|[phrase, _]| phrase),
+        (
+            YEARS,
+            select(vec!["before {}", "after {}", "{} or later", "[{},2200]"])
+        )
+            .prop_map(|(year, form)| form.replace("{}", &format!("{year}"))),
+        (1_u32..=21).prop_map(|n| format!("early {n}th century")),
+    ]
 }
 
 /// An ordinal of the language: a number, a suffixed one, a word or a Roman
@@ -727,6 +858,52 @@ proptest! {
     #[test]
     fn one_text_has_one_numeric_order(options in any_options(), [left, right] in numeric_dates()) {
         check_one_order(&observe_one_order(left, right, options));
+    }
+
+    #[test]
+    fn a_range_and_an_unknown_end_are_their_values(
+        options in any_options(),
+        [phrase, edtf] in prop_oneof![
+            unit_range(SetKind::OneMember),
+            unit_range(SetKind::AllMembers),
+            open_unit_range(),
+            unknown_end(),
+        ]
+    ) {
+        let value = Edtf::parse(&edtf).expect("the value is EDTF");
+        check_phrase(&observe_phrase(&phrase, &value, en(options)));
+    }
+
+    #[test]
+    fn a_list_joined_by_and_is_the_set_of_its_members(
+        options in any_options(), members in vec(member(), 2..=4)
+    ) {
+        let values = members.iter().map(|[_, edtf]| Edtf::parse(edtf).expect("the member is EDTF"));
+        let held: Vec<SetElement> = values
+            .filter_map(|value| members_of(SetKind::AllMembers, value))
+            .flatten()
+            .collect();
+        let value = set_of(SetKind::AllMembers, held).expect("the members make a set");
+        let phrases: Vec<String> = members.into_iter().map(|[phrase, _]| phrase).collect();
+        for word in lang_for(Language::English).and_words {
+            let phrase = phrases.join(&format!(" {word} "));
+            check_phrase(&observe_phrase(&phrase, &value, en(options)));
+        }
+    }
+
+    #[test]
+    fn a_list_joined_by_and_holds_no_one_of_set(
+        options in any_options(),
+        members in vec(member(), 1..=3),
+        one_of in one_of_set(),
+        at in any::<Index>()
+    ) {
+        let mut phrases: Vec<String> = members.into_iter().map(|[phrase, _]| phrase).collect();
+        phrases.insert(at.index(phrases.len().saturating_add(1)), one_of);
+        for word in lang_for(Language::English).and_words {
+            let phrase = phrases.join(&format!(" {word} "));
+            check_phrase(&observe_no_value(&phrase, en(options)));
+        }
     }
 
     #[test]

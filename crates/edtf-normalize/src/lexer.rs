@@ -27,7 +27,7 @@ use alloc::{string::String, vec, vec::Vec};
 use edtf_core::{Edtf, Qualifier};
 
 use crate::{
-    engine::{day_num, elided_end, table_u8},
+    engine::{day_num, elided_end, table_value},
     tables::{Era, Lang},
 };
 
@@ -1212,7 +1212,7 @@ fn sign_at(tokens: &[Token<'_>], at: usize, lang: &Lang) -> Option<Sign> {
     }
     let ends_with = |part, table| {
         let last = trimmed(part).last();
-        last.is_some_and(|token| table_u8(token, table).is_some())
+        last.is_some_and(|token| table_value(token, table).is_some())
     };
     let (months, seasons) = (lang.months, lang.seasons);
     let joined = match before {
@@ -1247,10 +1247,17 @@ fn phrase_at(
         .map(|&(row, _)| (row, Stops::EndIgnored))
         .filter(|&(row, stops)| ends_alternative(tokens, row, stops, lang));
     let undated = lang.explicit_no_date.iter().map(|&row| (row, Stops::Kept));
+    let unit_opens = lang.unit_opens.iter().map(|&(frame, _)| frame);
+    let unknown_ends = lang.unknown_ends.iter().map(|&(frame, _)| frame);
+    let framed = unit_opens
+        .chain(unknown_ends)
+        .flat_map(|frame| [frame.before, frame.after])
+        .map(|row| (row, Stops::EndIgnored));
     eras.chain(modifiers)
         .chain(opens)
         .chain(postfixes)
         .chain(undated)
+        .chain(framed)
         .filter(|(row, _)| row.len() > 1)
         .filter_map(|(row, stops)| Some((row, row_length(tokens, row, stops)?)))
         .max_by_key(|(row, _)| row.len())
@@ -1818,6 +1825,20 @@ mod tests {
                 Some(row.join(" "))
             );
         }
+        assert_eq!(cut(&en("up  to 1985")), ["up  to", "[ ]", "1985"]);
+        assert_eq!(
+            cut(&en("1985, end unknown or start unknown")),
+            [
+                "1985",
+                "[,]",
+                "[ ]",
+                "end unknown",
+                "[ ]",
+                "or",
+                "[ ]",
+                "start unknown"
+            ]
+        );
         assert_eq!(cut(&ru("XIX До Н. Э.")), ["XIX", "[ ]", "До Н. Э."]);
         assert_eq!(cut(&ru("до нашей эры?")), ["до нашей эры", "?"]);
         // A phrase stands on either side of a range's hyphen, never across

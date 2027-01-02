@@ -1357,3 +1357,174 @@ fn notes_cite_decisions() {
         "got {outcome:?}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Sets, ranges in a set and unknown ends (#675)
+
+/// N14, N8 and N4: a list joined by "and", a range by its unit and an unknown
+/// end each have words.
+#[test]
+fn a_list_a_range_and_an_unknown_end_have_words() {
+    ok("1960 and 1961", "{1960,1961}", 2);
+    ok("1960 and 1961 and April 1962", "{1960,1961,1962-04}", 2);
+    ok("between 1960 and 1961", "1960/1961", 0);
+    ok("some year from 1670 to 1673", "[1670..1673]", 2);
+    ok("every year from 1670 to 1673", "{1670..1673}", 2);
+    ok(
+        "some month from April 1985 to June 1985",
+        "[1985-04..1985-06]",
+        2,
+    );
+    ok(
+        "some day from 12 April 1985 to 3 May 1985",
+        "[1985-04-12..1985-05-03]",
+        2,
+    );
+    // Such a range is a side of a list as the set it is.
+    ok("1914 and {1667,1668}", "{1914,1667,1668}", 2);
+    ok("1914 or [1667,1668]", "[1914,1667,1668]", 2);
+    ok(
+        "1960 or some year from 1670 to 1673",
+        "[1960,1670..1673]",
+        2,
+    );
+    ok(
+        "1960 and every year from 1670 to 1673",
+        "{1960,1670..1673}",
+        2,
+    );
+    ambiguous(
+        "1960 or every year from 1670 to 1673",
+        &["1960", "{1670..1673}"],
+    );
+    ok("every year up to 1985", "{..1985}", 2);
+    ok("every year from 1985 onwards", "{1985..}", 2);
+    ok("every month up to April 1985", "{..1985-04}", 2);
+    ok("every day from 12 April 1985 onwards", "{1985-04-12..}", 2);
+    ok("from 1985, end unknown", "1985/", 1);
+    ok("to 1985, start unknown", "/1985", 1);
+    for input in [
+        "1863 and before 1850",
+        "1863 and early 19th century",
+        "1960 and [1670,1671]",
+        "1960 and some year from 1670 to 1673",
+        "1960 and 1961 or 1962",
+        "1960 or 1961 and 1962",
+        "some year from 1670 to April 1673",
+        "some month from 1670 to 1673",
+        "some year from 167X to 1673",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
+/// N14: what holds for "or" holds for "and".
+#[test]
+fn an_and_list_is_read_as_an_or_list_is() {
+    // A stated year and a qualifier scope every side.
+    ok("June and July 1940", "{1940-06,1940-07}", 2);
+    ok("circa 1960 and 1961", "{1960~,1961~}", 2);
+    // Equal members are written once, and one alone is itself.
+    ok("1914 and 1914", "1914", 0);
+    // A period is a member, its own "and" no separator.
+    ok("from 1914 to 1918 and 1920", "{1914/1918,1920}", 2);
+    ok("between 1960 and 1961 and 1965", "{1960/1961,1965}", 2);
+    ok("1965 and between 1960 and 1961", "{1965,1960/1961}", 2);
+    ok("between 1960 and 1961 or 1965", "[1960/1961,1965]", 2);
+    // What is written once is every side's (N2, N20).
+    for (input, expected) in [
+        ("500 and 490 BC", "{-0499,-0489}"),
+        ("AD 50 and 60", "{0050,0060}"),
+    ] {
+        ok(input, expected, 2);
+        assert!(shares_an_era(input), "{input}");
+    }
+    ok("19th and 20th century", "{18XX,19XX}", 2);
+    // A symbol before a code is the list's where the code is a range (N13).
+    ambiguous(
+        "~1914-21 and 1930",
+        &["{1914~-21,1930}", "{1914~/1921~,1930~}"],
+    );
+    // A part of a century is a one-of set, and so is the 1st before year one.
+    refused("early and mid 19th century", NoMatchReason::OutOfGrammar);
+    refused("2nd and 1st century BC", NoMatchReason::OutOfGrammar);
+    // A set of all its members gives them in place.
+    ok(
+        "every year from 1670 to 1673 and 1680",
+        "{1670..1673,1680}",
+        2,
+    );
+    ambiguous("1863 and 1900s", &["{1863,190X}", "{1863,19XX}"]);
+    refused("1960 and 31 June 1961", NoMatchReason::ImpossibleDate);
+    assert!(
+        matches!(normalize("1960 and 1961"), Outcome::Normalized(n) if n.notes == [Note::AndMembers])
+    );
+}
+
+/// N8: each end of a range of units is one unit, and no less.
+#[test]
+fn a_range_of_units_has_two_whole_units() {
+    // Its ends are read as those of any range.
+    ok("some year from 500 to 400 BC", "[-0499..-0399]", 2);
+    ok(
+        "some month from April to June 1985",
+        "[1985-04..1985-06]",
+        2,
+    );
+    ok("circa some year from 1670 to 1673", "[1670~..1673~]", 2);
+    ok(
+        "some year from 1670 to 1673 or 1680",
+        "[1670..1673,1680]",
+        2,
+    );
+    ok("before some year from 1670 to 1673", "[..1669]", 2);
+    refused("some year from 1673 to 1670", NoMatchReason::ImpossibleDate);
+    refused(
+        "every day up to 30 February 1985",
+        NoMatchReason::ImpossibleDate,
+    );
+    for input in [
+        "some year from 1670? to 1673",
+        "some year from 1950S2 to 1990",
+        "some month from spring 1985 to June 1985",
+        "some day from April 1985 to June 1985",
+        "some month from April to June",
+        "some year",
+        "some 1670 to 1673",
+        "some year 1670 to 1673",
+        // "1985 or earlier" says it of one (N8).
+        "some year up to 1985",
+        "every year up to April 1985",
+        "every year up to 198X",
+        "every year from circa 1985 onwards",
+        "every year up to 1985 to 1990",
+        "every year from 1985",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}
+
+/// N4: the known end is whatever an interval's end may be.
+#[test]
+fn an_unknown_end_stands_beside_any_date() {
+    ok("from June 500 BC, end unknown", "-0499-06/", 1);
+    ok("to the 1980s, start unknown", "/198X", 1);
+    ok("from circa 1985, end unknown", "1985~/", 1);
+    ok("from 1985, end unknown?", "1985?/", 1);
+    ok("from 1985, end unknown or 1990", "[1985/,1990]", 2);
+    ambiguous("from the 1900s, end unknown", &["190X/", "19XX/"]);
+    refused(
+        "from 30 February 1985, end unknown",
+        NoMatchReason::ImpossibleDate,
+    );
+    for input in [
+        "from 1985, start unknown",
+        "to 1985, end unknown",
+        "from 1985 to 1990, end unknown",
+        "from 1985/1990, end unknown",
+        "before from 1985, end unknown",
+        "end unknown",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+}

@@ -11,8 +11,9 @@
 //! fabricated bad observation.
 //!
 //! Compositions are built from the language tables: every range pair, "or"
-//! word and before/after phrase of every language in [`LANGUAGES`], so a new
-//! row or a new language is covered without a new test.
+//! and "and" word, before/after phrase and phrase around a date of every
+//! language in [`LANGUAGES`], so a new row or a new language is covered
+//! without a new test.
 //!
 //! No rule has options of its own. An observation takes the [`Options`] it
 //! runs under, and both engines draw them: every language, numeric order and
@@ -60,6 +61,12 @@
 //! 16. One text has one numeric order: two all-numeric dates joined by a
 //!     range sign or "or" are both read day first or both month first, in
 //!     every reading ([`check_one_order`], N5).
+//! 17. A phrase written for a value has one reading, and it is the value
+//!     ([`check_phrase`]): a list joined by "and" is the set of all its
+//!     members (N14), a range of units is that range in the set its first
+//!     word names (N8), and an interval whose end is said to be unknown has
+//!     that end empty (N4). A list joined by "and" with a side that is a
+//!     one-of set has no value, and is refused (N14).
 
 use core::iter;
 
@@ -77,10 +84,10 @@ use edtf_core::{
 
 use crate::{
     Century, Language, NoMatchReason, Note, NumericOrder, Options, Outcome,
-    engine::{MAX_COMBINATIONS, proved_order, states_era},
+    engine::{MAX_COMBINATIONS, list_sides, proved_order, states_era},
     lexer::{DASHES, HYPHENS, Kind, Stops, Token, edtf, lex, words},
     normalize_with,
-    tables::{Era, Lang, Open, lang_for},
+    tables::{Era, Frame, Lang, Open, Unit, UnitOpen, UnknownEnd, lang_for},
 };
 
 #[cfg(test)]
@@ -261,8 +268,8 @@ pub fn range_forms(left: &str, right: &str, language: Language) -> Vec<String> {
         .collect()
 }
 
-/// "`left` or `right`", with the "or" word `word`.
-fn or_form(left: &str, word: &str, right: &str) -> String {
+/// "`left` or `right`", or "`left` and `right`", with `word` between them.
+fn list_form(left: &str, word: &str, right: &str) -> String {
     format!("{left} {word} {right}")
 }
 
@@ -272,7 +279,43 @@ pub fn or_forms(left: &str, right: &str, language: Language) -> Vec<String> {
     lang_for(language)
         .or_words
         .iter()
-        .map(|word| or_form(left, word, right))
+        .map(|word| list_form(left, word, right))
+        .collect()
+}
+
+/// "`left` and `right`", once per "and" word of the language.
+#[must_use = "this only writes the forms: none is read by the normaliser here"]
+pub fn and_forms(left: &str, right: &str, language: Language) -> Vec<String> {
+    lang_for(language)
+        .and_words
+        .iter()
+        .map(|word| list_form(left, word, right))
+        .collect()
+}
+
+/// What stands before a range of units ("some year"): the words, and what they
+/// mean.
+#[derive(Debug, Clone)]
+struct UnitTemplate {
+    /// The two words.
+    phrase: String,
+    /// The set the first makes.
+    kind: SetKind,
+    /// What the second names.
+    unit: Unit,
+}
+
+/// Each word of `quantifiers` with each of `units` (N8).
+fn unit_templates(quantifiers: &[(&str, SetKind)], units: &[(&str, Unit)]) -> Vec<UnitTemplate> {
+    quantifiers
+        .iter()
+        .flat_map(|&(quantifier, kind)| {
+            units.iter().map(move |&(name, unit)| UnitTemplate {
+                phrase: format!("{quantifier} {name}"),
+                kind,
+                unit,
+            })
+        })
         .collect()
 }
 
@@ -443,6 +486,130 @@ fn era_inputs(eras: &[(&[&str], Era)]) -> Vec<RowInputs> {
         .collect()
 }
 
+/// Two years, two months or two days, in order.
+const fn unit_sample(unit: Unit) -> [&'static str; 2] {
+    match unit {
+        Unit::Year => ["1670", "1673"],
+        Unit::Month => ["1985-04", "1985-06"],
+        Unit::Day => ["1985-04-12", "1985-04-15"],
+    }
+}
+
+/// A range of each unit, in each set, with each of `ranges` (N8).
+fn unit_inputs(
+    quantifiers: &[(&str, SetKind)],
+    units: &[(&str, Unit)],
+    ranges: &[(&str, &str)],
+) -> Vec<RowInputs> {
+    unit_templates(quantifiers, units)
+        .into_iter()
+        .flat_map(
+            |UnitTemplate {
+                 phrase,
+                 kind: _,
+                 unit,
+             }| {
+                let [start, end] = unit_sample(unit);
+                ranges.iter().map(move |(lead, sep)| RowInputs {
+                    row: format!("{phrase} {lead} {sep}"),
+                    inputs: vec![format!("{phrase} {lead} {start} {sep} {end}")],
+                })
+            },
+        )
+        .collect()
+}
+
+/// `date` inside the phrase `frame`.
+fn in_frame(Frame { before, after }: Frame, date: &str) -> String {
+    let words = [before, &[date], after].concat();
+    words.join(" ")
+}
+
+/// Each phrase written around `date`: a range of units open on one side, in
+/// the set that takes one (N8), and an interval with an unknown end (N4).
+#[must_use = "this only writes the forms: none is read by the normaliser here"]
+pub fn framed_forms(date: &str, language: Language) -> Vec<String> {
+    let lang = lang_for(language);
+    let opens = unit_templates(lang.quantifiers, lang.units)
+        .into_iter()
+        .filter(|template| template.kind == SetKind::AllMembers)
+        .flat_map(
+            |UnitTemplate {
+                 phrase,
+                 kind: _,
+                 unit: _,
+             }| {
+                lang.unit_opens
+                    .iter()
+                    .map(move |&(frame, _)| format!("{phrase} {}", in_frame(frame, date)))
+            },
+        );
+    let unknown = lang
+        .unknown_ends
+        .iter()
+        .map(|&(frame, _)| in_frame(frame, date));
+    opens.chain(unknown).collect()
+}
+
+/// The words of a phrase written around a date, as one row.
+fn frame_row(Frame { before, after }: Frame) -> String {
+    [before, after].concat().join(" ")
+}
+
+/// A range of each unit open on each side (N8), and an interval with each
+/// unknown end (N4).
+fn framed_inputs(
+    templates: Vec<UnitTemplate>,
+    opens: &[(Frame, UnitOpen)],
+    unknown_ends: &[(Frame, UnknownEnd)],
+) -> Vec<RowInputs> {
+    let unknown = unknown_ends.iter().map(|&(frame, _)| RowInputs {
+        row: frame_row(frame),
+        inputs: vec![in_frame(frame, "1985")],
+    });
+    templates
+        .into_iter()
+        .filter(|template| template.kind == SetKind::AllMembers)
+        .flat_map(
+            |UnitTemplate {
+                 phrase,
+                 kind: _,
+                 unit,
+             }| {
+                let [date, _] = unit_sample(unit);
+                opens.iter().map(move |&(frame, _)| RowInputs {
+                    row: format!("{phrase} {}", frame_row(frame)),
+                    inputs: vec![format!("{phrase} {}", in_frame(frame, date))],
+                })
+            },
+        )
+        .chain(unknown)
+        .collect()
+}
+
+/// A year with each before/after phrase (N8).
+fn open_inputs(phrases: &[(&[&str], Open)], postfixes: &[(&[&str], Open)]) -> Vec<RowInputs> {
+    open_templates(phrases, postfixes)
+        .into_iter()
+        .map(|template| {
+            let inputs = vec![template.parts("1985").concat()];
+            let row = template.phrase;
+            RowInputs { row, inputs }
+        })
+        .collect()
+}
+
+/// Two years with each range pair and each range sign.
+fn range_inputs(pairs: &[(Option<&str>, &str)]) -> Vec<RowInputs> {
+    range_templates(pairs)
+        .into_iter()
+        .map(|[before, between]| RowInputs {
+            row: [before.trim(), between.trim()].join(" ").trim().into(),
+            inputs: vec![format!("{before}1914{between}1920")],
+        })
+        .collect()
+}
+
 /// Inputs from every row of every table of `language`, at least one a row,
 /// and one from every range sign. The language reads each, but for an
 /// explicit "no date" (N12).
@@ -472,6 +639,12 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
         open_phrases,
         open_postfixes,
         or_words,
+        and_words,
+        units,
+        quantifiers,
+        unit_ranges,
+        unit_opens,
+        unknown_ends,
         range_pairs,
         roman_centuries,
         edtf_letters,
@@ -483,19 +656,6 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
     let leading = |word: &str| vec![format!("{word} 1985")];
     let trailing = |word: &str| vec![format!("1985 {word}")];
     let ordinal = |word: &str| vec![format!("{word} {century}")];
-    let opens = open_templates(open_phrases, open_postfixes)
-        .into_iter()
-        .map(|template| {
-            let inputs = vec![template.parts("1985").concat()];
-            let row = template.phrase;
-            RowInputs { row, inputs }
-        });
-    let ranges = range_templates(range_pairs)
-        .into_iter()
-        .map(|[before, between]| RowInputs {
-            row: [before.trim(), between.trim()].join(" ").trim().into(),
-            inputs: vec![format!("{before}1914{between}1920")],
-        });
     [
         row_inputs(months.iter().map(|row| row.0), |month| {
             vec![format!("{month} 1985"), format!("12 {month} 1985")]
@@ -542,11 +702,13 @@ pub fn table_inputs(language: Language) -> Vec<RowInputs> {
             vec![date.into()]
         }),
         letter_inputs(edtf_letters),
-        row_inputs(or_words.iter().copied(), |word| {
-            vec![or_form("1914", word, "1920")]
+        row_inputs([or_words, and_words].concat(), |word| {
+            vec![list_form("1914", word, "1920")]
         }),
-        opens.collect(),
-        ranges.collect(),
+        open_inputs(open_phrases, open_postfixes),
+        range_inputs(range_pairs),
+        unit_inputs(quantifiers, units, unit_ranges),
+        framed_inputs(unit_templates(quantifiers, units), unit_opens, unknown_ends),
     ]
     .concat()
 }
@@ -634,7 +796,7 @@ enum Level {
     Range,
     /// A before/after phrase.
     Open,
-    /// An "or" word.
+    /// An "or" word. An "and" that joins a list is told by [`lists_members`].
     Alternative,
 }
 
@@ -665,9 +827,19 @@ fn level(word: &[Token<'_>], lang: &Lang) -> Option<Level> {
     }
 }
 
+/// Whether `text` lists the members of a set: an "and" in it joins two sides,
+/// and is not the second word of a range (N14).
+fn lists_members(text: &str, lang: &Lang) -> bool {
+    list_sides(&lex(text, lang), lang.and_words, lang).len() > 1
+}
+
 /// Whether every word of `part` binds more tightly than `template`, so that
-/// a form at that level takes it whole.
+/// a form at that level takes it whole. An "and" that joins the members of a
+/// set binds as an "or" does.
 fn binds_within(part: &str, template: Level, lang: &Lang) -> bool {
+    if lists_members(part, lang) {
+        return false;
+    }
     words(&lex(part, lang))
         .filter_map(|word| level(word, lang))
         .all(|level| level < template)
@@ -832,14 +1004,14 @@ pub struct OrObservation {
     pub forms: Forms,
 }
 
-/// The elements a one-of set holding `value` would take: none for an
-/// all-members set, which it cannot hold.
-fn elements(value: Edtf) -> Option<Vec<SetElement>> {
+/// The elements a set of `kind` holding `value` would take: none for a set of
+/// the other kind, which it cannot hold.
+fn members_of(kind: SetKind, value: Edtf) -> Option<Vec<SetElement>> {
     match value {
         Edtf::Date(date) => Some(vec![SetElement::Date(date)]),
         Edtf::DateTime(date_time) => Some(vec![SetElement::DateTime(date_time)]),
         Edtf::Interval(interval) => Some(vec![SetElement::Interval(interval)]),
-        Edtf::Set(set) if set.kind() == SetKind::OneMember => Some(set.elements().to_vec()),
+        Edtf::Set(set) if set.kind() == kind => Some(set.elements().to_vec()),
         Edtf::Range(range) => Some(
             range
                 .items()
@@ -850,6 +1022,11 @@ fn elements(value: Edtf) -> Option<Vec<SetElement>> {
         ),
         Edtf::Set(_) => None,
     }
+}
+
+/// The elements a one-of set holding `value` would take ([`members_of`]).
+fn elements(value: Edtf) -> Option<Vec<SetElement>> {
+    members_of(SetKind::OneMember, value)
 }
 
 /// Whether a reading of `alternative` alone holds N9's year-less date, a
@@ -894,22 +1071,26 @@ fn may_take_a_century(listed: &[String], options: Options) -> bool {
         .any(|text| in_form(text) && has_century(text))
 }
 
-/// The EDTF of "one of `elements`": each written once, in order, and one
-/// date, date and time or interval alone as itself (N14).
-fn one_of(elements: Vec<SetElement>) -> Option<String> {
+/// What a list of `elements` that makes a set of `kind` is: each written once,
+/// in order, and one date, date and time or interval alone as itself (N14).
+fn set_of(kind: SetKind, elements: Vec<SetElement>) -> Option<Edtf> {
     let mut distinct: Vec<SetElement> = Vec::new();
     for element in elements {
         if !distinct.contains(&element) {
             distinct.push(element);
         }
     }
-    let value = match *distinct.as_slice() {
+    Some(match *distinct.as_slice() {
         [SetElement::Date(date)] => Edtf::Date(date),
         [SetElement::DateTime(date_time)] => Edtf::DateTime(date_time),
         [SetElement::Interval(interval)] => Edtf::Interval(interval),
-        _ => Edtf::Set(Set::new(SetKind::OneMember, distinct).ok()?),
-    };
-    Some(value.to_string())
+        _ => Edtf::Set(Set::new(kind, distinct).ok()?),
+    })
+}
+
+/// The EDTF of "one of `elements`" (N14).
+fn one_of(elements: Vec<SetElement>) -> Option<String> {
+    set_of(SetKind::OneMember, elements).map(|value| value.to_string())
 }
 
 /// The date a set element names that a stated year could scope. A span
@@ -966,7 +1147,8 @@ fn combinations(listed: &[String], orders: [Options; 2]) -> usize {
 /// `None` unless each reads alone, in the numeric order the two settle
 /// together (N5), as one reading a one-of set can hold, and every alternative
 /// of both, as written, reads alone, states its year and takes no era of
-/// another: what it takes from the rest of its list rule 15 holds.
+/// another: what it takes from the rest of its list rule 15 holds. None is a
+/// list joined by "and", which "or" refuses (N14).
 ///
 /// A side can read as a set of dated dates and still hold an alternative
 /// without a year: "12 January or 0957" is `[0957-01-12,0957]`. What such an
@@ -978,11 +1160,14 @@ pub fn observe_or(left: &str, right: &str, options: Options) -> Option<OrObserva
         .into_iter()
         .flat_map(|side| alternatives(side, options.language))
         .collect();
+    let lang = lang_for(options.language);
     let depends_on_the_list = |alternative: &String| {
         let alone = Answer::of(&normalize_with(alternative, options));
         alone.strings().is_empty() || leaves_year_out(alternative, options)
     };
-    if listed.iter().any(depends_on_the_list)
+    if listed
+        .iter()
+        .any(|alternative| depends_on_the_list(alternative) || lists_members(alternative, lang))
         || may_take_an_era(&listed, options)
         || may_take_a_century(&listed, options)
     {
@@ -1760,7 +1945,8 @@ fn with_year(dates: &[Date], year: i64) -> Answer {
 /// the numeric order the list settles (N5), some without a year and some not,
 /// and none takes an era of another, which rule 15 holds.
 /// The dates are unqualified: a qualifier at the edge of a list scopes all of
-/// it (N14), not the one alternative.
+/// it (N14), not the one alternative. None is a list joined by "and", which
+/// "or" refuses.
 #[must_use = "an observation asserts nothing until `check_shared_year` is given it"]
 pub fn observe_shared_year(
     left: &str,
@@ -1771,7 +1957,8 @@ pub fn observe_shared_year(
         .into_iter()
         .flat_map(|side| alternatives(side, options.language))
         .collect();
-    if may_take_an_era(&listed, options) {
+    let lang = lang_for(options.language);
+    if may_take_an_era(&listed, options) || listed.iter().any(|side| lists_members(side, lang)) {
         return None;
     }
     let orders = in_one_text(&[left, right], options)?;
@@ -2120,15 +2307,16 @@ fn written_once(once: &str, stated: &str, options: Options) -> WrittenOnceObserv
     }
 }
 
-/// Every "or" list of `items`.
+/// Every list of `items`, joined by each "or" and each "and" word.
 fn once_in_lists(items: &[SharedItem], options: Options) -> Vec<WrittenOnceObservation> {
     let listed = |word: &str, text: fn(&SharedItem) -> &str| {
         let texts: Vec<&str> = items.iter().map(text).collect();
         texts.join(&format!(" {word} "))
     };
-    lang_for(options.language)
-        .or_words
+    let lang = lang_for(options.language);
+    lang.or_words
         .iter()
+        .chain(lang.and_words)
         .map(|word| {
             let once = listed(word, |item| &item.once);
             written_once(&once, &listed(word, |item| &item.whole), options)
@@ -2157,7 +2345,7 @@ fn once_in_ranges(items: &[SharedItem], options: Options) -> Vec<WrittenOnceObse
         .collect()
 }
 
-/// Every range form and every "or" list of `items`, as they are written and
+/// Every range form and every list of `items`, as they are written and
 /// with every item whole.
 #[must_use = "an observation asserts nothing until `check_written_once` is given it"]
 pub fn observe_written_once(items: &[SharedItem], options: Options) -> Vec<WrittenOnceObservation> {
@@ -2166,7 +2354,7 @@ pub fn observe_written_once(items: &[SharedItem], options: Options) -> Vec<Writt
     observed
 }
 
-/// Every range form and every "or" list of `items`, which have no era, with
+/// Every range form and every list of `items`, which have no era, with
 /// each era of the language's table once.
 ///
 /// It stands after the last item, or before its year where it may lead one, or
@@ -2373,6 +2561,56 @@ pub fn check_one_order(observations: &[OneOrderObservation]) {
             );
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// 17. A phrase is its value
+
+/// A phrase written for a value or for none, and what it gave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PhraseObservation {
+    /// The phrase.
+    pub phrase: String,
+    /// What it is to give: the value it is written for alone, or a refusal.
+    pub expected: Answer,
+    /// What it gave.
+    pub answer: Answer,
+}
+
+/// `phrase`, read under `options`, beside the value it is written for.
+#[must_use = "an observation asserts nothing until `check_phrase` is given it"]
+pub fn observe_phrase(phrase: &str, value: &Edtf, options: Options) -> PhraseObservation {
+    PhraseObservation {
+        phrase: String::from(phrase),
+        expected: Answer::Read(vec![value.to_string()]),
+        answer: Answer::of(&normalize_with(phrase, options)),
+    }
+}
+
+/// `phrase`, which names no one value, read under `options`: it is to be
+/// refused as outside the grammar.
+#[must_use = "an observation asserts nothing until `check_phrase` is given it"]
+pub fn observe_no_value(phrase: &str, options: Options) -> PhraseObservation {
+    PhraseObservation {
+        phrase: String::from(phrase),
+        expected: Answer::Refused(NoMatchReason::OutOfGrammar),
+        answer: Answer::of(&normalize_with(phrase, options)),
+    }
+}
+
+/// Rule 17: a phrase has one reading, and it is the value it is written for;
+/// one that names no value is refused.
+///
+/// # Panics
+///
+/// When it gives anything else.
+pub fn check_phrase(observation: &PhraseObservation) {
+    assert_eq!(
+        observation.answer, observation.expected,
+        "{:?} is not read as its value",
+        observation.phrase
+    );
 }
 
 #[cfg(test)]
@@ -2626,6 +2864,10 @@ mod planted {
         assert_eq!(
             or_forms("1914", "1920", Language::English),
             ["1914 or 1920"]
+        );
+        assert_eq!(
+            and_forms("1914", "1920", Language::English),
+            ["1914 and 1920"]
         );
         assert_eq!(
             open_forms("1914", Language::English),
@@ -3071,6 +3313,104 @@ mod planted {
                 "{left:?} {right:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_side_that_lists_members_is_not_observed() {
+        // Each side reads alone, and a list with both words is refused (N14).
+        let both = "1914 and 1914";
+        assert_eq!(Answer::of(&normalize(both)), read(&["1914"]));
+        assert_eq!(observe_or(both, "1920", en()), None);
+        assert_eq!(observe_or("1920", both, en()), None);
+        assert_eq!(observe_shared_year("june", both, en()), None);
+        assert_eq!(observe_open(both, en()), None);
+        assert_eq!(observe_range_forms(both, "1920", en()), None);
+        // The "and" of a range joins no list.
+        let range = "between 1914 and 1918";
+        let observed = observe_or(range, "1920", en()).expect("a range is an alternative");
+        assert_eq!(observed.expected, "[1914/1918,1920]");
+        check_or_composes(&observed);
+        check_open_composes(&observe_open(range, en()).expect("a range is an operand"));
+    }
+
+    #[test]
+    fn a_range_of_units_is_an_operand() {
+        for operand in [
+            "some year from 1670 to 1673",
+            "every month from 1985-04 to 1985-06",
+            // Open on one side it is none, and nor is an unknown end.
+            "every year up to 1985",
+            "from 1985, end unknown",
+        ] {
+            assert_observed_and_composes(operand);
+        }
+    }
+
+    #[test]
+    fn a_phrase_around_a_date_comes_from_the_tables() {
+        assert_eq!(
+            framed_forms("1985", Language::English),
+            [
+                "every year up to 1985",
+                "every year from 1985 onwards",
+                "every month up to 1985",
+                "every month from 1985 onwards",
+                "every day up to 1985",
+                "every day from 1985 onwards",
+                "from 1985 end unknown",
+                "to 1985 start unknown",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_phrase_is_observed_with_its_value() {
+        let observation = observe_phrase("1914 and 1920", &parsed("{1914,1920}"), en());
+        assert_eq!(
+            observation,
+            PhraseObservation {
+                phrase: String::from("1914 and 1920"),
+                expected: read(&["{1914,1920}"]),
+                answer: read(&["{1914,1920}"]),
+            }
+        );
+        check_phrase(&observation);
+    }
+
+    #[test]
+    fn a_phrase_with_no_value_is_observed_with_a_refusal() {
+        let observation = observe_no_value("1863 and before 1850", en());
+        let refused = Answer::Refused(NoMatchReason::OutOfGrammar);
+        assert_eq!(
+            observation,
+            PhraseObservation {
+                phrase: String::from("1863 and before 1850"),
+                expected: refused.clone(),
+                answer: refused,
+            }
+        );
+        check_phrase(&observation);
+    }
+
+    /// A phrase written for `190X` that gave `answer`.
+    fn decade_phrase(answer: Answer) -> PhraseObservation {
+        PhraseObservation {
+            phrase: String::from("the 1900s"),
+            expected: read(&["190X"]),
+            answer,
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "\"the 1900s\" is not read as its value")]
+    fn a_phrase_with_another_reading_beside_its_value_fails() {
+        check_phrase(&decade_phrase(read(&["190X", "19XX"])));
+    }
+
+    #[test]
+    #[should_panic(expected = "\"the 1900s\" is not read as its value")]
+    fn a_phrase_read_as_another_value_fails() {
+        check_phrase(&decade_phrase(read(&["19XX"])));
     }
 
     /// `operand` is observed, and every before/after form of it composes.
@@ -3605,6 +3945,11 @@ mod planted {
         ] {
             assert!(reads_both(&observed, input, edtf), "{input}");
         }
+        assert!(reads_both(
+            &observed,
+            "40 and 50 and 60 bc",
+            "{-0039,-0049,-0059}"
+        ));
         // BC leads no year, no era leads a century, and three items are no range.
         for none in ["bc 40", "ad 40 to"] {
             assert!(
