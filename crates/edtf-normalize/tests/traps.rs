@@ -269,6 +269,50 @@ fn seasons() {
     ok("about Spring 1849", "1849-21~", 1);
 }
 
+/// N7, N9, N16: a season word with no year reads wherever a month word with
+/// none does, and takes the year stated beside it.
+#[test]
+fn a_season_without_a_year_reads_as_a_month_does() {
+    ok("spring", "XXXX-21", 2);
+    ok("spring to summer", "XXXX-21/XXXX-22", 2);
+    ok("spring-summer 1940", "1940-21/1940-22", 1);
+    ok("spring or summer 1940", "[1940-21,1940-22]", 2);
+    ok("spring to 1940", "1940-21/1940", 1);
+    ok("until spring", "../XXXX-21", 2);
+    ok("since spring", "XXXX-21/..", 2);
+    ok("circa spring", "XXXX-21~", 2);
+    // Both decisions are cited, and the mask's gives way to a stated year.
+    for (input, notes) in [
+        ("spring", vec![Note::SeasonCode, Note::MissingYearMasked]),
+        (
+            "spring to 1940",
+            vec![Note::SeasonCode, Note::EndpointYearDistributed],
+        ),
+    ] {
+        let outcome = normalize(input);
+        assert!(
+            matches!(&outcome, Outcome::Normalized(n) if n.notes == notes),
+            "{input:?} has {notes:?}: got {outcome:?}"
+        );
+    }
+    // N8: it is an operand of no row that reads a unit off its year. N1: it
+    // has no part, and it takes no day.
+    for input in [
+        "before spring",
+        "after spring",
+        "no later than spring",
+        "no earlier than spring",
+        "early spring",
+        "12 spring",
+    ] {
+        refused(input, NoMatchReason::OutOfGrammar);
+    }
+    // Core orders a range, and a season can be any part of its year (D12).
+    ok("winter to spring 1941", "1941-24/1941-21", 1);
+    // N4: the hyphen before a year separates a range here too.
+    ambiguous("spring -0500", &["-0500-21", "0500-21/0500"]);
+}
+
 #[test]
 fn ranges() {
     ok("1914-1918", "1914/1918", 0);
@@ -808,13 +852,15 @@ fn spaced_hyphens_mirror_the_unspaced_limits() {
 
 #[test]
 fn a_hyphen_before_a_year_is_also_its_sign() {
-    // N4: it touches the year and follows a month, so it has two readings.
+    // N4: it touches the year and follows a month, a day or a season, so it
+    // has two readings.
     for hyphen in [
         '-', '\u{2010}', '\u{2212}', '\u{2011}', '\u{fe63}', '\u{ff0d}',
     ] {
         for before in ["", " "] {
             let sign = format!("{before}{hyphen}");
             ambiguous(&format!("January{sign}0500"), &["-0500-01", "0500-01/0500"]);
+            ambiguous(&format!("spring{sign}0500"), &["-0500-21", "0500-21/0500"]);
             for day in ["12 January", "January 12"] {
                 ambiguous(
                     &format!("{day}{sign}0500"),
@@ -825,6 +871,7 @@ fn a_hyphen_before_a_year_is_also_its_sign() {
     }
     // A sign is not written apart from its number, and a dash is no sign.
     ok("January - 0500", "0500-01/0500", 0);
+    ok("spring - 0500", "0500-21/0500", 1);
     for dash in ['\u{2012}', '\u{2013}', '\u{2014}', '\u{2015}'] {
         ok(&format!("January {dash} 0500"), "0500-01/0500", 0);
         ok(&format!("January {dash}0500"), "0500-01/0500", 0);
@@ -833,25 +880,15 @@ fn a_hyphen_before_a_year_is_also_its_sign() {
     refused("30 February -0500", NoMatchReason::ImpossibleDate);
     // Where the separator has no reading, a hyphen written as a sign is the
     // sign alone, and one written as a joiner is a guess.
-    ok("spring -0500", "-0500-21", 1);
     ok("June-July -0500", "-0500-06/-0500-07", 1);
     ok("June to July -0500", "-0500-06/-0500-07", 1);
     for joined in [
         "June-July-1940",
-        "spring-0500",
+        "spring-summer-1940",
         "from January-0500 to 1900",
         "before-0500",
     ] {
         refused(joined, NoMatchReason::OutOfGrammar);
-    }
-    // No season without a year is read.
-    for season in [
-        "spring",
-        "spring - 0500",
-        "spring-summer 1940",
-        "spring or summer 1940",
-    ] {
-        refused(season, NoMatchReason::OutOfGrammar);
     }
 }
 

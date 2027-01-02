@@ -229,33 +229,30 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   with a minus sign. With a month, a day or a season to its left it is a
   candidate separator as well, and each reading that reads is reported
   (N14), the sign's first: "January -0500" and "January-0500" are `-0500-01`
-  or `0500-01/0500`, and "12 January -0500" is `-0500-01-12` or
-  `0500-01-12/0500`. Where either dies at the calendar check the input is
+  or `0500-01/0500`, "12 January -0500" is `-0500-01-12` or
+  `0500-01-12/0500`, and "spring -0500" and "spring-0500" are `-0500-21` or
+  `0500-21/0500`. Where either dies at the calendar check the input is
   refused ("30 February -0500"). With nothing to its left, or a word of the
   tables, it is the sign alone, and the text reads as it does with the year
   unsigned, that year negative: "-0500 June" is `-0500-06`, "before -0500
   June" is `[..-0500-05]`, and "-1985/4" and "-1985-4" are `-1985-04`. The
   sign's reading is reported alone only where the hyphen is written as a
-  sign, with a space or nothing to its left: "spring -0500" is `-0500-21`,
-  since a season without a year is not read and "spring - 0500" has no
-  reading, and "June-July -0500" is `-0500-06/-0500-07`. A hyphen that
-  touches what stands on both sides is written as a joiner, and where it
-  joins nothing the input is refused: "spring-0500", "June-July-1940". A
-  hyphen with a space after it is a separator alone, since a sign is not
-  written apart from its number: "January - 0500" is `0500-01/0500`. Core
-  has no year -0000, so "January -0000" is the range. An era says which side
-  of year one its year is on, so that year takes no sign (N3): "-0500 BC" is
-  refused, and "January -0500 BC" is the range `-0499-01/-0499`. Recorded so
-  it is not re-proposed: the sign alone wherever the hyphen touches the year
-  would misread a range, since "January-0500" and "June-July 1940" are one
-  shape; the range alone drops a character the standard gives a meaning to;
-  the sign's reading reported wherever it is the only one would make
-  "June-July-1940" two months of the year -1940 with no second reading and
-  no note; a season without a year read as a range end only would read
-  "spring-summer 1940" and not "spring or summer 1940", with no reason for
-  the difference; and the minus sign U+2212 as a sign only would make a
-  reading depend on which of two lookalikes was typed (ISO 8601-1 3.2.1 maps
-  it onto the hyphen).
+  sign, with a space or nothing to its left: "June-July -0500" is
+  `-0500-06/-0500-07`. A hyphen that touches what stands on both sides is
+  written as a joiner, and where it joins nothing the input is refused:
+  "June-July-1940". A hyphen with a space after it is a separator alone,
+  since a sign is not written apart from its number: "January - 0500" is
+  `0500-01/0500`. Core has no year -0000, so "January -0000" is the range. An
+  era says which side of year one its year is on, so that year takes no sign
+  (N3): "-0500 BC" is refused, and "January -0500 BC" is the range
+  `-0499-01/-0499`. Recorded so it is not re-proposed: the sign alone wherever
+  the hyphen touches the year would misread a range, since "January-0500" and
+  "June-July 1940" are one shape; the range alone drops a character the
+  standard gives a meaning to; the sign's reading reported wherever it is the
+  only one would make "June-July-1940" two months of the year -1940 with no
+  second reading and no note; and the minus sign U+2212 as a sign only would
+  make a reading depend on which of two lookalikes was typed (ISO 8601-1 3.2.1
+  maps it onto the hyphen).
   Each hyphen of the repertoire (section 2) reads exactly as U+002D does,
   inside a date and between two: "1985‐04" → `1985-04`, "−1000" →
   `-1000`, "January −0500" → both readings of "January -0500". A
@@ -320,7 +317,10 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   весна/лето/осень/зима likewise), which 4.8.1 lists as independent of
   location. Codes 25–41 (hemisphere-specific, quarters, semesters) are
   **never emitted** — no deterministic English or Russian prose form maps
-  to them. A season has no dates (4.8.1), so it has no predecessor or
+  to them. A season may stand without its year, as a month may (N9): "spring"
+  is `XXXX-21`, and "spring-summer 1940" is `1940-21/1940-22` (N16). It takes
+  no day and no part, so "12 spring" and "early spring" are refused. A season
+  has no dates (4.8.1), so it has no predecessor or
   successor: strictly before or after one has no form (N8).
 
 - **N8 — before and after take ISO's forms:** one table of phrases, each
@@ -396,16 +396,16 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   predecessor or successor (N7), so strictly before or after one is refused;
   the other rows use the season date itself ("no later than
   spring 1920" → `[..1920-21]`). A **year-less operand** — a year with no
-  specified digit and no sign, as a standalone month reads under N9 ("June"
-  is `XXXX-06`) or `xxxx` — is refused for the four set rows: its units
-  would be read off core's 0000–9999 bounds (`[..0000-05]` for "before
-  June"), stating a year the prose never gave. "until" and "since" take it as written
-  ("until June" → `../XXXX-06`), and a span's year-less end too ("since xxxx
-  to 1900" → `XXXX/..`, "until 1900 to xxxx" → `../XXXX`, "since June to
-  July" → `XXXX-06/..`). A span is read by one end per set
-  row, so a row refuses it only when the end the row reads is year-less
-  ("xxxx to 1900" is `XXXX/1900`): "before" and "on or after" read the
-  start, so "before xxxx to 1900" and "no earlier than xxxx to 1900" are
+  specified digit and no sign, as a standalone month or season reads under N9
+  ("June" is `XXXX-06`, "spring" is `XXXX-21`) or `xxxx` — is refused for the
+  four set rows: its units would be read off core's 0000–9999 bounds
+  (`[..0000-05]` for "before June"), stating a year the prose never gave.
+  "until" and "since" take it as written ("until June" → `../XXXX-06`), and a
+  span's year-less end too ("since xxxx to 1900" → `XXXX/..`, "until 1900 to
+  xxxx" → `../XXXX`, "since June to July" → `XXXX-06/..`). A span is read by
+  one end per set row, so a row refuses it only when the end the row reads is
+  year-less ("xxxx to 1900" is `XXXX/1900`): "before" and "on or after" read
+  the start, so "before xxxx to 1900" and "no earlier than xxxx to 1900" are
   refused; "on or before" and "after" read the end, so "after xxxx to
   1900" is `[1901..]` and "no later than 1900 to xxxx" is refused, while
   "before 1900 to xxxx" is `[..1899]`. A partly masked year still reads
@@ -426,20 +426,23 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   three meanings. Recorded for the same reason: no reading distributes a
   month over each year of a range, with or without a before/after phrase.
 
-- **N9 — missing years are masked:** a *standalone* month with no year
-  ("January", "January 12", "апрель") gets year `XXXX`: `XXXX-01`,
-  `XXXX-01-12`. Never an assumed current year — the normalizer has no clock
-  on purpose (determinism: same input, same output, forever). Inside a range
-  the year is elided, not missing — N16 governs there, and `XXXX` never
-  leaks into a range or "or" list that states its year, whether masked
-  here or typed as EDTF. A bare `XXXX` year is not a year-less date: it
-  has no month for a stated year to scope. Nor is a date under `-XXXX`:
-  a year is missing only where nothing of it is stated, and the sign states
-  that this one is before year zero. A year-less date is no operand for
-  before, after, on or before, or on or after (N8): only "until" and "since"
-  take it. python-edtf's broader masked-precision prose ("day in Spring
-  1849" → `1849-21-XX`) is not adopted: "a day in" is annotation, not a
-  date.
+- **N9 — missing years are masked:** a *standalone* month or season with no
+  year ("January", "January 12", "апрель", "spring") gets year `XXXX`:
+  `XXXX-01`, `XXXX-01-12`, `XXXX-04`, `XXXX-21`. Never an assumed current year
+  — the normalizer has no clock on purpose (determinism: same input, same
+  output, forever). Inside a range the year is elided, not missing — N16
+  governs there, and `XXXX` never leaks into a range or "or" list that states
+  its year, whether masked here or typed as EDTF. A bare `XXXX` year is not a
+  year-less date: it has no month for a stated year to scope. Nor is a date
+  under `-XXXX`: a year is missing only where nothing of it is stated, and the
+  sign states that this one is before year zero. A year-less date is no
+  operand for before, after, on or before, or on or after (N8): only "until"
+  and "since" take it. python-edtf's broader masked-precision prose ("day in
+  Spring 1849" → `1849-21-XX`) is not adopted: "a day in" is annotation, not a
+  date. Recorded so it is not re-proposed: a season without a year read as a
+  range end only would read "spring-summer 1940" and not "spring or summer
+  1940", with no reason for the difference; and a hemisphere assumed for it
+  would need a place, which the normaliser has no more than a clock (N7).
 
 - **N10 — whole-expression qualifiers distribute:** a qualifier scoping the
   whole input applies to every component ("circa June 1940" → `1940-06~`,
@@ -571,13 +574,15 @@ hyphens and digits in ASCII, and then with its letters folded (N18).
   closed at the calendar check. Both-endpoints-year-less ranges
   ("May-June") keep their masks: no year exists anywhere in the input. The
   same holds between alternatives: "June or July 1940" is
-  `[1940-06,1940-07]`. A bare year lends its year like any other stated
+  `[1940-06,1940-07]`. A season takes the year as a month does: "spring-summer
+  1940" is `1940-21/1940-22`, and "spring or summer 1940" is
+  `[1940-21,1940-22]`. A bare year lends its year like any other stated
   year: "june or 1940" is `[1940-06,1940]`. When the alternatives that
   state a year disagree, or state one that is not fully specified, the
   input is refused.
-  Year-less is a property of the value, not of how it was read: a month
-  or day whose year is the fully masked `XXXX` inherits alike whether N9
-  masked it or the input typed it ("from XXXX-01 to 1985" →
+  Year-less is a property of the value, not of how it was read: a month,
+  a day or a season whose year is the fully masked `XXXX` inherits alike
+  whether N9 masked it or the input typed it ("from XXXX-01 to 1985" →
   `1985-01/1985`, as "from January to 1985"). A bare `XXXX` is not
   year-less: it is a year that is unknown, with nothing for a stated year
   to scope, so "from XXXX to 1985" stays `XXXX/1985`. A partly masked

@@ -946,8 +946,8 @@ fn parse_single(
     })
 }
 
-/// Match a decade, a month or a date, its year in the era it has: no arm
-/// here knows of eras (N3).
+/// Match a decade, a month, a season or a date, its year in the era it has: no
+/// arm here knows of eras (N3).
 fn parse_date(core: &[Token<'_>], opts: Options, lang: &Lang, in_range: bool) -> Option<Reading> {
     let year_of_word = |word| year_word(word, in_range);
     // Decade of an explicit century: "60-е годы XIX века" → 186X (N6).
@@ -972,12 +972,15 @@ fn parse_date(core: &[Token<'_>], opts: Options, lang: &Lang, in_range: bool) ->
             if let Some(d) = decade_tok(t) {
                 return decade_single(d, opts);
             }
-            if let Some(m) = table_u8(t, lang.months) {
-                // "January" → XXXX-01 (N9).
-                return Some(one(
-                    dated(masked_year()?, m, None)?,
-                    vec![Note::MissingYearMasked],
-                ));
+            // "January" → XXXX-01 (N9), "spring" → XXXX-21 (N7, N9).
+            let named = table_u8(t, lang.months)
+                .map(|month| (month, vec![Note::MissingYearMasked]))
+                .or_else(|| {
+                    let season = table_u8(t, lang.seasons)?;
+                    Some((season, vec![Note::SeasonCode, Note::MissingYearMasked]))
+                });
+            if let Some((month, notes)) = named {
+                return Some(one(dated(masked_year()?, month, None)?, notes));
             }
             numeric_date(core, opts, lang)
         }
@@ -1075,11 +1078,9 @@ fn parse_reading(
 
 /// What a before/after phrase opens: a date or a two-sided range (N8).
 ///
-/// A date whose year has a sign after its month may be a range cut at that
-/// hyphen too, and each reading is reported, the sign's first (N4): "January
-/// -0500". Where it is no range, the sign is the one reading if it is written
-/// as a sign ("spring -0500"), and a guess if it is written as a separator
-/// ("spring-0500"). Any other text is a date or a range, never both.
+/// A date whose year has a sign after its month, day or season is a range cut
+/// at that hyphen too, and each reading is reported, the sign's first (N4):
+/// "January -0500". Any other text is a date or a range, never both.
 ///
 /// It has no before/after arm, so a phrase inside another ("before before
 /// 1900") is outside the grammar, however many there are. It is never a range
@@ -1093,20 +1094,20 @@ fn parse_operand(
         return parse_range(tokens, opts, lang);
     };
     // A sign with nothing before it separates nothing ("-0500 June").
-    let Some(sign) = tokens.iter().skip(1).find_map(Token::sign) else {
+    if tokens.iter().skip(1).all(|token| token.sign().is_none()) {
         return Ok(Some(signed));
-    };
-    let Some(range) = parse_range(tokens, opts, lang)? else {
-        return Ok((sign == Sign::Apart).then_some(signed));
-    };
-    let mut all = Vec::new();
-    for (reading, role) in [(signed, "the year's sign"), (range, "a range separator")] {
-        for mut c in reading {
-            c.reading = format!("hyphen as {role}");
-            all.push(c);
-        }
     }
-    Ok(Some(all))
+    let ranged = parse_range(tokens, opts, lang)?;
+    Ok(ranged.map(|range| {
+        let mut all = Vec::new();
+        for (reading, role) in [(signed, "the year's sign"), (range, "a range separator")] {
+            for mut c in reading {
+                c.reading = format!("hyphen as {role}");
+                all.push(c);
+            }
+        }
+        all
+    }))
 }
 
 /// The one way a construct reads its parts (N14, N16).
@@ -1686,10 +1687,10 @@ const fn year_unstated(year: Year) -> bool {
     )
 }
 
-/// A month or day whose year is not given: a fully masked `XXXX` year with
-/// a month (N9).
+/// A month, day or season whose year is not given: a fully masked `XXXX`
+/// year with a month, in whose place a season is held (N9).
 ///
-/// It holds whether a prose month masked the year or the input typed it as
+/// It holds whether a prose word masked the year or the input typed it as
 /// EDTF. A bare `XXXX` is a year that is unknown, not a year-less date: it
 /// has nothing for a stated year to scope. A partly masked year (`XX85`)
 /// and a signed one (`-XXXX`) state a year that is not fully specified.
@@ -1701,7 +1702,7 @@ const fn year_less(d: &Date) -> bool {
 /// endpoints, or every "or" alternative.
 ///
 /// A date is year-less by its value (`year_less`), not by how it was read:
-/// a note marks only a prose month's mask, so testing one would let a typed
+/// a note marks only a prose word's mask, so testing one would let a typed
 /// `XXXX` year leak beside a stated one.
 ///
 /// When some but not all dates are year-less, every date that states a year

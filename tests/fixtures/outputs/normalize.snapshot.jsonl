@@ -201,6 +201,7 @@
 {"lang":"en","input":"aug 1985","out":[{"edtf":"1985-08","level":0,"notes":[]}]}
 {"lang":"en","input":"august 1985","out":[{"edtf":"1985-08","level":0,"notes":[]}]}
 {"lang":"en","input":"autumn 1985","out":[{"edtf":"1985-23","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"en","input":"autumn","out":[{"edtf":"XXXX-23","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"en","input":"before 1670..1673","out":[{"edtf":"[..1669]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"before 18 January 1928","out":[{"edtf":"[..1928-01-17]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"before 1928","out":[{"edtf":"[..1927]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
@@ -266,6 +267,7 @@
 {"lang":"en","input":"eighth century","out":[{"edtf":"07XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"eleventh century","out":[{"edtf":"10XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"fall 1985","out":[{"edtf":"1985-23","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"en","input":"fall","out":[{"edtf":"XXXX-23","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"en","input":"feb 1985","out":[{"edtf":"1985-02","level":0,"notes":[]}]}
 {"lang":"en","input":"february 1985","out":[{"edtf":"1985-02","level":0,"notes":[]}]}
 {"lang":"en","input":"fifteenth century","out":[{"edtf":"14XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
@@ -324,10 +326,13 @@
 {"lang":"en","input":"since 1985","out":[{"edtf":"1985/..","level":1,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"sixteenth century","out":[{"edtf":"15XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"sixth century","out":[{"edtf":"05XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
-{"lang":"en","input":"spring -0500","out":[{"edtf":"-0500-21","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"en","input":"spring -0500","out":[{"edtf":"-0500-21","level":1,"reading":"hyphen as the year's sign","notes":[{"name":"seasonCode","decision":"N7"}]},{"edtf":"0500-21/0500","level":1,"reading":"hyphen as a range separator","notes":[{"name":"seasonCode","decision":"N7"},{"name":"endpointYearDistributed","decision":"N16"}]}]}
 {"lang":"en","input":"spring 1985","out":[{"edtf":"1985-21","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
 {"lang":"en","input":"spring 500 BC","out":[{"edtf":"-0499-21","level":1,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"astronomicalYear","decision":"N3"}]}]}
+{"lang":"en","input":"spring","out":[{"edtf":"XXXX-21","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
+{"lang":"en","input":"spring-0500","out":[{"edtf":"-0500-21","level":1,"reading":"hyphen as the year's sign","notes":[{"name":"seasonCode","decision":"N7"}]},{"edtf":"0500-21/0500","level":1,"reading":"hyphen as a range separator","notes":[{"name":"seasonCode","decision":"N7"},{"name":"endpointYearDistributed","decision":"N16"}]}]}
 {"lang":"en","input":"summer 1985","out":[{"edtf":"1985-22","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"en","input":"summer","out":[{"edtf":"XXXX-22","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"en","input":"tenth century","out":[{"edtf":"09XX","level":1,"notes":[{"name":"centuryMask","decision":"N2"}]}]}
 {"lang":"en","input":"the 1985","out":[{"edtf":"1985","level":0,"notes":[]}]}
 {"lang":"en","input":"the 80s","options":{"defaultCentury":1900},"out":[{"edtf":"198X","level":1,"notes":[{"name":"defaultCenturyApplied","decision":"N6"}]}]}
@@ -346,6 +351,7 @@
 {"lang":"en","input":"until 1985","out":[{"edtf":"../1985","level":1,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"en","input":"winter 1941-42","out":[{"edtf":"1941-24","level":1,"reading":"one winter spanning the year boundary","notes":[{"name":"seasonCode","decision":"N7"},{"name":"crossYearSeason","decision":"N17"}]},{"edtf":"1941-24/1942","level":1,"reading":"winter 1941 through the whole of 1942","notes":[{"name":"seasonCode","decision":"N7"},{"name":"elidedEndYear","decision":"N4"},{"name":"crossYearSeason","decision":"N17"}]}]}
 {"lang":"en","input":"winter 1985","out":[{"edtf":"1985-24","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"en","input":"winter","out":[{"edtf":"XXXX-24","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"en","input":"y17e7","out":[{"edtf":"Y17E7","level":2,"notes":[{"name":"edtfLettersNormalized","decision":"N18"}]}]}
 {"lang":"en","input":"year 1985","out":[{"edtf":"1985","level":0,"notes":[]}]}
 {"lang":"en","input":"year in about the 1800s","out":[{"edtf":"180X~","level":1,"reading":"decade (180X)","notes":[{"name":"decadeAmbiguity","decision":"N6"}]},{"edtf":"18XX~","level":1,"reading":"century (18XX)","notes":[{"name":"decadeAmbiguity","decision":"N6"}]}]}
@@ -519,8 +525,11 @@
 {"lang":"ru","input":"в 1985","out":[{"edtf":"1985","level":0,"notes":[]}]}
 {"lang":"ru","input":"вероятно 1985","out":[{"edtf":"1985?","level":1,"notes":[]}]}
 {"lang":"ru","input":"весна 1985","out":[{"edtf":"1985-21","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"ru","input":"весна","out":[{"edtf":"XXXX-21","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"ru","input":"весной 1985","out":[{"edtf":"1985-21","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"ru","input":"весной","out":[{"edtf":"XXXX-21","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"ru","input":"весны 1985","out":[{"edtf":"1985-21","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"ru","input":"весны","out":[{"edtf":"XXXX-21","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"ru","input":"во 1985","out":[{"edtf":"1985","level":0,"notes":[]}]}
 {"lang":"ru","input":"возможно 1985","out":[{"edtf":"1985?","level":1,"notes":[]}]}
 {"lang":"ru","input":"вторая половина 19 век","out":[{"edtf":"[1850..1899]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
@@ -533,8 +542,11 @@
 {"lang":"ru","input":"до 1985","out":[{"edtf":"[..1984]","level":2,"notes":[{"name":"beforeAfter","decision":"N8"}]}]}
 {"lang":"ru","input":"зима 1941-42","out":[{"edtf":"1941-24","level":1,"reading":"one winter spanning the year boundary","notes":[{"name":"seasonCode","decision":"N7"},{"name":"crossYearSeason","decision":"N17"}]},{"edtf":"1941-24/1942","level":1,"reading":"winter 1941 through the whole of 1942","notes":[{"name":"seasonCode","decision":"N7"},{"name":"elidedEndYear","decision":"N4"},{"name":"crossYearSeason","decision":"N17"}]}]}
 {"lang":"ru","input":"зима 1985","out":[{"edtf":"1985-24","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"ru","input":"зима","out":[{"edtf":"XXXX-24","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"ru","input":"зимой 1985","out":[{"edtf":"1985-24","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"ru","input":"зимой","out":[{"edtf":"XXXX-24","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"ru","input":"зимы 1985","out":[{"edtf":"1985-24","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"ru","input":"зимы","out":[{"edtf":"XXXX-24","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"ru","input":"июл 1985","out":[{"edtf":"1985-07","level":0,"notes":[]}]}
 {"lang":"ru","input":"июле 1985","out":[{"edtf":"1985-07","level":0,"notes":[]}]}
 {"lang":"ru","input":"июль 1985","out":[{"edtf":"1985-07","level":0,"notes":[]}]}
@@ -549,8 +561,11 @@
 {"lang":"ru","input":"конца 19 век","out":[{"edtf":"[1870..1899]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
 {"lang":"ru","input":"конце 19 век","out":[{"edtf":"[1870..1899]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
 {"lang":"ru","input":"лета 1985","out":[{"edtf":"1985-22","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"ru","input":"лета","out":[{"edtf":"XXXX-22","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"ru","input":"лето 1985","out":[{"edtf":"1985-22","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"ru","input":"лето","out":[{"edtf":"XXXX-22","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"ru","input":"летом 1985","out":[{"edtf":"1985-22","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"ru","input":"летом","out":[{"edtf":"XXXX-22","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"ru","input":"мае 1985","out":[{"edtf":"1985-05","level":0,"notes":[]}]}
 {"lang":"ru","input":"май 1985","out":[{"edtf":"1985-05","level":0,"notes":[]}]}
 {"lang":"ru","input":"мар 1985","out":[{"edtf":"1985-03","level":0,"notes":[]}]}
@@ -586,8 +601,11 @@
 {"lang":"ru","input":"октябрь 1985","out":[{"edtf":"1985-10","level":0,"notes":[]}]}
 {"lang":"ru","input":"октября 1985","out":[{"edtf":"1985-10","level":0,"notes":[]}]}
 {"lang":"ru","input":"осени 1985","out":[{"edtf":"1985-23","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"ru","input":"осени","out":[{"edtf":"XXXX-23","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"ru","input":"осень 1985","out":[{"edtf":"1985-23","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"ru","input":"осень","out":[{"edtf":"XXXX-23","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"ru","input":"осенью 1985","out":[{"edtf":"1985-23","level":1,"notes":[{"name":"seasonCode","decision":"N7"}]}]}
+{"lang":"ru","input":"осенью","out":[{"edtf":"XXXX-23","level":2,"notes":[{"name":"seasonCode","decision":"N7"},{"name":"missingYearMasked","decision":"N9"}]}]}
 {"lang":"ru","input":"от 1914 до 1920","out":[{"edtf":"1914/1920","level":0,"notes":[]}]}
 {"lang":"ru","input":"первая половина 19 век","out":[{"edtf":"[1800..1849]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
 {"lang":"ru","input":"первой половине 19 век","out":[{"edtf":"[1800..1849]","level":2,"notes":[{"name":"centuryPart","decision":"N1"}]}]}
