@@ -149,14 +149,11 @@ fn a_bc_century_is_a_mask_from_the_second_back() {
     ok("2nd century BCE", "-01XX", 1);
     ok("13th century BC", "-12XX", 1);
     ok("circa 2nd century BC", "-01XX~", 1);
-    // A qualified part falls back to the mask, and a part alone does not (N1).
-    ok("circa early 2nd century BC", "-01XX~", 1);
+    // A part of it is a set, as a part of any century is (N1).
     ok("early 2nd century BC", "[-0199..-0170]", 2);
-    // The 1st holds the year 0000, which -00XX does not. It is a set of its
-    // years, and a range in a set carries no qualifier (D27).
+    // The 1st holds the year 0000, which -00XX does not: it is the set of its
+    // years.
     ok("1st century BC", "[-0099..0000]", 2);
-    refused("circa 1st century BC", NoMatchReason::OutOfGrammar);
-    refused("circa early 1st century BC", NoMatchReason::OutOfGrammar);
 }
 
 #[test]
@@ -173,9 +170,9 @@ fn a_bc_century_notes_how_it_is_written() {
         (
             "circa early 2nd century BC",
             vec![
-                Note::CenturyMask,
+                Note::CenturyPart,
                 Note::AstronomicalYear,
-                Note::ModifierDropped,
+                Note::QualifierDistributed,
             ],
         ),
     ] {
@@ -204,16 +201,28 @@ fn century_parts_are_decade_rounded_one_of_ranges() {
 }
 
 #[test]
-fn a_qualified_century_part_falls_back_to_the_mask() {
-    // The part is dropped for the century's mask, true but looser (N1).
-    ok("circa early 19th century", "18XX~", 1);
-    let outcome = normalize("circa early 19th century");
-    assert!(
-        matches!(&outcome, Outcome::Normalized(n) if n.notes.contains(&Note::ModifierDropped)),
-        "got {outcome:?}"
-    );
-    ok("19th century", "18XX", 1);
-    ok("circa 19th century", "18XX~", 1);
+fn a_qualified_century_part_keeps_its_part() {
+    // N1: the qualifier is on both ends of the part's range (N10), and a
+    // whole century with a mask keeps the mask.
+    let drops_the_modifier = |input| {
+        matches!(normalize(input), Outcome::Normalized(n)
+            if n.notes.contains(&Note::ModifierDropped))
+    };
+    for (input, expected, level) in [
+        ("circa early 19th century", "[1800~..1829~]", 2),
+        ("early 19th century?", "[1800?..1829?]", 2),
+        ("early 19th century maybe", "[1800?..1829?]", 2),
+        ("early 19th century%", "[1800%..1829%]", 2),
+        ("circa early 2nd century BC", "[-0199~..-0170~]", 2),
+        ("circa early 1st century BC", "[-0099~..-0070~]", 2),
+        ("circa 1st century BC", "[-0099~..0000~]", 2),
+        ("circa 19th century", "18XX~", 1),
+        ("circa 2nd century BC", "-01XX~", 1),
+    ] {
+        ok(input, expected, level);
+        assert!(!drops_the_modifier(input), "{input:?}");
+    }
+    assert!(drops_the_modifier("early 1930s"));
 }
 
 #[test]
